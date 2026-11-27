@@ -1,0 +1,67 @@
+# Building Lumen
+
+## On a PC (lumen_host and the tests)
+
+A C compiler with C23's `#embed` and a C++20 compiler (GCC 15 or Clang 19), CMake 3.25 and Ninja:
+
+```bash
+cmake -S . -B build/host -G Ninja && cmake --build build/host
+ctest --test-dir build/host --output-on-failure
+```
+
+For the sanitizers: add `-DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-fsanitize=address,undefined"
+-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"`; the tests fail on any report.
+
+This also builds `lumen_trial_host`, the RmlUi trial (docs/RMLUI_TRIAL.md) drawn in software, which can save
+screenshots:
+
+```bash
+cd build/host/dist/Lumen && ../../lumen_trial_host --base . wait:500 right shot:/tmp/trial.png
+```
+
+With SDL3 installed (Arch: `sdl3`; Debian and Ubuntu: `libsdl3-dev`), it also builds `lumen_trial_sdl`, the trial in a
+window to play with the keyboard or a gamepad. For timings that mean anything, build it without the sanitizers:
+
+```bash
+cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/release
+build/release/lumen_trial_sdl --games ~/some/folder/of/games
+```
+
+Under the sanitizers, LeakSanitizer reports leaks inside SDL's window decorations (GTK, fontconfig) at exit; they
+aren't Lumen's. `ASAN_OPTIONS=detect_leaks=0` quietens them.
+
+## For the console (lumen.xex)
+
+1. xsdk and its GCC toolchain, as xsdk's docs/GETTING_STARTED.md says. Lumen was built against xsdk commit
+   `9e6de98`, its toolchain at `~/xsdk-gcc`. `make build/libxsdk.a` in xsdk builds the runtime titles link.
+2. Configure with xsdk's toolchain file:
+
+   ```bash
+   cmake -S . -B build/xbox -G Ninja -DCMAKE_TOOLCHAIN_FILE=$HOME/xsdk/cmake/xsdk.cmake \
+     -DCMAKE_BUILD_TYPE=RelWithDebInfo
+   cmake --build build/xbox
+   ```
+
+   `build/xbox/dist/Lumen` is the folder to copy to the console: `lumen.xex`, and `lumen_trial.xex` with `trial\`.
+   The build also prints a few `xenia_scan` lines: instructions the Xenia emulator gets wrong, which matter only in
+   Xenia.
+3. The trial's shaders are compiled at build time by xsdk's `tools/build_shaders.py`, which needs xsdk's shader
+   compiler built for the PC: `make build/host/libxsc.so` in xsdk.
+
+## Third-party code
+
+`third_party/` holds, exactly as released:
+
+- Lua 5.4.7: sha256 `9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30`, from lua.org.
+- LuaSocket 3.1.0: the v3.1.0 tag from GitHub.
+- RmlUi 6.3: the 6.3 tag's archive from GitHub, sha256
+  `d977298bb6147610e5984d5db85ddf284020d655a8713913f6982074f1dbdede`. CMake builds only its core, with
+  `RMLUI_FONT_ENGINE=none`. It compiles for xsdk unchanged.
+- stb_truetype.h, stb_image.h and stb_image_write.h: stb's commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799`. What the console needs is added from outside, in `port/`, so they can be updated by replacing the folders:
+
+- `port/luasocket/xsdk_compat.{h,c}`: force-included into LuaSocket's files. IPv6 names so they compile (the calls
+  fail at run time, as xsdk's sockets are IPv4), `getnameinfo` (numeric), `gethostbyname`/`gethostbyaddr` on
+  `getaddrinfo`, `inet_ntoa`. `port/luasocket/include/sys/poll.h` points at xsdk's `<poll.h>`.
+- `port/lua/lua_xsdk.h`: force-included into Lua's files; `os.execute` reports no shell instead of linking
+  `system()`.
+- `src/xbox/syscalls.c`: `times()` for `clock()` and `os.clock`, `gethostname()` for LuaSocket.

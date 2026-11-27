@@ -1,0 +1,499 @@
+#include "lm_lua.h"
+
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "lauxlib.h"
+#include "lua.h"
+#include "lualib.h"
+
+#include "lm_app.h"
+#include "lm_platform.h"
+
+int luaopen_socket_core(lua_State *L);
+int luaopen_mime_core(lua_State *L);
+
+enum {
+	/* The instruction hook's period, and how many periods one call into Lua may take: about 200 million
+	 * instructions, a few seconds on the console. */
+	HOOK_EVERY = 1000000,
+	BUDGET_PERIODS = 200,
+};
+
+static const char prelude[] = {
+#embed "prelude.lua"
+	, '\0'
+};
+
+struct lm_lua {
+	lua_State *L;
+	lm_app *app;
+	/* The lumen table, in the registry. */
+	int lumen;
+	unsigned periods;
+};
+
+static struct lm_lua *lua_of(lua_State *L)
+{
+	return *(struct lm_lua **)lua_getextraspace(L);
+}
+
+/* Each HOOK_EVERY instructions; past the budget, the running code fails. The count starts over, so each runaway
+ * plugin gets one budget, and the next task isn't failed for the one before it. */
+static void budget_hook(lua_State *L, lua_Debug *debug)
+{
+	(void)debug;
+	struct lm_lua *lua = lua_of(L);
+	if (++lua->periods < BUDGET_PERIODS)
+		return;
+	lua->periods = 0;
+	luaL_error(L, "ran too long without returning to the dashboard (over %d million instructions)",
+		BUDGET_PERIODS * HOOK_EVERY / 1000000);
+}
+
+/* The C primitives prelude.lua builds on */
+
+static int c_log(lua_State *L)
+{
+	lm_log("lua: %s", luaL_checkstring(L, 1));
+	return 0;
+}
+
+static int c_notify(lua_State *L)
+{
+	lm_app_notify(lua_of(L)->app, luaL_checkstring(L, 1));
+	return 0;
+}
+
+static int c_now(lua_State *L)
+{
+	lua_pushinteger(L, (lua_Integer)lm_now_ms());
+	return 1;
+}
+
+static int c_launch(lua_State *L)
+{
+	const char *path = luaL_checkstring(L, 1);
+	char error[LM_LABEL_BYTES];
+	lm_log("launch: %s, for a plugin", path);
+	if (lm_launch(path, error, sizeof error) == 0) {
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	lua_pushnil(L);
+	lua_pushstring(L, error);
+	return 2;
+}
+
+static int c_address(lua_State *L)
+{
+	char text[64];
+	if (lm_address(text, sizeof text) != 0)
+		lua_pushnil(L);
+	else
+		lua_pushstring(L, text);
+	return 1;
+}
+
+static int c_games(lua_State *L)
+{
+	const lm_library *library = &lua_of(L)->app->library;
+	lua_createtable(L, (int)library->count, 0);
+	for (size_t i = 0; i < library->count; i++) {
+		const lm_game *game = &library->games[i];
+		lua_createtable(L, 0, 3);
+		lua_pushstring(L, game->name);
+		lua_setfield(L, -2, "name");
+		lua_pushstring(L, game->dir);
+		lua_setfield(L, -2, "dir");
+		lua_pushstring(L, game->xex);
+		lua_setfield(L, -2, "xex");
+		lua_rawseti(L, -2, (lua_Integer)i + 1);
+	}
+	return 1;
+}
+
+/* list(path): { { name = , dir = true|false, size = } ... }, or nil and why. */
+static int c_list(lua_State *L)
+{
+	const char *path = luaL_checkstring(L, 1);
+	DIR *dir = opendir(path);
+	if (dir == NULL) {
+		lua_pushnil(L);
+		lua_pushfstring(L, "%s: can't open the folder", path);
+		return 2;
+	}
+	lua_newtable(L);
+	lua_Integer n = 0;
+	struct dirent *entry;
+	while ((entry = readdir(dir)) != NULL) {
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+			continue;
+		char full[LM_PATH_BYTES];
+		struct stat info;
+		if (lm_path_join(full, sizeof full, path, entry->d_name) != 0 || stat(full, &info) != 0)
+			continue;
+		lua_createtable(L, 0, 3);
+		lua_pushstring(L, entry->d_name);
+		lua_setfield(L, -2, "name");
+		lua_pushboolean(L, S_ISDIR(info.st_mode));
+		lua_setfield(L, -2, "dir");
+		lua_pushinteger(L, (lua_Integer)info.st_size);
+		lua_setfield(L, -2, "size");
+		lua_rawseti(L, -2, ++n);
+	}
+	closedir(dir);
+	return 1;
+}
+
+static int c_error(lua_State *L)
+{
+	struct lm_lua *lua = lua_of(L);
+	const char *plugin = luaL_checkstring(L, 1);
+	const char *message = luaL_checkstring(L, 2);
+	lm_log("plugin %s: error: %s", plugin, message);
+	/* The toast and the plugins page get the first line, without the traceback. */
+	char first[LM_LABEL_BYTES];
+	snprintf(first, sizeof first, "%.*s", (int)strcspn(message, "\n"), message);
+	for (size_t i = 0; i < lua->app->plugin_count; i++)
+		if (strcmp(lua->app->plugins[i].name, plugin) == 0)
+			snprintf(lua->app->plugins[i].message, sizeof lua->app->plugins[i].message, "error: %s", first);
+	char text[LM_LABEL_BYTES + 64];
+	snprintf(text, sizeof text, "%s: %s", plugin, first);
+	lm_app_notify(lua->app, text);
+	return 0;
+}
+
+/* rows: { { label, detail, actionable } ... } into page's items. */
+static void set_rows(lua_State *L, int index, lm_page *page)
+{
+	lm_page_clear(page);
+	const lua_Integer count = luaL_len(L, index);
+	for (lua_Integer i = 1; i <= count; i++) {
+		lua_rawgeti(L, index, i);
+		lua_rawgeti(L, -1, 1);
+		lua_rawgeti(L, -2, 2);
+		lua_rawgeti(L, -3, 3);
+		const char *label = lua_tostring(L, -3);
+		const char *detail = lua_tostring(L, -2);
+		const int actionable = lua_toboolean(L, -1);
+		lm_page_add(page, label, detail, actionable ? LM_ACT_LUA : LM_ACT_NONE, 0);
+		lua_pop(L, 4);
+	}
+}
+
+static int c_page_push(lua_State *L)
+{
+	struct lm_lua *lua = lua_of(L);
+	const char *title = luaL_checkstring(L, 1);
+	luaL_checktype(L, 2, LUA_TTABLE);
+	lm_page *page = lm_app_push_page(lua->app, title, 1);
+	if (page == NULL)
+		return luaL_error(L, "too many pages open");
+	set_rows(L, 2, page);
+	if (lua_isstring(L, 3))
+		snprintf(page->empty, sizeof page->empty, "%s", lua_tostring(L, 3));
+	lua_pushinteger(L, page->id);
+	return 1;
+}
+
+static int c_page_set(lua_State *L)
+{
+	lm_page *page = lm_app_find_page(lua_of(L)->app, (int)luaL_checkinteger(L, 1));
+	if (page == NULL || !page->lua)
+		return 0;
+	if (lua_isstring(L, 2))
+		snprintf(page->title, sizeof page->title, "%s", lua_tostring(L, 2));
+	if (lua_istable(L, 3))
+		set_rows(L, 3, page);
+	return 0;
+}
+
+static int c_page_selected(lua_State *L)
+{
+	lm_page *page = lm_app_find_page(lua_of(L)->app, (int)luaL_checkinteger(L, 1));
+	if (page == NULL || page->count == 0)
+		return 0;
+	lua_pushinteger(L, (lua_Integer)page->selected + 1);
+	return 1;
+}
+
+static int c_page_close(lua_State *L)
+{
+	struct lm_lua *lua = lua_of(L);
+	const int id = (int)luaL_checkinteger(L, 1);
+	lm_page *page = lm_app_find_page(lua->app, id);
+	if (page && page->lua)
+		lm_app_close_page(lua->app, id);
+	return 0;
+}
+
+static int c_menu_changed(lua_State *L)
+{
+	lua_of(L)->app->menu_dirty = 1;
+	return 0;
+}
+
+static const luaL_Reg primitives[] = {
+	{ "log", c_log },
+	{ "notify", c_notify },
+	{ "now", c_now },
+	{ "launch", c_launch },
+	{ "address", c_address },
+	{ "games", c_games },
+	{ "list", c_list },
+	{ "error", c_error },
+	{ "page_push", c_page_push },
+	{ "page_set", c_page_set },
+	{ "page_selected", c_page_selected },
+	{ "page_close", c_page_close },
+	{ "menu_changed", c_menu_changed },
+	{ NULL, NULL },
+};
+
+/* Calling into Lua */
+
+static int traceback(lua_State *L)
+{
+	luaL_traceback(L, L, lua_tostring(L, 1), 1);
+	return 1;
+}
+
+/* Calls lumen[name] with the nargs values on the stack, leaving nresults; 0 when it ran. */
+static int call_lumen(struct lm_lua *lua, const char *name, int nargs, int nresults)
+{
+	lua_State *L = lua->L;
+	lua_pushcfunction(L, traceback);
+	lua_rawgeti(L, LUA_REGISTRYINDEX, lua->lumen);
+	lua_getfield(L, -1, name);
+	lua_remove(L, -2);
+	/* The handler and the function under the arguments. */
+	lua_rotate(L, -(nargs + 2), 2);
+	const int base = lua_gettop(L) - nargs - 1;
+	lua->periods = 0;
+	if (lua_pcall(L, nargs, nresults, base) != LUA_OK) {
+		lm_log("lua: lumen.%s failed: %s", name, lua_tostring(L, -1));
+		lua_pop(L, 2);
+		return -1;
+	}
+	lua_remove(L, base);
+	return 0;
+}
+
+static void set_package_path(lua_State *L, const char *base)
+{
+	char lib[LM_PATH_BYTES];
+	char path[LM_PATH_BYTES * 2 + 32];
+	if (lm_path_join(lib, sizeof lib, base, "lib") != 0)
+		return;
+	snprintf(path, sizeof path, "%s%c?.lua;%s%c?%cinit.lua", lib, lm_sep, lib, lm_sep, lm_sep);
+	lua_getglobal(L, "package");
+	lua_pushstring(L, path);
+	lua_setfield(L, -2, "path");
+	/* No C modules from files: plugins bring native code as .xex plugins, not shared libraries. */
+	lua_pushstring(L, "");
+	lua_setfield(L, -2, "cpath");
+	lua_getfield(L, -1, "preload");
+	lua_pushcfunction(L, luaopen_socket_core);
+	lua_setfield(L, -2, "socket.core");
+	lua_pushcfunction(L, luaopen_mime_core);
+	lua_setfield(L, -2, "mime.core");
+	lua_pop(L, 2);
+}
+
+struct lm_lua *lm_lua_open(lm_app *app)
+{
+	struct lm_lua *lua = calloc(1, sizeof *lua);
+	if (lua == NULL)
+		return NULL;
+	lua->app = app;
+	lua->L = luaL_newstate();
+	if (lua->L == NULL) {
+		lm_log("lua: no memory for a state");
+		free(lua);
+		return NULL;
+	}
+	lua_State *L = lua->L;
+	*(struct lm_lua **)lua_getextraspace(L) = lua;
+	luaL_openlibs(L);
+	/* Ending the process or running commands would take the dashboard down with the plugin. */
+	lua_getglobal(L, "os");
+	lua_pushnil(L);
+	lua_setfield(L, -2, "exit");
+	lua_pushnil(L);
+	lua_setfield(L, -2, "execute");
+	lua_pop(L, 1);
+	set_package_path(L, app->base);
+	lua_sethook(L, budget_hook, LUA_MASKCOUNT, HOOK_EVERY);
+
+	if (luaL_loadbuffer(L, prelude, sizeof prelude - 1, "=prelude") != LUA_OK) {
+		lm_log("lua: the prelude didn't load: %s", lua_tostring(L, -1));
+		lm_lua_close(lua);
+		return NULL;
+	}
+	luaL_newlib(L, primitives);
+	lua_pushstring(L, LM_VERSION);
+	lua_setfield(L, -2, "version");
+	lua_pushstring(L, lm_platform_name);
+	lua_setfield(L, -2, "platform");
+	lua_pushlstring(L, &lm_sep, 1);
+	lua_setfield(L, -2, "sep");
+	lua_pushstring(L, app->base);
+	lua_setfield(L, -2, "base");
+	lua->periods = 0;
+	if (lua_pcall(L, 1, 1, 0) != LUA_OK || !lua_istable(L, -1)) {
+		lm_log("lua: the prelude failed: %s", lua_tostring(L, -1));
+		lm_lua_close(lua);
+		return NULL;
+	}
+	lua_pushvalue(L, -1);
+	lua_setglobal(L, "lumen");
+	lua->lumen = luaL_ref(L, LUA_REGISTRYINDEX);
+	lm_log("lua: %s ready", LUA_RELEASE);
+	return lua;
+}
+
+void lm_lua_close(struct lm_lua *lua)
+{
+	if (lua == NULL)
+		return;
+	if (lua->L)
+		lua_close(lua->L);
+	free(lua);
+}
+
+static int by_name(const void *a, const void *b)
+{
+	return strcmp(((const lm_plugin *)a)->name, ((const lm_plugin *)b)->name);
+}
+
+void lm_lua_load_plugins(struct lm_lua *lua)
+{
+	lm_app *app = lua->app;
+	char root[LM_PATH_BYTES];
+	if (lm_path_join(root, sizeof root, app->base, "plugins") != 0)
+		return;
+	DIR *dir = opendir(root);
+	if (dir == NULL) {
+		lm_log("plugins: no %s", root);
+		return;
+	}
+	struct dirent *entry;
+	while ((entry = readdir(dir)) != NULL && app->plugin_count < LM_MAX_PLUGINS) {
+		if (entry->d_name[0] == '.')
+			continue;
+		lm_plugin *plugin = &app->plugins[app->plugin_count];
+		memset(plugin, 0, sizeof *plugin);
+		char main[LM_PATH_BYTES];
+		struct stat info;
+		if (snprintf(plugin->name, sizeof plugin->name, "%s", entry->d_name) >= (int)sizeof plugin->name ||
+			lm_path_join(plugin->dir, sizeof plugin->dir, root, entry->d_name) != 0 ||
+			lm_path_join(main, sizeof main, plugin->dir, "main.lua") != 0 || stat(main, &info) != 0 ||
+			!S_ISREG(info.st_mode))
+			continue;
+		app->plugin_count++;
+	}
+	closedir(dir);
+	qsort(app->plugins, app->plugin_count, sizeof app->plugins[0], by_name);
+
+	for (size_t i = 0; i < app->plugin_count; i++) {
+		lm_plugin *plugin = &app->plugins[i];
+		char main[LM_PATH_BYTES];
+		lm_path_join(main, sizeof main, plugin->dir, "main.lua");
+		lua_pushstring(lua->L, plugin->name);
+		lua_pushstring(lua->L, plugin->dir);
+		lua_pushstring(lua->L, main);
+		if (call_lumen(lua, "_load", 3, 2) != 0) {
+			snprintf(plugin->message, sizeof plugin->message, "error: Lumen's loader failed");
+			continue;
+		}
+		plugin->ok = lua_toboolean(lua->L, -2);
+		if (!plugin->ok && plugin->message[0] == '\0') {
+			/* A syntax error, which the loader returns rather than reports. */
+			const char *why = lua_tostring(lua->L, -1);
+			snprintf(plugin->message, sizeof plugin->message, "error: %s", why ? why : "didn't load");
+			lm_log("plugin %s: %s", plugin->name, plugin->message);
+		}
+		lua_pop(lua->L, 2);
+		lm_log("plugin %s: %s", plugin->name, plugin->ok ? "loaded" : plugin->message);
+	}
+}
+
+void lm_lua_tick(struct lm_lua *lua)
+{
+	call_lumen(lua, "_tick", 0, 0);
+}
+
+void lm_lua_select(struct lm_lua *lua, int page_id, size_t index)
+{
+	lua_pushinteger(lua->L, page_id);
+	lua_pushinteger(lua->L, (lua_Integer)index + 1);
+	call_lumen(lua, "_select", 2, 0);
+}
+
+int lm_lua_back(struct lm_lua *lua, int page_id)
+{
+	lua_pushinteger(lua->L, page_id);
+	if (call_lumen(lua, "_back", 1, 1) != 0)
+		return 0;
+	const int handled = lua_toboolean(lua->L, -1);
+	lua_pop(lua->L, 1);
+	return handled;
+}
+
+void lm_lua_closed(struct lm_lua *lua, int page_id)
+{
+	lua_pushinteger(lua->L, page_id);
+	call_lumen(lua, "_closed", 1, 0);
+}
+
+void lm_lua_read_menu(struct lm_lua *lua)
+{
+	lm_app *app = lua->app;
+	if (call_lumen(lua, "_menu", 0, 1) != 0)
+		return;
+	lua_State *L = lua->L;
+	const lua_Integer count = luaL_len(L, -1);
+	lm_menu_entry *menu = count > 0 ? calloc((size_t)count, sizeof *menu) : NULL;
+	if (count > 0 && menu == NULL) {
+		lua_pop(L, 1);
+		return;
+	}
+	for (lua_Integer i = 0; i < count; i++) {
+		lua_rawgeti(L, -1, i + 1);
+		snprintf(menu[i].label, sizeof menu[i].label, "%s", lua_tostring(L, -1) ? lua_tostring(L, -1) : "");
+		lua_pop(L, 1);
+	}
+	lua_pop(L, 1);
+	free(app->menu);
+	app->menu = menu;
+	app->menu_count = (size_t)count;
+}
+
+void lm_lua_menu_select(struct lm_lua *lua, size_t index)
+{
+	lua_pushinteger(lua->L, (lua_Integer)index + 1);
+	call_lumen(lua, "_menu_select", 1, 0);
+}
+
+int lm_lua_run(struct lm_lua *lua, const char *code, const char *name)
+{
+	lua_State *L = lua->L;
+	lua_pushcfunction(L, traceback);
+	if (luaL_loadbuffer(L, code, strlen(code), name) != LUA_OK) {
+		lm_log("lua: %s: %s", name, lua_tostring(L, -1));
+		lua_pop(L, 2);
+		return -1;
+	}
+	lua->periods = 0;
+	if (lua_pcall(L, 0, 0, -2) != LUA_OK) {
+		lm_log("lua: %s: %s", name, lua_tostring(L, -1));
+		lua_pop(L, 2);
+		return -1;
+	}
+	lua_pop(L, 1);
+	return 0;
+}

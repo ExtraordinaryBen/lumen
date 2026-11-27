@@ -1,0 +1,228 @@
+// The RmlUi trial (src/trial) in a window, driven live with the keyboard or a gamepad, drawn by SDL3's renderer:
+//   lumen_trial_sdl [--base <dist/Lumen>] [--games <folder>]... [--no-vsync] [--shot <ms> <file.png>]
+// The base defaults to dist/Lumen beside the program, and the games to <base>/games. The log goes to stderr.
+// --shot saves the window after that many milliseconds and ends, to check it runs; F12 saves one at any time.
+// Keys: arrows or WASD move, Enter or Space is A, Backspace is B, V is Y (the view), Q and E or Page Up and Page Down are LB and RB,
+// Escape is Back, F12 a screenshot. A gamepad works as on the console.
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <malloc.h>
+#include <string>
+#include <vector>
+
+#include <SDL3/SDL.h>
+
+#include "render_sdl.h"
+#include "trial.h"
+
+extern "C" {
+#include "lm_app.h"
+#include "platform_host.h"
+}
+
+namespace {
+
+constexpr int WIDTH = 1280;
+constexpr int HEIGHT = 720;
+// How far a stick goes before it counts as the D-pad, of 32767.
+constexpr int STICK = 16000;
+
+uint64_t now_us()
+{
+	return (uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void memory(char* text, size_t text_bytes)
+{
+	const struct mallinfo2 info = mallinfo2();
+	snprintf(text, text_bytes, "heap %zu KB in use", info.uordblks / 1024);
+}
+
+uint32_t read_keyboard()
+{
+	static const struct {
+		SDL_Scancode key;
+		uint32_t bit;
+	} keys[] = {
+		{ SDL_SCANCODE_UP, LM_IN_UP }, { SDL_SCANCODE_W, LM_IN_UP }, { SDL_SCANCODE_DOWN, LM_IN_DOWN },
+		{ SDL_SCANCODE_S, LM_IN_DOWN }, { SDL_SCANCODE_LEFT, LM_IN_LEFT }, { SDL_SCANCODE_A, LM_IN_LEFT },
+		{ SDL_SCANCODE_RIGHT, LM_IN_RIGHT }, { SDL_SCANCODE_D, LM_IN_RIGHT }, { SDL_SCANCODE_RETURN, LM_IN_A },
+		{ SDL_SCANCODE_KP_ENTER, LM_IN_A }, { SDL_SCANCODE_SPACE, LM_IN_A }, { SDL_SCANCODE_BACKSPACE, LM_IN_B }, { SDL_SCANCODE_V, LM_IN_Y },
+		{ SDL_SCANCODE_Q, LM_IN_LB }, { SDL_SCANCODE_PAGEUP, LM_IN_LB }, { SDL_SCANCODE_E, LM_IN_RB },
+		{ SDL_SCANCODE_PAGEDOWN, LM_IN_RB }, { SDL_SCANCODE_ESCAPE, LM_IN_BACK },
+	};
+	const bool* state = SDL_GetKeyboardState(nullptr);
+	uint32_t buttons = 0;
+	for (const auto& entry : keys)
+		if (state[entry.key])
+			buttons |= entry.bit;
+	return buttons;
+}
+
+uint32_t read_gamepad(SDL_Gamepad* pad)
+{
+	if (!pad)
+		return 0;
+	static const struct {
+		SDL_GamepadButton button;
+		uint32_t bit;
+	} buttons_map[] = {
+		{ SDL_GAMEPAD_BUTTON_DPAD_UP, LM_IN_UP }, { SDL_GAMEPAD_BUTTON_DPAD_DOWN, LM_IN_DOWN },
+		{ SDL_GAMEPAD_BUTTON_DPAD_LEFT, LM_IN_LEFT }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, LM_IN_RIGHT },
+		{ SDL_GAMEPAD_BUTTON_SOUTH, LM_IN_A }, { SDL_GAMEPAD_BUTTON_EAST, LM_IN_B }, { SDL_GAMEPAD_BUTTON_WEST, LM_IN_X },
+		{ SDL_GAMEPAD_BUTTON_NORTH, LM_IN_Y }, { SDL_GAMEPAD_BUTTON_START, LM_IN_START },
+		{ SDL_GAMEPAD_BUTTON_BACK, LM_IN_BACK }, { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, LM_IN_LB },
+		{ SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, LM_IN_RB },
+	};
+	uint32_t buttons = 0;
+	for (const auto& entry : buttons_map)
+		if (SDL_GetGamepadButton(pad, entry.button))
+			buttons |= entry.bit;
+	const int x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+	const int y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+	if (x < -STICK)
+		buttons |= LM_IN_LEFT;
+	if (x > STICK)
+		buttons |= LM_IN_RIGHT;
+	if (y < -STICK)
+		buttons |= LM_IN_UP;
+	if (y > STICK)
+		buttons |= LM_IN_DOWN;
+	return buttons;
+}
+
+bool save_shot(SDL_Renderer* renderer, const char* path)
+{
+	SDL_Surface* surface = SDL_RenderReadPixels(renderer, nullptr);
+	const bool saved = surface && SDL_SavePNG(surface, path);
+	SDL_DestroySurface(surface);
+	if (saved)
+		fprintf(stderr, "log: sdl: saved %s\n", path);
+	else
+		fprintf(stderr, "log: sdl: couldn't save %s: %s\n", path, SDL_GetError());
+	return saved;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+	std::string base;
+	std::vector<std::string> games;
+	bool vsync = true;
+	uint64_t shot_ms = 0;
+	const char* shot_path = nullptr;
+	for (int i = 1; i < argc; i++) {
+		if (strcmp(argv[i], "--base") == 0 && i + 1 < argc) {
+			base = argv[++i];
+		} else if (strcmp(argv[i], "--games") == 0 && i + 1 < argc) {
+			games.push_back(argv[++i]);
+		} else if (strcmp(argv[i], "--no-vsync") == 0) {
+			vsync = false;
+		} else if (strcmp(argv[i], "--shot") == 0 && i + 2 < argc) {
+			shot_ms = strtoull(argv[i + 1], nullptr, 10);
+			shot_path = argv[i + 2];
+			i += 2;
+		} else {
+			fprintf(stderr, "usage: %s [--base <dist/Lumen>] [--games <folder>]... [--no-vsync] [--shot <ms> <file.png>]\n", argv[0]);
+			return 2;
+		}
+	}
+
+	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+		fprintf(stderr, "SDL didn't start: %s\n", SDL_GetError());
+		return 1;
+	}
+	if (base.empty())
+		base = std::string(SDL_GetBasePath()) + "dist/Lumen";
+	if (base.back() != '/')
+		base += '/';
+	if (games.empty())
+		games.push_back(base + "games");
+	std::vector<const char*> roots;
+	// Absolute, as the console's are, so covers in game folders aren't taken as under Lumen's folder.
+	for (std::string& root : games) {
+		root = std::filesystem::absolute(root).lexically_normal().string();
+		roots.push_back(root.c_str());
+	}
+
+	SDL_Window* window;
+	SDL_Renderer* renderer;
+	if (!SDL_CreateWindowAndRenderer("Lumen RmlUi trial", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE, &window, &renderer)) {
+		fprintf(stderr, "SDL couldn't open a window: %s\n", SDL_GetError());
+		SDL_Quit();
+		return 1;
+	}
+	// The page is laid out at 720p, as on the console, and scaled to the window.
+	SDL_SetRenderLogicalPresentation(renderer, WIDTH, HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
+	SDL_SetRenderVSync(renderer, vsync ? 1 : 0);
+	fprintf(stderr, "log: sdl: %s renderer, vsync %s\n", SDL_GetRendererName(renderer), vsync ? "on" : "off");
+
+	int status = 0;
+	{
+		lumen::RenderSdl render(renderer);
+		lumen::Trial trial;
+		const lumen::TrialPlatform platform = { base.c_str(), roots.data(), roots.size(), now_us, memory };
+		host_now_ms = SDL_GetTicks();
+		if (!trial.Init(render, WIDTH, HEIGHT, platform)) {
+			fprintf(stderr, "the trial didn't start; the log above says why\n");
+			status = 1;
+		} else {
+			SDL_Gamepad* pad = nullptr;
+			const uint64_t opened_ms = SDL_GetTicks();
+			int shots = 0;
+			bool shot_wanted = false;
+			uint64_t last = now_us();
+			bool running = true;
+			while (running) {
+				SDL_Event event;
+				while (SDL_PollEvent(&event)) {
+					if (event.type == SDL_EVENT_QUIT) {
+						running = false;
+					} else if (event.type == SDL_EVENT_GAMEPAD_ADDED && !pad) {
+						pad = SDL_OpenGamepad(event.gdevice.which);
+						if (pad)
+							fprintf(stderr, "log: sdl: gamepad %s\n", SDL_GetGamepadName(pad));
+					} else if (event.type == SDL_EVENT_GAMEPAD_REMOVED && pad && event.gdevice.which == SDL_GetGamepadID(pad)) {
+						SDL_CloseGamepad(pad);
+						pad = nullptr;
+					} else if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_F12 && !event.key.repeat) {
+						shot_wanted = true;
+					}
+				}
+				const uint64_t start = now_us();
+				host_now_ms = SDL_GetTicks();
+				running = running && trial.Update(host_now_ms, read_keyboard() | read_gamepad(pad));
+				const uint64_t updated = now_us();
+				SDL_SetRenderClipRect(renderer, nullptr);
+				SDL_SetRenderDrawColor(renderer, 0x0E, 0x14, 0x20, 0xFF);
+				SDL_RenderClear(renderer);
+				trial.Render();
+				const uint64_t rendered = now_us();
+				if (shot_wanted) {
+					const std::string path = "lumen_trial_" + std::to_string(++shots) + ".png";
+					save_shot(renderer, path.c_str());
+					shot_wanted = false;
+				}
+				if (shot_path && host_now_ms - opened_ms >= shot_ms) {
+					if (!save_shot(renderer, shot_path))
+						status = 1;
+					running = false;
+				}
+				SDL_RenderPresent(renderer);
+				trial.Record(host_now_ms, { updated - start, rendered - updated, start - last });
+				last = start;
+			}
+			if (pad)
+				SDL_CloseGamepad(pad);
+		}
+		trial.Shutdown();
+		fprintf(stderr, "log: left over: %zu geometries, %zu textures\n", render.Geometries(), render.Textures());
+	}
+	SDL_DestroyRenderer(renderer);
+	SDL_DestroyWindow(window);
+	SDL_Quit();
+	return status;
+}

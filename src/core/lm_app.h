@@ -1,0 +1,134 @@
+#ifndef LM_APP_H
+#define LM_APP_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "lm_canvas.h"
+#include "lm_library.h"
+
+/* Lumen's core: a stack of pages, each a list, which the controller moves through; the built-in pages (home, games,
+ * plugins, system); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
+ * once a frame with that frame's buttons and draws what it draws. */
+
+#define LM_VERSION "0.1.0"
+
+enum {
+	LM_LABEL_BYTES = 128,
+	LM_TITLE_BYTES = 64,
+	LM_MAX_PAGES = 32,
+	LM_MAX_PLUGINS = 64,
+	LM_MAX_TOASTS = 4,
+	LM_TOAST_MS = 4000,
+	/* Rows of a list on screen at once. */
+	LM_ROWS = 11,
+};
+
+typedef enum lm_input {
+	LM_IN_UP = 1 << 0,
+	LM_IN_DOWN = 1 << 1,
+	LM_IN_LEFT = 1 << 2,
+	LM_IN_RIGHT = 1 << 3,
+	LM_IN_A = 1 << 4,
+	LM_IN_B = 1 << 5,
+	LM_IN_X = 1 << 6,
+	LM_IN_Y = 1 << 7,
+	LM_IN_START = 1 << 8,
+	LM_IN_BACK = 1 << 9,
+	LM_IN_LB = 1 << 10,
+	LM_IN_RB = 1 << 11,
+} lm_input;
+
+typedef enum lm_action {
+	LM_ACT_NONE,
+	/* A Lua page's item: lm_lua_select with the page's id and the item's index. */
+	LM_ACT_LUA,
+	/* A plugin's home menu entry, arg its index in the Lua menu. */
+	LM_ACT_MENU,
+	LM_ACT_GAMES,
+	LM_ACT_LAUNCH,
+	LM_ACT_PLUGINS,
+	LM_ACT_SYSTEM,
+	LM_ACT_EXIT,
+} lm_action;
+
+typedef struct lm_item {
+	char label[LM_LABEL_BYTES];
+	char detail[LM_LABEL_BYTES];
+	lm_action action;
+	int arg;
+} lm_item;
+
+typedef struct lm_page {
+	int id;
+	/* Made by a plugin, whose Lua side holds its actions. */
+	int lua;
+	char title[LM_TITLE_BYTES];
+	char empty[LM_LABEL_BYTES];
+	lm_item *items;
+	size_t count;
+	size_t capacity;
+	size_t selected;
+	size_t top;
+} lm_page;
+
+typedef struct lm_plugin {
+	char name[64];
+	char dir[LM_PATH_BYTES];
+	int ok;
+	char message[LM_LABEL_BYTES];
+} lm_plugin;
+
+typedef struct lm_toast {
+	char text[LM_LABEL_BYTES];
+	uint64_t until_ms;
+} lm_toast;
+
+typedef struct lm_menu_entry {
+	char label[LM_LABEL_BYTES];
+} lm_menu_entry;
+
+struct lm_lua;
+
+typedef struct lm_app {
+	/* Where Lumen's own files are: lib\, plugins\ and lumen.ini. */
+	char base[LM_PATH_BYTES];
+	lm_library library;
+	lm_page *stack[LM_MAX_PAGES];
+	size_t depth;
+	int next_page_id;
+	struct lm_lua *lua;
+	lm_plugin plugins[LM_MAX_PLUGINS];
+	size_t plugin_count;
+	lm_menu_entry *menu;
+	size_t menu_count;
+	int menu_dirty;
+	lm_toast toasts[LM_MAX_TOASTS];
+	uint64_t now_ms;
+	uint32_t held;
+	uint64_t repeat_at_ms;
+} lm_app;
+
+/* Reads lumen.ini under base, scans the library, starts Lua and loads the plugins. 0 on success; the app runs even
+ * when Lua or a plugin fails, showing why. */
+int lm_app_init(lm_app *app, const char *base);
+/* One frame: buttons is the lm_input bits held now; the app works out presses and repeats itself. */
+void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons);
+void lm_app_draw(lm_app *app, const lm_canvas *canvas);
+void lm_app_free(lm_app *app);
+/* The background colour the platform clears to. */
+uint32_t lm_app_background(void);
+
+/* For lm_lua.c and tests. */
+void lm_app_notify(lm_app *app, const char *text);
+lm_page *lm_app_push_page(lm_app *app, const char *title, int lua);
+lm_page *lm_app_find_page(lm_app *app, int id);
+/* Takes the page off the stack wherever it is, and frees it. */
+void lm_app_close_page(lm_app *app, int id);
+lm_item *lm_page_add(lm_page *page, const char *label, const char *detail, lm_action action, int arg);
+void lm_page_clear(lm_page *page);
+lm_page *lm_app_top(lm_app *app);
+/* As if the buttons were pressed this frame, for tests. */
+void lm_app_press(lm_app *app, uint32_t buttons);
+
+#endif

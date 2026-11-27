@@ -1,0 +1,7 @@
+# Lumen's settings: copy to lumen.ini beside lumen.xex.
+
+# Folders to look for games in, one per line: each folder in them holding a default.xex is a game. With no scan
+# lines, Lumen looks in hdd:\Games, hdd:\Apps, usb0:\Games and usb1:\Games.
+scan = hdd:\Games
+scan = hdd:\Apps
+# scan = usb0:\Games

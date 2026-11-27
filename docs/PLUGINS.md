@@ -1,0 +1,107 @@
+# Writing plugins
+
+A plugin is a folder in `plugins\` beside `lumen.xex` with a `main.lua`. Lumen loads every plugin at start-up, in
+name order, each in its own environment: globals a plugin sets stay its own, and it reads the shared ones (Lua's
+libraries, `lumen`, `require`).
+
+`PLUGIN.name` and `PLUGIN.dir` are the plugin's folder name and path.
+
+Plugins run in Lumen's own thread, between frames. Nothing a plugin does may block for long: wait inside a task
+(`lumen.spawn`) with `lumen.sleep`. A call into a plugin that runs for more than about 200 million Lua instructions
+is stopped with an error, and the dashboard carries on. Errors in a plugin's code are logged with a traceback, shown as
+a notification, and listed on the Plugins page; they never take the dashboard down.
+
+## Lua
+
+Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` reaches every drive: `game:\`,
+`hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib\` beside `lumen.xex`.
+
+## The lumen table
+
+| Call | What it does |
+| --- | --- |
+| `lumen.version`, `lumen.platform` | `"0.1.0"`; `"xbox360"` or `"host"` |
+| `lumen.sep`, `lumen.base` | the path separator (`\` on the console); Lumen's folder |
+| `lumen.join(a, b, ...)` | paths joined with `lumen.sep` |
+| `lumen.log(...)` | a line in the log (`game:\lumen.log`), marked with the plugin's name |
+| `lumen.notify(...)` | a notification on screen for 4 s |
+| `lumen.now()` | milliseconds since a fixed point, for timing |
+| `lumen.address()` | the console's IP address, or nil |
+| `lumen.games()` | the library: `{ { name, dir, xex }, ... }` |
+| `lumen.list(path)` | a folder: `{ { name, dir = true/false, size }, ... }`, or nil and why |
+| `lumen.launch(path)` | starts a `.xex`, ending Lumen; returns nil and why if it can't |
+| `lumen.menu(label, fn)` | adds an entry to the home menu, under Games; `fn()` runs when it's chosen |
+
+### Pages
+
+`lumen.page{ title =, items =, empty =, on_back = }` opens a list on top of the current page and returns it.
+
+- **items**: `{ label =, detail =, action = function(item, page) end }`. A plain string is a label with no action.
+  `detail` shows on the right. A has no effect on items without an action.
+- **empty**: the text shown when there are no items.
+- **on_back**: `function(page)`, run on B. Return `true` to keep the page open; otherwise it closes.
+
+| Method | |
+| --- | --- |
+| `page:set_items(items)` | replaces the items, keeping the selection where it can |
+| `page:set_title(title)` | |
+| `page:selected()` | the selected item and its index |
+| `page:close()` | |
+| `page:is_open()` | false once B or `close` has taken it off |
+
+### Tasks
+
+| Call | |
+| --- | --- |
+| `lumen.spawn(fn, ...)` | runs `fn(...)` as a task, a coroutine the dashboard resumes between frames; returns the task |
+| `lumen.sleep(ms)` | inside a task, waits `ms` milliseconds; `lumen.sleep(0)` waits for the next frame |
+| `lumen.every(ms, fn)`, `lumen.after(ms, fn)` | `fn()` every `ms`, or once after `ms`; return a task |
+| `lumen.wait_socket(sock, writing, timeout_ms)` | inside a task, waits until a LuaSocket socket can be read (or written); true when ready |
+| `task:cancel()`, `task:running()` | |
+
+A task waiting on the network looks like this:
+
+```lua
+local socket = require("socket")
+lumen.spawn(function()
+	local udp = socket.udp()
+	udp:setsockname("*", 49800)
+	udp:settimeout(0)
+	while true do
+		local data, ip, port = udp:receivefrom()
+		if data then
+			lumen.log("from " .. ip .. ": " .. data)
+		else
+			lumen.sleep(50)
+		end
+	end
+end)
+```
+
+## Sockets
+
+`require("socket")` is [LuaSocket 3.1](https://lunarmodules.github.io/luasocket/): TCP, UDP, `socket.select`, DNS,
+and the Lua modules (`socket.http`, `socket.url`, `ltn12`, `mime`). On the console:
+
+- **IPv4 only.** `socket.tcp6()` and `socket.udp6()` fail when used.
+- **Use `settimeout(0)` and wait in a task.** A blocking call stops the whole dashboard until it returns.
+  `socket.http.request` blocks; set `socket.http.TIMEOUT` low if you use it.
+- **No reverse DNS.** `socket.dns.tohostname` gives back the address.
+- **No HTTPS** in LuaSocket. That will come with a curl-based module (docs/ROADMAP.md).
+
+## Bundled plugins
+
+- **hello**: the API in one page: a ticking clock, a notification, a counting task.
+- **netcheck**: tests LuaSocket on the console at start-up and logs `PASS`/`FAIL` for each step: UDP broadcast, TCP
+  over loopback and over the LAN address, and DNS. "Network check" on the home menu shows the results.
+
+## Trying a plugin on a PC
+
+`lumen_host` runs the same core and plugins on a PC, with a script of button presses and a text picture of the screen:
+
+```bash
+cd build/host/dist/Lumen
+../../lumen_host --base . screen down a screen wait:1500 screen b screen
+```
+
+Steps: `up down left right a b x y lb rb start back`, `wait:<ms>` (simulated time), `screen`.

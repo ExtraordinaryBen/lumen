@@ -1,0 +1,323 @@
+/* The trial page. RmlUi has no built-in stylesheet, so block elements are declared here. Sizes are for 1280x720,
+   inside the title-safe area. Only what the trial's renderers draw: solid colours, borders, rounded corners, images,
+   transforms and transitions; no gradients, shadows or filters (docs/RMLUI_TRIAL.md). */
+
+body, div, p {
+	display: block;
+}
+
+body {
+	width: 100%;
+	height: 100%;
+	padding: 36dp 64dp;
+	box-sizing: border-box;
+	background-color: #0e1420;
+	color: #dfe6ee;
+	font-family: LatoLatin;
+	font-size: 22dp;
+	nav: auto;
+}
+
+#header {
+	display: flex;
+	align-items: center;
+	height: 56dp;
+}
+
+#logo {
+	width: 40dp;
+	height: 40dp;
+	margin-right: 14dp;
+}
+
+#name {
+	font-size: 34dp;
+	font-weight: bold;
+}
+
+#trial-label {
+	margin-left: 16dp;
+	padding: 2dp 10dp;
+	border-radius: 6dp;
+	border: 1dp #4fc3b0;
+	color: #4fc3b0;
+	font-size: 16dp;
+}
+
+#clock {
+	margin-left: auto;
+	font-size: 28dp;
+}
+
+#tiles {
+	display: flex;
+	margin: 22dp 0 24dp;
+}
+
+.tile {
+	width: 220dp;
+	height: 130dp;
+	margin-right: 24dp;
+	padding: 16dp 20dp;
+	box-sizing: border-box;
+	border-radius: 10dp;
+	border: 2dp #263347;
+	background-color: #172133;
+	tab-index: auto;
+	nav: horizontal;
+	nav-down: #game0;
+	transform-origin: center;
+	transition: transform background-color border-color 0.15s cubic-out;
+}
+
+.tile:focus-visible {
+	background-color: #4fc3b0;
+	border-color: #9be7da;
+	color: #0e1420;
+	transform: scale(1.06);
+}
+
+.tile-name {
+	font-size: 28dp;
+	font-weight: bold;
+}
+
+.tile-count {
+	margin-top: 8dp;
+	font-size: 40dp;
+}
+
+#main {
+	display: flex;
+	height: 330dp;
+}
+
+#games {
+	width: 560dp;
+	height: 100%;
+	overflow-y: auto;
+	padding-right: 8dp;
+}
+
+.game {
+	height: 44dp;
+	line-height: 44dp;
+	padding: 0 16dp;
+	border-radius: 6dp;
+	tab-index: auto;
+	nav: vertical;
+	transition: background-color 0.1s linear-in-out;
+}
+
+.game:focus-visible {
+	background-color: #4fc3b0;
+	color: #0e1420;
+}
+
+.game-name {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* The cover view (Y): #main.covers lays the same games out as a row of covers, the focused one larger and centred
+   by the trial's code, with its name and place under the row. Covers are 360 cases' shape, about 5:7. */
+
+.cover, #caption {
+	display: none;
+}
+
+#main.covers {
+	flex-direction: column;
+}
+
+#main.covers #detail {
+	display: none;
+}
+
+#main.covers #games {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	height: 270dp;
+	/* Room for the first and last covers to reach the middle. */
+	padding: 0 500dp;
+	box-sizing: border-box;
+	overflow: hidden;
+}
+
+#main.covers .game {
+	position: relative;
+	flex: 0 0 auto;
+	width: 150dp;
+	height: 210dp;
+	margin: 0 14dp;
+	padding: 0;
+	line-height: 1.2;
+	background-color: transparent;
+	nav: horizontal;
+	nav-up: #tile-games;
+}
+
+#main.covers .game:focus-visible {
+	z-index: 1;
+	background-color: transparent;
+}
+
+#main.covers .game-name {
+	display: none;
+}
+
+#main.covers .cover {
+	display: block;
+	width: 100%;
+	height: 100%;
+	box-sizing: border-box;
+	border: 2dp #263347;
+	border-radius: 6dp;
+	background-color: #172133;
+	opacity: 0.75;
+	transform-origin: center;
+	transition: transform opacity border-color 0.15s cubic-out;
+}
+
+#main.covers .game:focus-visible .cover {
+	border-color: #4fc3b0;
+	opacity: 1;
+	transform: scale(1.22);
+}
+
+.cover img {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+/* A game without a cover: its name on a card. */
+.blank {
+	height: 100%;
+	box-sizing: border-box;
+	padding: 56dp 12dp 0;
+	border-top: 6dp #4fc3b0;
+	border-radius: 4dp;
+	text-align: center;
+	font-size: 20dp;
+	font-weight: bold;
+	line-height: 26dp;
+	color: #c4cfdc;
+}
+
+#main.covers #caption {
+	display: block;
+	height: 60dp;
+	text-align: center;
+}
+
+#cover-title {
+	font-size: 28dp;
+	font-weight: bold;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#cover-sub {
+	font-size: 18dp;
+	color: #a9b6c6;
+}
+
+#cover-status {
+	margin-left: 16dp;
+	color: #4fc3b0;
+}
+
+.empty {
+	color: #8a97a8;
+	line-height: 32dp;
+}
+
+scrollbarvertical {
+	width: 6dp;
+	margin-left: 4dp;
+}
+
+scrollbarvertical slidertrack {
+	background-color: #ffffff12;
+	border-radius: 3dp;
+}
+
+scrollbarvertical sliderbar {
+	background-color: #4fc3b0a0;
+	border-radius: 3dp;
+}
+
+scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
+	height: 0;
+}
+
+#detail {
+	margin-left: 40dp;
+	flex: 1;
+	padding: 20dp 24dp;
+	border-radius: 10dp;
+	background-color: #131c2b;
+}
+
+#detail-title {
+	font-size: 30dp;
+	font-weight: bold;
+	margin-bottom: 12dp;
+}
+
+#detail-text {
+	color: #a9b6c6;
+	line-height: 30dp;
+	word-break: break-word;
+}
+
+#status {
+	margin-top: 24dp;
+	color: #4fc3b0;
+}
+
+#footer {
+	margin-top: 22dp;
+	font-size: 18dp;
+	color: #a9b6c6;
+}
+
+.button {
+	display: inline-block;
+	padding: 0 8dp;
+	margin: 0 6dp 0 18dp;
+	border-radius: 10dp;
+	color: #0e1420;
+	font-weight: bold;
+}
+
+.button.a {
+	margin-left: 0;
+	background-color: #5cc35c;
+}
+
+.button.b {
+	background-color: #e05555;
+}
+
+.button.y {
+	background-color: #e8c03c;
+}
+
+.button.back {
+	background-color: #c8ced6;
+}
+
+#stats {
+	margin-left: 40dp;
+	color: #6f7d8f;
+}
+
+#version {
+	margin-left: 18dp;
+	color: #6f7d8f;
+}
