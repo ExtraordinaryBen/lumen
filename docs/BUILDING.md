@@ -12,19 +12,20 @@ ctest --test-dir build/host --output-on-failure
 For the sanitizers: add `-DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-fsanitize=address,undefined"
 -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"`; the tests fail on any report.
 
-This also builds `lumen_trial_host`, the RmlUi trial (docs/RMLUI_TRIAL.md) drawn in software, which can save
-screenshots:
+`lumen_host` can also draw the UI in software and save it, for checking the look without a window:
 
 ```bash
-cd build/host/dist/Lumen && ../../lumen_trial_host --base . wait:500 right shot:/tmp/trial.png
+build/host/lumen_host --base build/host/dist/Lumen a wait:300 shot:/tmp/games.png
 ```
 
-With SDL3 installed (Arch: `sdl3`; Debian and Ubuntu: `libsdl3-dev`), it also builds `lumen_trial_sdl`, the trial in a
-window to play with the keyboard or a gamepad. For timings that mean anything, build it without the sanitizers:
+With SDL3 installed (Arch: `sdl3`; Debian and Ubuntu: `libsdl3-dev`), it also builds `lumen_sdl`, Lumen in a window,
+plugins and all, to play with the keyboard or a gamepad (docs/UI.md has the keys). It uses `dist/Lumen` beside it;
+games go in its `games/` folder, or in folders named by `scan =` lines in its `lumen.ini`. For timings that mean
+anything, build it without the sanitizers:
 
 ```bash
 cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/release
-build/release/lumen_trial_sdl --games ~/some/folder/of/games
+build/release/lumen_sdl
 ```
 
 Under the sanitizers, LeakSanitizer reports leaks inside SDL's window decorations (GTK, fontconfig) at exit; they
@@ -42,10 +43,10 @@ aren't Lumen's. `ASAN_OPTIONS=detect_leaks=0` quietens them.
    cmake --build build/xbox
    ```
 
-   `build/xbox/dist/Lumen` is the folder to copy to the console: `lumen.xex`, and `lumen_trial.xex` with `trial\`.
+   `build/xbox/dist/Lumen` is the folder to copy to the console: `lumen.xex`, `ui\`, `lib\` and `plugins\`.
    The build also prints a few `xenia_scan` lines: instructions the Xenia emulator gets wrong, which matter only in
    Xenia.
-3. The trial's shaders are compiled at build time by xsdk's `tools/build_shaders.py`, which needs xsdk's shader
+3. The UI's shaders are compiled at build time by xsdk's `tools/build_shaders.py`, which needs xsdk's shader
    compiler built for the PC: `make build/host/libxsc.so` in xsdk.
 
 ## Third-party code

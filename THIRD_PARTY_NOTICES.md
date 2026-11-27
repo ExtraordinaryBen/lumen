@@ -1,15 +1,15 @@
 # Third-party software in Lumen
 
-Lumen's own code is under the MIT licence (LICENSE). `lumen.xex` and `lumen_trial.xex` also contain the software
-below, as released and unmodified in `third_party/`. Console-specific glue for it is Lumen's, in `port/` and `src/`.
+Lumen's own code is under the MIT licence (LICENSE). `lumen.xex` also contains the software below, as released and
+unmodified in `third_party/`: Lua, LuaSocket, RmlUi (with robin_hood and itlib, which it bundles), stb_truetype and
+stb_image. Console-specific glue for it is Lumen's, in `port/` and `src/`.
 
-- `lumen.xex`: Lua and LuaSocket.
-- `lumen_trial.xex`: RmlUi, with robin_hood and itlib, which it bundles; and stb_truetype and stb_image.
-- The trial's fonts, `trial/fonts/`, are Lato, under the SIL Open Font License 1.1, whose text is beside them in
-  `trial/fonts/OFL.txt`.
+The fonts, `ui/fonts/`, are Lato, under the SIL Open Font License 1.1, whose text is beside them in
+`ui/fonts/OFL.txt`.
 
 Built with [xsdk](https://github.com/xenosworks/xsdk) (MIT), whose runtime, newlib, libgcc and libstdc++ are linked into
-both; xsdk's THIRD_PARTY_NOTICES.md lists their licences. The bitmap font is X11's misc-fixed 10x20, public domain.
+both; xsdk's THIRD_PARTY_NOTICES.md lists their licences. The message shown if the UI can't start is in xsdk's bitmap
+font, X11's misc-fixed 10x20, public domain.
 
 ## Lua 5.4.7 (third_party/lua)
 

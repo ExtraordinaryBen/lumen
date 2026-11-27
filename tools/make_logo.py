@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Writes trial/images/logo.png, Lumen's placeholder mark: a teal disc with a soft edge and a light centre, 80x80 RGBA.
-Only the standard library, so the image can be remade anywhere: python3 tools/make_logo.py trial/images/logo.png"""
+"""Writes ui/images/logo.png, Lumen's placeholder mark: a teal disc with a soft edge and a light centre, 80x80 RGBA.
+Only the standard library, so the image can be remade anywhere: python3 tools/make_logo.py ui/images/logo.png"""
 import math
 import struct
 import sys

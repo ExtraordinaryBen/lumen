@@ -1,0 +1,490 @@
+#include "shell.h"
+
+#include <RmlUi/Core.h>
+#include <RmlUi/Core/URL.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <string>
+#include <vector>
+
+#include "ui_font.h"
+#include "ui_system.h"
+
+extern "C" {
+#include "lm_app.h"
+#include "lm_platform.h"
+}
+
+namespace lumen {
+
+namespace {
+
+// As covers, those this many places either side of the selected game are loaded, and ones further than COVER_KEEP
+// are released, so only a screenful or two of images is ever in memory.
+constexpr size_t COVER_LOAD = 6;
+constexpr size_t COVER_KEEP = 10;
+// The cover row eases to its new place with this time constant.
+constexpr float ROW_EASE_MS = 60.0f;
+
+Rml::String escape(const char* text)
+{
+	Rml::String out;
+	for (const char* p = text; *p; p++) {
+		switch (*p) {
+		case '&': out += "&amp;"; break;
+		case '<': out += "&lt;"; break;
+		case '>': out += "&gt;"; break;
+		case '"': out += "&quot;"; break;
+		default: out += *p;
+		}
+	}
+	return out;
+}
+
+Rml::String id_of(const char* prefix, size_t index)
+{
+	return prefix + std::to_string(index);
+}
+
+} // namespace
+
+struct Shell::State {
+	lm_app* app = nullptr;
+	std::unique_ptr<UiSystem> system;
+	std::unique_ptr<UiFiles> files;
+	std::unique_ptr<UiFontEngine> fonts;
+	Rml::Context* context = nullptr;
+	Rml::ElementDocument* document = nullptr;
+	bool initialised = false;
+
+	// What the page shows now, to change only what the app changed.
+	int page_id = -1;
+	uint32_t version = 0;
+	bool covers = false;
+	std::vector<std::pair<std::string, std::string>> rows;
+	size_t selected = SIZE_MAX;
+	Rml::String path;
+	Rml::String toasts;
+	time_t minute = 0;
+	// After a remake, once it's laid out: the list's scroll put back (or to the top), and the selection in view.
+	bool settle = false;
+	float keep_scroll = 0;
+
+	// Covers, per game in the library: looked for on first need, cover.jpg or cover.png in the game's folder, else
+	// covers/<name>.jpg or .png in Lumen's folder.
+	enum class Cover : uint8_t { Unknown, None, Found };
+	std::vector<Cover> cover_found;
+	std::vector<Rml::String> cover_src;
+	// Per cell of the row (a page item): its game, kept so covers can be released after the page has gone, and
+	// whether its cover is showing.
+	std::vector<int> cell_game;
+	std::vector<bool> cover_shown;
+	float row_target = 0;
+	uint64_t row_ms = 0;
+
+	Rml::Element* Get(const Rml::String& id) { return document->GetElementById(id); }
+
+	void SetText(const char* id, const Rml::String& rml)
+	{
+		Rml::Element* element = Get(id);
+		if (element && element->GetInnerRML() != rml)
+			element->SetInnerRML(rml);
+	}
+
+	// The open pages' titles, the top one brighter.
+	void ShowPath()
+	{
+		Rml::String rml;
+		for (size_t i = 0; i < app->depth; i++) {
+			const bool top = i + 1 == app->depth;
+			if (i)
+				rml += " \xE2\x80\xBA ";
+			rml += top ? "<span class=\"here\">" + escape(app->stack[i]->title) + "</span>" : escape(app->stack[i]->title);
+		}
+		if (rml != path) {
+			path = rml;
+			SetText("path", rml);
+		}
+	}
+
+	void ShowHints(const lm_page& page)
+	{
+		Rml::String rml;
+		auto hint = [&](const char* button, const char* key, const char* what) {
+			rml += Rml::String("<span class=\"button ") + button + (rml.empty() ? " first" : "") + "\">" + key + "</span>" + what;
+		};
+		if (page.kind == LM_PAGE_GAMES) {
+			hint("a", "A", "start");
+			hint("b", "B", "back");
+			hint("x", "X", "scan again");
+			hint("y", "Y", covers ? "list" : "covers");
+		} else {
+			hint("a", "A", "select");
+			if (page.kind != LM_PAGE_HOME)
+				hint("b", "B", "back");
+		}
+		SetText("hints", rml);
+	}
+
+	// The page's items as rows, all remade.
+	void FillList(const lm_page& page)
+	{
+		Rml::String rml;
+		rows.assign(page.count, {});
+		for (size_t i = 0; i < page.count; i++) {
+			const lm_item& item = page.items[i];
+			rows[i] = { item.label, item.detail };
+			rml += "<div class=\"row\" id=\"r" + std::to_string(i) + "\"><div class=\"label\">" + escape(item.label) +
+				"</div><div class=\"detail\">" + escape(item.detail) + "</div></div>";
+		}
+		SetText("list", rml);
+	}
+
+	// The same number of items: only the rows whose text changed, so a page that refreshes keeps its scroll.
+	void UpdateList(const lm_page& page)
+	{
+		for (size_t i = 0; i < page.count; i++) {
+			const lm_item& item = page.items[i];
+			if (rows[i].first == item.label && rows[i].second == item.detail)
+				continue;
+			rows[i] = { item.label, item.detail };
+			if (Rml::Element* row = Get(id_of("r", i))) {
+				row->GetChild(0)->SetInnerRML(escape(item.label));
+				row->GetChild(1)->SetInnerRML(escape(item.detail));
+			}
+		}
+	}
+
+	const lm_game* GameOf(const lm_page& page, size_t index)
+	{
+		const int game = index < page.count ? page.items[index].arg : -1;
+		return game >= 0 && (size_t)game < app->library.count ? &app->library.games[game] : nullptr;
+	}
+
+	void FillCovers(const lm_page& page)
+	{
+		HideCovers();
+		cover_found.assign(app->library.count, Cover::Unknown);
+		cover_src.assign(app->library.count, Rml::String());
+		cover_shown.assign(page.count, false);
+		cell_game.assign(page.count, -1);
+		Rml::String rml;
+		for (size_t i = 0; i < page.count; i++) {
+			if (const lm_game* game = GameOf(page, i))
+				cell_game[i] = (int)(game - app->library.games);
+			rml += "<div class=\"cell\" id=\"c" + std::to_string(i) + "\"><div class=\"cover\" id=\"v" + std::to_string(i) + "\"></div></div>";
+		}
+		SetText("cover-row", rml);
+	}
+
+	// The file an image source on the page names, as RmlUi's image element works it out.
+	Rml::String PageFile(const Rml::String& source)
+	{
+		Rml::String file;
+		Rml::GetSystemInterface()->JoinPath(file, Rml::URL(document->GetSourceURL()).GetPath(), source);
+		return file;
+	}
+
+	const Rml::String& CoverSource(size_t game_index)
+	{
+		if (cover_found[game_index] != Cover::Unknown)
+			return cover_src[game_index];
+		cover_found[game_index] = Cover::None;
+		const lm_game& game = app->library.games[game_index];
+		Rml::String candidates[4];
+		char path_text[LM_PATH_BYTES];
+		if (lm_path_join(path_text, sizeof path_text, game.dir, "cover.jpg") == 0)
+			candidates[0] = path_text;
+		if (lm_path_join(path_text, sizeof path_text, game.dir, "cover.png") == 0)
+			candidates[1] = path_text;
+		// Relative to the page, ui/shell.rml: Lumen's folder's covers/.
+		candidates[2] = Rml::String("../covers/") + game.name + ".jpg";
+		candidates[3] = Rml::String("../covers/") + game.name + ".png";
+		for (const Rml::String& candidate : candidates) {
+			if (candidate.empty())
+				continue;
+			if (Rml::FileHandle handle = Rml::GetFileInterface()->Open(PageFile(candidate))) {
+				Rml::GetFileInterface()->Close(handle);
+				cover_found[game_index] = Cover::Found;
+				cover_src[game_index] = candidate;
+				break;
+			}
+		}
+		return cover_src[game_index];
+	}
+
+	void ShowCover(size_t index)
+	{
+		const int game_index = cell_game[index];
+		Rml::Element* cover = Get(id_of("v", index));
+		if (game_index < 0 || !cover)
+			return;
+		const lm_game* game = &app->library.games[game_index];
+		const Rml::String& source = CoverSource((size_t)game_index);
+		// Without a cover, a card with the game's name.
+		cover->SetInnerRML(source.empty() ? "<div class=\"blank\">" + escape(game->name) + "</div>" : "<img src=\"" + escape(source.c_str()) + "\"/>");
+		cover_shown[index] = true;
+	}
+
+	void HideCover(size_t index)
+	{
+		if (Rml::Element* cover = Get(id_of("v", index)))
+			cover->SetInnerRML("");
+		cover_shown[index] = false;
+		const int game_index = cell_game[index];
+		if (game_index >= 0 && (size_t)game_index < cover_src.size() && !cover_src[game_index].empty())
+			Rml::ReleaseTexture(PageFile(cover_src[game_index]));
+	}
+
+	// Every cover released, when the row is remade or put away.
+	void HideCovers()
+	{
+		for (size_t i = 0; i < cover_shown.size(); i++)
+			if (cover_shown[i])
+				HideCover(i);
+		cover_shown.clear();
+		cell_game.clear();
+	}
+
+	// Covers near the selected game shown, far ones released.
+	void ShowCovers(size_t centre)
+	{
+		for (size_t i = 0; i < cover_shown.size(); i++) {
+			const size_t distance = i > centre ? i - centre : centre - i;
+			if (distance <= COVER_LOAD && !cover_shown[i])
+				ShowCover(i);
+			else if (cover_shown[i] && distance > COVER_KEEP)
+				HideCover(i);
+		}
+	}
+
+	// The row's scroll that puts the selected cover in the middle, there at once or eased to by AnimateRow. The row's
+	// overflow is hidden, so RmlUi's own scrolling leaves it alone.
+	void CentreRow(bool instant)
+	{
+		Rml::Element* row = Get("cover-row");
+		Rml::Element* cell = Get(id_of("c", selected));
+		if (!row || !cell)
+			return;
+		const float left = cell->GetAbsoluteOffset(Rml::BoxArea::Border).x - row->GetAbsoluteOffset(Rml::BoxArea::Border).x + row->GetScrollLeft();
+		row_target = std::max(0.0f, left + cell->GetOffsetWidth() / 2 - row->GetClientWidth() / 2);
+		if (instant)
+			row->SetScrollLeft(row_target);
+	}
+
+	void AnimateRow(uint64_t now_ms)
+	{
+		const float dt = row_ms ? (float)(now_ms - row_ms) : 0.0f;
+		row_ms = now_ms;
+		Rml::Element* row = covers ? Get("cover-row") : nullptr;
+		if (!row)
+			return;
+		const float left = row->GetScrollLeft();
+		if (std::fabs(row_target - left) < 0.5f) {
+			if (left != row_target)
+				row->SetScrollLeft(row_target);
+			return;
+		}
+		row->SetScrollLeft(left + (row_target - left) * (1.0f - std::exp(-dt / ROW_EASE_MS)));
+	}
+
+	void Select(const lm_page& page, size_t index, bool remade)
+	{
+		const char* prefix = covers ? "c" : "r";
+		if (!remade && selected < page.count)
+			if (Rml::Element* old = Get(id_of(prefix, selected)))
+				old->SetClass("selected", false);
+		selected = index;
+		Rml::Element* element = Get(id_of(prefix, index));
+		if (!element)
+			return;
+		element->SetClass("selected", true);
+		if (covers) {
+			const lm_game* game = GameOf(page, index);
+			SetText("cover-title", game ? escape(game->name) : "");
+			SetText("cover-count", std::to_string(index + 1) + " of " + std::to_string(page.count));
+			ShowCovers(index);
+			if (!remade)
+				CentreRow(false);
+		} else if (!remade) {
+			element->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest,
+				Rml::ScrollBehavior::Smooth, Rml::ScrollParentage::Closest));
+		}
+	}
+
+	// Notifications still showing, oldest first.
+	void ShowToasts()
+	{
+		std::vector<const lm_toast*> live;
+		for (const lm_toast& toast : app->toasts)
+			if (toast.until_ms > app->now_ms)
+				live.push_back(&toast);
+		std::sort(live.begin(), live.end(), [](const lm_toast* a, const lm_toast* b) { return a->until_ms < b->until_ms; });
+		Rml::String rml;
+		for (const lm_toast* toast : live)
+			rml += "<div class=\"toast\">" + escape(toast->text) + "</div>";
+		if (rml != toasts) {
+			toasts = rml;
+			SetText("toasts", rml);
+		}
+	}
+
+	void ShowClock()
+	{
+		const time_t now = time(nullptr);
+		if (now / 60 == minute)
+			return;
+		minute = now / 60;
+		struct tm local;
+		localtime_r(&now, &local);
+		char text[16];
+		strftime(text, sizeof text, "%H:%M", &local);
+		SetText("clock", text);
+	}
+
+	// The page brought up to date with the app's top page.
+	void Sync()
+	{
+		const lm_page* top = lm_app_top(app);
+		if (!top)
+			return;
+		const lm_page& page = *top;
+		const bool want_covers = page.kind == LM_PAGE_GAMES && app->covers;
+		const bool new_page = page.id != page_id || want_covers != covers;
+		bool remade = false;
+		if (new_page || page.version != version) {
+			Rml::Element* list = Get("list");
+			const bool same_rows = !new_page && !covers && page.count == rows.size();
+			if (same_rows) {
+				UpdateList(page);
+			} else {
+				keep_scroll = !new_page && list ? list->GetScrollTop() : 0.0f;
+				if (covers)
+					HideCovers();
+				covers = want_covers;
+				page_id = page.id;
+				if (covers) {
+					FillCovers(page);
+					SetText("list", "");
+				} else {
+					SetText("cover-row", "");
+					FillList(page);
+				}
+				if (Rml::Element* content = Get("content"))
+					content->SetClass("covers", covers);
+				ShowHints(page);
+				remade = true;
+				settle = true;
+			}
+			version = page.version;
+			if (Rml::Element* content = Get("content"))
+				content->SetClass("empty", page.count == 0);
+			SetText("empty", escape(page.empty));
+		}
+		if (remade || page.selected != selected)
+			Select(page, page.selected, remade);
+		ShowPath();
+		ShowToasts();
+		ShowClock();
+	}
+
+	// After a remake's layout: the list's scroll back where it was, or the row centred, with the selection in view.
+	void Settle()
+	{
+		if (!settle)
+			return;
+		settle = false;
+		if (covers) {
+			CentreRow(true);
+			return;
+		}
+		Rml::Element* list = Get("list");
+		if (!list)
+			return;
+		list->SetScrollTop(keep_scroll);
+		if (Rml::Element* row = Get(id_of("r", selected)))
+			row->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest,
+				Rml::ScrollBehavior::Instant, Rml::ScrollParentage::Closest));
+	}
+};
+
+Shell::Shell() : state(std::make_unique<State>()) {}
+
+Shell::~Shell()
+{
+	Shutdown();
+}
+
+bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& app)
+{
+	State& s = *state;
+	s.app = &app;
+	s.system = std::make_unique<UiSystem>();
+	// Lumen's folder, ending in its separator, as UiFiles joins it.
+	Rml::String base = app.base;
+	if (!base.empty() && base.back() != lm_sep && base.back() != ':')
+		base += lm_sep;
+	s.files = std::make_unique<UiFiles>(base);
+	s.fonts = std::make_unique<UiFontEngine>();
+	Rml::SetRenderInterface(&render);
+	Rml::SetSystemInterface(s.system.get());
+	Rml::SetFileInterface(s.files.get());
+	Rml::SetFontEngineInterface(s.fonts.get());
+	if (!Rml::Initialise()) {
+		lm_log("ui: RmlUi didn't initialise");
+		return false;
+	}
+	s.initialised = true;
+	if (!Rml::LoadFontFace("ui/fonts/LatoLatin-Regular.ttf") || !Rml::LoadFontFace("ui/fonts/LatoLatin-Bold.ttf")) {
+		lm_log("ui: the fonts in ui/fonts didn't load");
+		return false;
+	}
+	s.context = Rml::CreateContext("main", Rml::Vector2i(width, height));
+	s.document = s.context ? s.context->LoadDocument("ui/shell.rml") : nullptr;
+	if (!s.document) {
+		lm_log("ui: ui/shell.rml didn't load");
+		return false;
+	}
+	s.SetText("version", "Lumen " LM_VERSION);
+	s.document->Show();
+	lm_log("ui: RmlUi %s, %dx%d", Rml::GetVersion().c_str(), width, height);
+	return true;
+}
+
+void Shell::Update(uint64_t now_ms)
+{
+	State& s = *state;
+	s.Sync();
+	s.context->Update();
+	s.Settle();
+	s.AnimateRow(now_ms);
+}
+
+void Shell::Render()
+{
+	state->context->Render();
+}
+
+void Shell::Shutdown()
+{
+	State& s = *state;
+	if (s.initialised)
+		Rml::Shutdown();
+	s.initialised = false;
+	s.context = nullptr;
+	s.document = nullptr;
+}
+
+void Shell::Describe(char* text, size_t text_bytes) const
+{
+	size_t faces = 0, glyphs = 0, atlas = 0;
+	if (state->fonts)
+		state->fonts->Stats(faces, glyphs, atlas);
+	snprintf(text, text_bytes, "%zu font faces, %zu glyphs, %zu KB atlases", faces, glyphs, atlas / 1024);
+}
+
+} // namespace lumen

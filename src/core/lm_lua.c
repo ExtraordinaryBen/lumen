@@ -196,6 +196,7 @@ static int c_page_push(lua_State *L)
 	set_rows(L, 2, page);
 	if (lua_isstring(L, 3))
 		snprintf(page->empty, sizeof page->empty, "%s", lua_tostring(L, 3));
+	lm_page_changed(page);
 	lua_pushinteger(L, page->id);
 	return 1;
 }
@@ -207,6 +208,7 @@ static int c_page_set(lua_State *L)
 		return 0;
 	if (lua_isstring(L, 2))
 		snprintf(page->title, sizeof page->title, "%s", lua_tostring(L, 2));
+	lm_page_changed(page);
 	if (lua_istable(L, 3))
 		set_rows(L, 3, page);
 	return 0;

@@ -1,0 +1,124 @@
+# Lumen's UI
+
+Lumen draws its screen with [RmlUi](https://github.com/mikke89/RmlUi) 6.3: one page, `ui/shell.rml` (like HTML),
+styled by `ui/shell.rcss` (like CSS), with TrueType text and images. RmlUi was picked after a trial on the console,
+whose code is in the git history (the first commit).
+
+## How it fits together
+
+The core (`src/core/lm_app.c`) owns everything Lumen shows: the stack of pages, each page's items, which one is
+selected, the notifications, and what the buttons do. The shell (`src/ui/shell.cpp`) only shows it. Each frame it
+compares the top page with what the screen has and changes only what differs:
+
+- a new page (or the games switching between list and covers) remakes the list;
+- the same page with the same number of items updates the rows whose text changed, so a page that refreshes itself,
+  like the hello plugin's clock, keeps its scroll;
+- a new selection moves the `selected` class and scrolls it into view.
+
+Plugin pages are core pages too, so they look like Lumen's own, and the plugin API (docs/PLUGINS.md) doesn't involve
+RmlUi at all.
+
+| Part | Where |
+| --- | --- |
+| The page and its look | `ui/shell.rml`, `ui/shell.rcss`, `ui/fonts/`, `ui/images/` |
+| The shell: the core's pages on the page | `src/ui/shell.cpp` |
+| Font engine on stb_truetype (instead of FreeType) | `src/ui/ui_font.cpp` |
+| Files from Lumen's folder, RmlUi's log, image decoding (stb_image) | `src/ui/ui_system.cpp` |
+| Console renderer on xsdk's GPU layer | `src/xbox/render_xsdk.cpp`, `rml.vert`, `rml.frag` |
+| PC renderers: software (for tests and screenshots) and SDL3 (a window) | `src/host/render_soft.cpp`, `src/host/render_sdl.cpp` |
+
+## What the page must have
+
+The shell finds these by id and fills them; everything else in `shell.rml` and all of `shell.rcss` is free to change.
+
+| Id | Filled with |
+| --- | --- |
+| `path` | the open pages' titles, separated by `›`; the top one in `<span class="here">` |
+| `clock` | the time, `HH:MM` |
+| `content` | gets the classes `covers` (the games as covers) and `empty` (a page without items) |
+| `list` | a `div.row#r<n>` per item, each holding `div.label` and `div.detail`; the selected row has `selected` |
+| `empty` | the page's text for when it has no items |
+| `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name; the selected cell has `selected` |
+| `cover-title`, `cover-count` | the selected game's name, and "6 of 16" |
+| `hints` | `span.button.<a|b|x|y>` and what each does on this page; the first also has `first` |
+| `version` | "Lumen 0.2.0" |
+| `toasts` | a `div.toast` per notification showing, oldest first |
+
+The cover row's overflow must stay hidden: the shell scrolls it itself, easing the selected cover to the middle.
+
+## Controls
+
+| Button | |
+| --- | --- |
+| D-pad or left stick | move; left and right go eight rows in a list, one game in the covers |
+| LB, RB | eight up or down |
+| A | choose |
+| B | back |
+| X | on the games: scan the folders again |
+| Y | on the games: the list or the covers |
+
+## Covers
+
+On the games page, Y shows the games as a row of covers: the selected one larger and in the middle, its name and
+place under the row. A game's cover is the first of these that exists:
+
+1. `cover.jpg` or `cover.png` in the game's folder;
+2. `covers/<folder name>.jpg` or `.png` in Lumen's folder.
+
+A game without one gets a card with its name. Cases' shape, about 5:7 (300x420, say), looks right. Only covers
+within six places of the selected game are loaded, and ones more than ten places away are released, so a big library
+doesn't fill memory. Fetching covers from the internet is for later, as a plugin.
+
+## On a PC
+
+- `lumen_host` runs Lumen without a window. Its `screen` step prints the top page as text, and `shot:<file.png>` and
+  `pixel:<x>,<y>` draw the UI in software, so tests can check what's drawn (`tests/run_host.sh`).
+- `lumen_sdl` runs Lumen in a window with the keyboard or a gamepad, plugins and all (docs/BUILDING.md). Keys: arrows
+  or WASD move, Enter or Space is A, Backspace is B, X is X, V is Y, Q and E are LB and RB, F12 saves a screenshot,
+  Escape quits. Starting a game ends it, as on the console.
+
+## On the console
+
+Every 30 seconds the log has a line on how it runs:
+
+```
+frames: 1800: frame 16.67 ms (max 16.9), update 0.80 (max 2.10), render 1.20 (max 3.00); heap 2100 KB in use;
+title memory 380 MB free of 512 MB; 4 textures, 1200 KB; up to 160 draws and 180 KB a frame; 0 draws skipped;
+3 font faces, 400 glyphs, 192 KB atlases
+```
+
+- **frame**: the time between frames. 16.7 ms is 60 fps.
+- **update**: the core, plugins, and RmlUi's layout and animations, on the CPU.
+- **render**: building the frame's draws on the CPU, not the GPU's time.
+
+If the UI can't start (a missing `ui\shell.rml` or font), a message in xsdk's bitmap font says so, and the log says
+why.
+
+### How the console renderer works
+
+- **Geometry** stays in CPU memory, already converted to the GPU's vertex format:
+  - five words a vertex: the position, the colour as 0xAABBGGRR for `XSDK_VERTEX_UBYTE4N`, and the texture
+    coordinate;
+  - 16-bit big-endian indices.
+- **Each draw copies its geometry** into the frame's 2 MB slot of a three-slot ring in GPU memory. A slot is reused
+  once the GPU has passed its frame's fence. `xsdk_gpu_alloc` hands out 64 KB pages, too coarse for RmlUi's many
+  small meshes.
+- **Textures** are `XSDK_FORMAT_A8R8G8B8`, tiled, converted from RmlUi's RGBA bytes. A released texture is freed once
+  the GPU has finished the frame after its release.
+- **Drawing state:** premultiplied alpha blending (ONE, ONE_MINUS_SRC_ALPHA), a linear clamped sampler with a white
+  texture for untextured draws, and the scissor. The projection moves everything half a pixel up and left, because
+  xsdk uses D3D9's pixel centres.
+
+## Limits
+
+- **Drawn:** solid colours, borders, rounded corners, images (PNG, JPEG, TGA, BMP), transforms and transitions.
+- **Not drawn yet:** gradients and other `decorator: shader(…)`s, `box-shadow`, `filter`, `backdrop-filter`,
+  `mask-image`. These need RmlUi's optional render functions: clip masks, layers and shaders. Clip masks also clip a
+  transformed element's overflow; without them, overflow inside a scaled element isn't clipped.
+- **Fonts:**
+  - No font effects (`font-effect: shadow/glow/outline`).
+  - Kerning comes only from the font's `kern` and GPOS pair tables. There's no shaping, so no complex scripts.
+  - Glyphs are drawn into each face's atlas when first used. Printable ASCII is ready at start-up, and others are
+    added as they appear, which rebuilds that face's texture once.
+- **Big lists:** opening the games page builds a row per game. With hundreds of games, that may take a noticeable
+  moment on the console; the log's frame maximum will show it.

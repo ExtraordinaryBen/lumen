@@ -1,0 +1,36 @@
+<rml>
+<head>
+	<title>Lumen</title>
+	<link type="text/rcss" href="shell.rcss"/>
+</head>
+<!-- Lumen's one screen. src/ui/shell.cpp fills it from the core's page stack each frame: #path with the open pages'
+     titles, #list with the top page's items (or #covers for the games as covers), #hints with what the buttons do
+     there, and #toasts with notifications. Ids and classes the code relies on are listed in docs/UI.md. -->
+<body>
+	<div id="header">
+		<img id="logo" src="images/logo.png"/>
+		<div id="name">Lumen</div>
+		<div id="path"></div>
+		<div id="clock"></div>
+	</div>
+
+	<div id="content">
+		<div id="list"></div>
+		<div id="empty"></div>
+		<div id="covers">
+			<div id="cover-row"></div>
+			<div id="caption">
+				<div id="cover-title"></div>
+				<div id="cover-count"></div>
+			</div>
+		</div>
+	</div>
+
+	<div id="footer">
+		<div id="hints"></div>
+		<div id="version"></div>
+	</div>
+
+	<div id="toasts"></div>
+</body>
+</rml>

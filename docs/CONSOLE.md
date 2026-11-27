@@ -56,9 +56,8 @@ screen should show.
 8. **Exit.** "Exit to the Xbox dashboard" ends Lumen. With DashLaunch's default set to Lumen, it may come straight
    back to Lumen; note what happens.
 
-## Known gaps in milestone 1
+## Known gaps
 
-- Games are named after their folders; names, icons and cover art come in milestone 2.
+- Games are named after their folders; names and title IDs from the `.xex` come next in milestone 2.
 - Only extracted games (a folder with `default.xex`); Games on Demand and arcade packages come in milestone 2.
-- The look is plain: xsdk's bitmap font, bars drawn with it. Milestone 2 moves to RmlUi. `lumen_trial.xex`, in the
-  same folder, is the trial of it: docs/RMLUI_TRIAL.md says how to run it and what to send back.
+- Covers come only from local files (docs/UI.md, "Covers").

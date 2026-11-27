@@ -1,7 +1,7 @@
 #pragma once
 // RmlUi's renderer on a PC without a GPU: triangles drawn into a 32-bit image in memory, with textures, the scissor
 // and transforms, blended as premultiplied alpha, as the console's renderer (src/xbox/render_xsdk.cpp) draws them.
-// The trial's runner saves the image as a PNG, so what RmlUi lays out can be checked off the console.
+// lumen_host saves the image as a PNG, so what RmlUi lays out can be checked off the console.
 
 #include <RmlUi/Core/RenderInterface.h>
 

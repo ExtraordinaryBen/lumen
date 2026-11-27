@@ -1,21 +1,22 @@
-// The RmlUi trial (src/trial) in a window, driven live with the keyboard or a gamepad, drawn by SDL3's renderer:
-//   lumen_trial_sdl [--base <dist/Lumen>] [--games <folder>]... [--no-vsync] [--shot <ms> <file.png>]
-// The base defaults to dist/Lumen beside the program, and the games to <base>/games. The log goes to stderr.
+// Lumen in a window on a PC: the core with its plugins, and the UI drawn by SDL3's renderer, played live with the
+// keyboard or a gamepad, for trying Lumen and writing plugins and themes:
+//   lumen_sdl [--base <folder>] [--no-vsync] [--shot <ms> <file.png>]
+// The base, Lumen's folder (ui/, lib/, plugins/, lumen.ini, games/), defaults to dist/Lumen beside the program.
 // --shot saves the window after that many milliseconds and ends, to check it runs; F12 saves one at any time.
-// Keys: arrows or WASD move, Enter or Space is A, Backspace is B, V is Y (the view), Q and E or Page Up and Page Down are LB and RB,
-// Escape is Back, F12 a screenshot. A gamepad works as on the console.
+// Keys: arrows or WASD move, Enter or Space is A, Backspace is B, X is X (scan again), V is Y (list or covers), Q and
+// E or Page Up and Page Down are LB and RB, Escape ends it. A gamepad works as on the console.
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <malloc.h>
 #include <string>
-#include <vector>
 
 #include <SDL3/SDL.h>
 
+#include "frame_log.h"
 #include "render_sdl.h"
-#include "trial.h"
+#include "shell.h"
 
 extern "C" {
 #include "lm_app.h"
@@ -49,9 +50,10 @@ uint32_t read_keyboard()
 		{ SDL_SCANCODE_UP, LM_IN_UP }, { SDL_SCANCODE_W, LM_IN_UP }, { SDL_SCANCODE_DOWN, LM_IN_DOWN },
 		{ SDL_SCANCODE_S, LM_IN_DOWN }, { SDL_SCANCODE_LEFT, LM_IN_LEFT }, { SDL_SCANCODE_A, LM_IN_LEFT },
 		{ SDL_SCANCODE_RIGHT, LM_IN_RIGHT }, { SDL_SCANCODE_D, LM_IN_RIGHT }, { SDL_SCANCODE_RETURN, LM_IN_A },
-		{ SDL_SCANCODE_KP_ENTER, LM_IN_A }, { SDL_SCANCODE_SPACE, LM_IN_A }, { SDL_SCANCODE_BACKSPACE, LM_IN_B }, { SDL_SCANCODE_V, LM_IN_Y },
+		{ SDL_SCANCODE_KP_ENTER, LM_IN_A }, { SDL_SCANCODE_SPACE, LM_IN_A }, { SDL_SCANCODE_BACKSPACE, LM_IN_B },
+		{ SDL_SCANCODE_X, LM_IN_X }, { SDL_SCANCODE_V, LM_IN_Y },
 		{ SDL_SCANCODE_Q, LM_IN_LB }, { SDL_SCANCODE_PAGEUP, LM_IN_LB }, { SDL_SCANCODE_E, LM_IN_RB },
-		{ SDL_SCANCODE_PAGEDOWN, LM_IN_RB }, { SDL_SCANCODE_ESCAPE, LM_IN_BACK },
+		{ SDL_SCANCODE_PAGEDOWN, LM_IN_RB },
 	};
 	const bool* state = SDL_GetKeyboardState(nullptr);
 	uint32_t buttons = 0;
@@ -110,15 +112,12 @@ bool save_shot(SDL_Renderer* renderer, const char* path)
 int main(int argc, char** argv)
 {
 	std::string base;
-	std::vector<std::string> games;
 	bool vsync = true;
 	uint64_t shot_ms = 0;
 	const char* shot_path = nullptr;
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--base") == 0 && i + 1 < argc) {
 			base = argv[++i];
-		} else if (strcmp(argv[i], "--games") == 0 && i + 1 < argc) {
-			games.push_back(argv[++i]);
 		} else if (strcmp(argv[i], "--no-vsync") == 0) {
 			vsync = false;
 		} else if (strcmp(argv[i], "--shot") == 0 && i + 2 < argc) {
@@ -126,7 +125,7 @@ int main(int argc, char** argv)
 			shot_path = argv[i + 2];
 			i += 2;
 		} else {
-			fprintf(stderr, "usage: %s [--base <dist/Lumen>] [--games <folder>]... [--no-vsync] [--shot <ms> <file.png>]\n", argv[0]);
+			fprintf(stderr, "usage: %s [--base <folder>] [--no-vsync] [--shot <ms> <file.png>]\n", argv[0]);
 			return 2;
 		}
 	}
@@ -137,20 +136,12 @@ int main(int argc, char** argv)
 	}
 	if (base.empty())
 		base = std::string(SDL_GetBasePath()) + "dist/Lumen";
-	if (base.back() != '/')
-		base += '/';
-	if (games.empty())
-		games.push_back(base + "games");
-	std::vector<const char*> roots;
-	// Absolute, as the console's are, so covers in game folders aren't taken as under Lumen's folder.
-	for (std::string& root : games) {
-		root = std::filesystem::absolute(root).lexically_normal().string();
-		roots.push_back(root.c_str());
-	}
+	// Absolute, as the console's game:\ is, so the UI can tell game folders from its own files.
+	base = std::filesystem::absolute(base).lexically_normal().string();
 
 	SDL_Window* window;
 	SDL_Renderer* renderer;
-	if (!SDL_CreateWindowAndRenderer("Lumen RmlUi trial", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE, &window, &renderer)) {
+	if (!SDL_CreateWindowAndRenderer("Lumen", WIDTH, HEIGHT, SDL_WINDOW_RESIZABLE, &window, &renderer)) {
 		fprintf(stderr, "SDL couldn't open a window: %s\n", SDL_GetError());
 		SDL_Quit();
 		return 1;
@@ -160,23 +151,28 @@ int main(int argc, char** argv)
 	SDL_SetRenderVSync(renderer, vsync ? 1 : 0);
 	fprintf(stderr, "log: sdl: %s renderer, vsync %s\n", SDL_GetRendererName(renderer), vsync ? "on" : "off");
 
+	static lm_app app;
+	host_now_ms = SDL_GetTicks();
+	if (lm_app_init(&app, base.c_str()) != 0) {
+		fprintf(stderr, "Lumen didn't start\n");
+		return 1;
+	}
 	int status = 0;
 	{
 		lumen::RenderSdl render(renderer);
-		lumen::Trial trial;
-		const lumen::TrialPlatform platform = { base.c_str(), roots.data(), roots.size(), now_us, memory };
-		host_now_ms = SDL_GetTicks();
-		if (!trial.Init(render, WIDTH, HEIGHT, platform)) {
-			fprintf(stderr, "the trial didn't start; the log above says why\n");
+		lumen::Shell shell;
+		if (!shell.Init(render, WIDTH, HEIGHT, app)) {
+			fprintf(stderr, "Lumen's UI didn't start; the log above says why\n");
 			status = 1;
 		} else {
 			SDL_Gamepad* pad = nullptr;
 			const uint64_t opened_ms = SDL_GetTicks();
 			int shots = 0;
 			bool shot_wanted = false;
+			lumen::FrameLog frames(10000);
 			uint64_t last = now_us();
 			bool running = true;
-			while (running) {
+			while (running && !host_exited && !host_launched[0]) {
 				SDL_Event event;
 				while (SDL_PollEvent(&event)) {
 					if (event.type == SDL_EVENT_QUIT) {
@@ -188,21 +184,25 @@ int main(int argc, char** argv)
 					} else if (event.type == SDL_EVENT_GAMEPAD_REMOVED && pad && event.gdevice.which == SDL_GetGamepadID(pad)) {
 						SDL_CloseGamepad(pad);
 						pad = nullptr;
-					} else if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_F12 && !event.key.repeat) {
-						shot_wanted = true;
+					} else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+						if (event.key.scancode == SDL_SCANCODE_F12)
+							shot_wanted = true;
+						else if (event.key.scancode == SDL_SCANCODE_ESCAPE)
+							running = false;
 					}
 				}
 				const uint64_t start = now_us();
 				host_now_ms = SDL_GetTicks();
-				running = running && trial.Update(host_now_ms, read_keyboard() | read_gamepad(pad));
+				lm_app_frame(&app, host_now_ms, read_keyboard() | read_gamepad(pad));
+				shell.Update(host_now_ms);
 				const uint64_t updated = now_us();
 				SDL_SetRenderClipRect(renderer, nullptr);
 				SDL_SetRenderDrawColor(renderer, 0x0E, 0x14, 0x20, 0xFF);
 				SDL_RenderClear(renderer);
-				trial.Render();
+				shell.Render();
 				const uint64_t rendered = now_us();
 				if (shot_wanted) {
-					const std::string path = "lumen_trial_" + std::to_string(++shots) + ".png";
+					const std::string path = "lumen_" + std::to_string(++shots) + ".png";
 					save_shot(renderer, path.c_str());
 					shot_wanted = false;
 				}
@@ -212,15 +212,24 @@ int main(int argc, char** argv)
 					running = false;
 				}
 				SDL_RenderPresent(renderer);
-				trial.Record(host_now_ms, { updated - start, rendered - updated, start - last });
+				if (frames.Add(host_now_ms, updated - start, rendered - updated, start - last)) {
+					char text[256], fonts[96];
+					memory(text, sizeof text);
+					shell.Describe(fonts, sizeof fonts);
+					snprintf(text + strlen(text), sizeof text - strlen(text), "; %zu textures; %s", render.Textures(), fonts);
+					frames.Write(host_now_ms, text);
+				}
 				last = start;
 			}
 			if (pad)
 				SDL_CloseGamepad(pad);
+			if (host_launched[0])
+				fprintf(stderr, "log: sdl: a game was started, so Lumen ends here as it would on the console\n");
 		}
-		trial.Shutdown();
+		shell.Shutdown();
 		fprintf(stderr, "log: left over: %zu geometries, %zu textures\n", render.Geometries(), render.Textures());
 	}
+	lm_app_free(&app);
 	SDL_DestroyRenderer(renderer);
 	SDL_DestroyWindow(window);
 	SDL_Quit();

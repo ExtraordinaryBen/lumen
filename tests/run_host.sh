@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Lumen's core on a PC (lumen_host): navigation, launching, the library, and the plugin API, including a plugin that
-# fails, one stuck in a loop, and one that won't parse. Run by ctest, or: tests/run_host.sh <lumen_host> <dist/Lumen>
+# Lumen on a PC (lumen_host): navigation, launching, the library, the plugin API (including a plugin that fails, one
+# stuck in a loop, and one that won't parse), and the UI drawn in software. Run by ctest, or:
+#   tests/run_host.sh <lumen_host> <dist/Lumen>
 set -uo pipefail
 HOST=${1:?lumen_host}
 DIST=${2:?dist/Lumen}
@@ -34,8 +35,10 @@ run() {
 
 # A base folder like the console's: lib/ from dist, games, and test plugins.
 mkdir -p "$WORK/base/games/Zeta" "$WORK/base/games/alpha" "$WORK/base/games/Not a game" "$WORK/base/plugins"
-cp -r "$DIST/lib" "$WORK/base/"
+cp -r "$DIST/lib" "$DIST/ui" "$WORK/base/"
 touch "$WORK/base/games/Zeta/default.xex" "$WORK/base/games/alpha/default.xex"
+# A cover for alpha (the logo will do); Zeta gets a card with its name.
+cp "$DIST/ui/images/logo.png" "$WORK/base/games/alpha/cover.png"
 mkdir -p "$WORK/base/plugins/a_pages" "$WORK/base/plugins/b_broken" "$WORK/base/plugins/c_loop" \
 	"$WORK/base/plugins/d_syntax"
 cat >"$WORK/base/plugins/a_pages/main.lua" <<'EOF'
@@ -125,6 +128,30 @@ check "a menu action stuck in a loop is stopped" has "plugin c_loop: error:"
 check "the dashboard keeps running after the loop is stopped" last_screen_has "Home"
 run wait:500
 check "a task stuck in a loop is stopped" bash -c "grep -q 'ran too long' '$WORK/out'"
+
+# The games as covers: Y switches, left and right move along the row, up and down don't, X scans again.
+run a y screen right screen down screen y screen
+check "Y shows the games as covers" has "Home > Games [covers]"
+check "right moves along the covers" bash -c "grep -E '^\|> Zeta' '$WORK/out' | head -1 | grep -q Zeta"
+check "down doesn't move in the covers" bash -c "[ \$(grep -cE '^\|> Zeta' '$WORK/out') -eq 3 ]"
+check "Y goes back to the list" last_screen_has "Home > Games"
+run a x screen
+check "X scans the games again" last_screen_has "* 2 games found"
+
+# The UI, drawn in software: it starts, draws the selected row in the accent, shows covers, and leaves nothing.
+run wait:300 pixel:600,138 pixel:5,5 shot:"$WORK/home.png"
+check "the UI starts" has "ui: RmlUi 6.3, 1280x720"
+check "the selected row is drawn in the accent" has "pixel 600,138 = FF4FC3B0"
+check "the background is drawn" has "pixel 5,5 = FF0E1420"
+check "a screenshot is written" test -s "$WORK/home.png"
+check "no RmlUi errors" lacks "rml: error"
+check "no RmlUi warnings" lacks "rml: warning"
+check "the UI leaves nothing behind" has "left over: 0 geometries, 0 textures"
+run a y wait:400 pixel:640,326 b a wait:300 shot:"$WORK/back.png"
+check "a game's cover image is drawn in the middle of the row" bash -c "grep -q 'pixel 640,326 = FF[CDEF]' '$WORK/out'"
+check "covers are released after their page closes" has "left over: 0 geometries, 0 textures"
+run down a a wait:300 shot:"$WORK/plugin.png"
+check "a plugin page with a notification draws without errors" bash -c "test -s '$WORK/plugin.png' && ! grep -qE 'rml: (error|warning)' '$WORK/out'"
 
 run up up up a screen
 check "the plugins page shows each plugin's state" bash -c "grep -q 'd_syntax' '$WORK/out' && grep -q 'loaded' '$WORK/out'"

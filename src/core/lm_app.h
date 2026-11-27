@@ -4,14 +4,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "lm_canvas.h"
 #include "lm_library.h"
 
 /* Lumen's core: a stack of pages, each a list, which the controller moves through; the built-in pages (home, games,
  * plugins, system); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
- * once a frame with that frame's buttons and draws what it draws. */
+ * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
-#define LM_VERSION "0.1.0"
+#define LM_VERSION "0.2.0"
 
 enum {
 	LM_LABEL_BYTES = 128,
@@ -20,8 +19,8 @@ enum {
 	LM_MAX_PLUGINS = 64,
 	LM_MAX_TOASTS = 4,
 	LM_TOAST_MS = 4000,
-	/* Rows of a list on screen at once. */
-	LM_ROWS = 11,
+	/* How far LB and RB move, and left and right in a list. */
+	LM_PAGE_STEP = 8,
 };
 
 typedef enum lm_input {
@@ -59,8 +58,16 @@ typedef struct lm_item {
 	int arg;
 } lm_item;
 
+typedef enum lm_page_kind {
+	LM_PAGE_LIST,
+	LM_PAGE_HOME,
+	/* The library: each item's arg is its game's index, and it can show as covers. */
+	LM_PAGE_GAMES,
+} lm_page_kind;
+
 typedef struct lm_page {
 	int id;
+	lm_page_kind kind;
 	/* Made by a plugin, whose Lua side holds its actions. */
 	int lua;
 	char title[LM_TITLE_BYTES];
@@ -69,7 +76,8 @@ typedef struct lm_page {
 	size_t count;
 	size_t capacity;
 	size_t selected;
-	size_t top;
+	/* Goes up whenever the title, the empty text or the items change, so the UI knows to remake the page. */
+	uint32_t version;
 } lm_page;
 
 typedef struct lm_plugin {
@@ -107,6 +115,8 @@ typedef struct lm_app {
 	uint64_t now_ms;
 	uint32_t held;
 	uint64_t repeat_at_ms;
+	/* The games page shows covers rather than a list (Y switches). */
+	int covers;
 } lm_app;
 
 /* Reads lumen.ini under base, scans the library, starts Lua and loads the plugins. 0 on success; the app runs even
@@ -114,10 +124,7 @@ typedef struct lm_app {
 int lm_app_init(lm_app *app, const char *base);
 /* One frame: buttons is the lm_input bits held now; the app works out presses and repeats itself. */
 void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons);
-void lm_app_draw(lm_app *app, const lm_canvas *canvas);
 void lm_app_free(lm_app *app);
-/* The background colour the platform clears to. */
-uint32_t lm_app_background(void);
 
 /* For lm_lua.c and tests. */
 void lm_app_notify(lm_app *app, const char *text);
@@ -127,6 +134,8 @@ lm_page *lm_app_find_page(lm_app *app, int id);
 void lm_app_close_page(lm_app *app, int id);
 lm_item *lm_page_add(lm_page *page, const char *label, const char *detail, lm_action action, int arg);
 void lm_page_clear(lm_page *page);
+/* For a change made to the page's title or empty text directly. */
+void lm_page_changed(lm_page *page);
 lm_page *lm_app_top(lm_app *app);
 /* As if the buttons were pressed this frame, for tests. */
 void lm_app_press(lm_app *app, uint32_t buttons);

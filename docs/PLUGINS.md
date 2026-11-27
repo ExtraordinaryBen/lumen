@@ -104,4 +104,5 @@ cd build/host/dist/Lumen
 ../../lumen_host --base . screen down a screen wait:1500 screen b screen
 ```
 
-Steps: `up down left right a b x y lb rb start back`, `wait:<ms>` (simulated time), `screen`.
+Steps: `up down left right a b x y lb rb start back`, `wait:<ms>` (simulated time), `screen` (the top page as text),
+and `shot:<file.png>` (the screen as it would look). `lumen_sdl` runs it in a window instead (docs/BUILDING.md).

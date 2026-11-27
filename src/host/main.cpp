@@ -1,0 +1,176 @@
+// lumen_host: Lumen's core on a PC without a window, for tests and for writing plugins. It runs a script of button
+// presses and waits against a simulated clock:
+//   lumen_host --base <folder> [--lua <code>] <step>...
+// Steps: up, down, left, right, a, b, x, y, lb, rb, start, back (a press, then a frame); wait:<ms> (frames of 16 ms
+// until that much time has passed); screen (prints the top page as text: the open pages' titles, its rows with '>'
+// at the selected one, and the notifications showing); shot:<file.png> (the UI drawn in software, saved); and
+// pixel:<x>,<y> (what the UI drew there, as AARRGGBB). The UI starts only for a script with shot: or pixel: steps.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <string>
+
+#include "render_soft.h"
+#include "shell.h"
+
+extern "C" {
+#include "lm_app.h"
+#include "lm_lua.h"
+#include "platform_host.h"
+}
+
+namespace {
+
+constexpr int WIDTH = 1280;
+constexpr int HEIGHT = 720;
+constexpr uint64_t FRAME_MS = 16;
+constexpr uint32_t BACKGROUND = 0xFF0E1420;
+
+lm_app app;
+
+// The UI, when the script wants to see it.
+struct Ui {
+	lumen::RenderSoft render{ WIDTH, HEIGHT };
+	lumen::Shell shell;
+	bool drawn = false;
+
+	void Draw()
+	{
+		if (drawn)
+			return;
+		render.Clear(BACKGROUND);
+		shell.Render();
+		drawn = true;
+	}
+};
+std::unique_ptr<Ui> ui;
+
+void frame(uint32_t buttons)
+{
+	host_now_ms += FRAME_MS;
+	lm_app_frame(&app, host_now_ms, buttons);
+	if (ui) {
+		ui->shell.Update(host_now_ms);
+		ui->drawn = false;
+	}
+}
+
+void print_screen()
+{
+	const lm_page* page = lm_app_top(&app);
+	printf("+----\n|");
+	for (size_t i = 0; i < app.depth; i++)
+		printf("%s%s", i ? " > " : "", app.stack[i]->title);
+	if (page->kind == LM_PAGE_GAMES && app.covers)
+		printf(" [covers]");
+	printf("\n");
+	for (size_t i = 0; i < page->count; i++)
+		printf("|%s %-40s %s\n", i == page->selected ? ">" : " ", page->items[i].label, page->items[i].detail);
+	if (page->count == 0)
+		printf("|  %s\n", page->empty);
+	for (const lm_toast& toast : app.toasts)
+		if (toast.until_ms > app.now_ms)
+			printf("|* %s\n", toast.text);
+	printf("+\n");
+}
+
+uint32_t button_of(const char* name)
+{
+	static const struct {
+		const char* name;
+		uint32_t bit;
+	} buttons[] = {
+		{ "up", LM_IN_UP }, { "down", LM_IN_DOWN }, { "left", LM_IN_LEFT }, { "right", LM_IN_RIGHT },
+		{ "a", LM_IN_A }, { "b", LM_IN_B }, { "x", LM_IN_X }, { "y", LM_IN_Y }, { "lb", LM_IN_LB },
+		{ "rb", LM_IN_RB }, { "start", LM_IN_START }, { "back", LM_IN_BACK },
+	};
+	for (const auto& entry : buttons)
+		if (strcmp(name, entry.name) == 0)
+			return entry.bit;
+	return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+	std::string base = ".";
+	int first_step = 1;
+	const char* code = nullptr;
+	for (; first_step < argc; first_step++) {
+		if (strcmp(argv[first_step], "--base") == 0 && first_step + 1 < argc)
+			base = argv[++first_step];
+		else if (strcmp(argv[first_step], "--lua") == 0 && first_step + 1 < argc)
+			code = argv[++first_step];
+		else
+			break;
+	}
+	// Absolute, as the console's game:\ is, so the UI can tell game folders from its own files.
+	base = std::filesystem::absolute(base).lexically_normal().string();
+	if (lm_app_init(&app, base.c_str()) != 0) {
+		fprintf(stderr, "lumen_host: the app didn't start\n");
+		return 1;
+	}
+	int status = 0;
+	if (code && (app.lua == nullptr || lm_lua_run(app.lua, code, "=--lua") != 0))
+		status = 1;
+	for (int i = first_step; i < argc; i++) {
+		if (strncmp(argv[i], "shot:", 5) == 0 || strncmp(argv[i], "pixel:", 6) == 0) {
+			ui = std::make_unique<Ui>();
+			if (!ui->shell.Init(ui->render, WIDTH, HEIGHT, app)) {
+				fprintf(stderr, "lumen_host: the UI didn't start\n");
+				ui.reset();
+				status = 1;
+			}
+			break;
+		}
+	}
+	frame(0);
+	for (int i = first_step; i < argc && !host_exited && !host_launched[0]; i++) {
+		const char* step = argv[i];
+		if (strcmp(step, "screen") == 0) {
+			print_screen();
+		} else if (strncmp(step, "wait:", 5) == 0) {
+			const uint64_t until = host_now_ms + strtoull(step + 5, nullptr, 10);
+			while (host_now_ms < until)
+				frame(0);
+		} else if (strncmp(step, "shot:", 5) == 0) {
+			if (!ui)
+				continue;
+			ui->Draw();
+			if (ui->render.SavePng(step + 5)) {
+				printf("shot: %s\n", step + 5);
+			} else {
+				fprintf(stderr, "lumen_host: couldn't write %s\n", step + 5);
+				status = 1;
+			}
+		} else if (strncmp(step, "pixel:", 6) == 0) {
+			int x = -1, y = -1;
+			if (sscanf(step + 6, "%d,%d", &x, &y) != 2 || x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT) {
+				fprintf(stderr, "lumen_host: bad step %s\n", step);
+				status = 2;
+				break;
+			}
+			if (!ui)
+				continue;
+			ui->Draw();
+			printf("pixel %d,%d = %08X\n", x, y, ui->render.Pixel(x, y));
+		} else if (button_of(step)) {
+			frame(button_of(step));
+			frame(0);
+		} else {
+			fprintf(stderr, "lumen_host: unknown step %s\n", step);
+			status = 2;
+			break;
+		}
+	}
+	if (ui) {
+		ui->shell.Shutdown();
+		printf("left over: %zu geometries, %zu textures\n", ui->render.Geometries(), ui->render.Textures());
+		ui.reset();
+	}
+	lm_app_free(&app);
+	return status;
+}

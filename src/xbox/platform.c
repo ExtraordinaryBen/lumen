@@ -1,4 +1,4 @@
-/* lm_platform.h on the console, and the controllers, for Lumen (main.c) and the RmlUi trial (trial_main.cpp). */
+/* lm_platform.h on the console, and the controllers, for Lumen (main.cpp). */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <stdarg.h>

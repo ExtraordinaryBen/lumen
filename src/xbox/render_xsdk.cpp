@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cstring>
 
-#include "lumen_trial_shaders.h"
+#include "lumen_shaders.h"
 #include "ui_system.h"
 
 extern "C" {

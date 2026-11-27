@@ -12,35 +12,9 @@
 enum {
 	REPEAT_DELAY_MS = 400,
 	REPEAT_EVERY_MS = 90,
-	MARGIN_X = 64,
-	TITLE_Y = 84,
-	RULE_Y = 136,
-	LIST_Y = 152,
-	ROW_H = 44,
-	FOOTER_Y = 660,
-	TEXT_SCALE = 2,
-};
-
-/* Colours, 0xAARRGGBB. */
-enum {
-	BACKGROUND = 0xFF0E1420,
-	TEXT = 0xFFE8ECF4,
-	DIM = 0xFF8792A8,
-	ACCENT = 0xFF4FC3B0,
-	SELECTED = 0x604FC3B0,
-	RULE = 0xFF263248,
-	TOAST_BG = 0xE0182234,
-	BUTTON_A = 0xFF6CCB5F,
-	BUTTON_B = 0xFFE5534B,
-	BUTTON_Y = 0xFFE8C547,
 };
 
 static const uint32_t REPEATING = LM_IN_UP | LM_IN_DOWN | LM_IN_LB | LM_IN_RB | LM_IN_LEFT | LM_IN_RIGHT;
-
-uint32_t lm_app_background(void)
-{
-	return BACKGROUND;
-}
 
 /* Pages */
 
@@ -59,24 +33,25 @@ lm_item *lm_page_add(lm_page *page, const char *label, const char *detail, lm_ac
 	snprintf(item->detail, sizeof item->detail, "%s", detail ? detail : "");
 	item->action = action;
 	item->arg = arg;
+	page->version++;
 	return item;
 }
 
 void lm_page_clear(lm_page *page)
 {
 	page->count = 0;
+	page->version++;
+}
+
+void lm_page_changed(lm_page *page)
+{
+	page->version++;
 }
 
 static void clamp_selection(lm_page *page)
 {
 	if (page->selected >= page->count)
 		page->selected = page->count ? page->count - 1 : 0;
-	if (page->selected < page->top)
-		page->top = page->selected;
-	if (page->selected >= page->top + LM_ROWS)
-		page->top = page->selected - LM_ROWS + 1;
-	if (page->top + LM_ROWS > page->count)
-		page->top = page->count > LM_ROWS ? page->count - LM_ROWS : 0;
 }
 
 lm_page *lm_app_push_page(lm_app *app, const char *title, int lua)
@@ -169,15 +144,17 @@ static void fill_games(lm_app *app, lm_page *page)
 	lm_page_clear(page);
 	for (size_t i = 0; i < app->library.count; i++)
 		lm_page_add(page, app->library.games[i].name, "", LM_ACT_LAUNCH, (int)i);
-	snprintf(page->empty, sizeof page->empty, "No games found. Press Y to scan again.");
+	snprintf(page->empty, sizeof page->empty, "No games found. Press X to scan again.");
 	clamp_selection(page);
 }
 
 static void open_games(lm_app *app)
 {
 	lm_page *page = lm_app_push_page(app, "Games", 0);
-	if (page)
-		fill_games(app, page);
+	if (page == NULL)
+		return;
+	page->kind = LM_PAGE_GAMES;
+	fill_games(app, page);
 }
 
 static void open_plugins(lm_app *app)
@@ -215,7 +192,7 @@ static void rescan(lm_app *app)
 	snprintf(text, sizeof text, "%u games found", (unsigned)count);
 	lm_app_notify(app, text);
 	for (size_t i = 0; i < app->depth; i++)
-		if (!app->stack[i]->lua && strcmp(app->stack[i]->title, "Games") == 0)
+		if (app->stack[i]->kind == LM_PAGE_GAMES)
 			fill_games(app, app->stack[i]);
 	app->menu_dirty = 1;
 }
@@ -291,7 +268,6 @@ static void move(lm_page *page, long by)
 	else if (selected >= count)
 		selected = count - 1;
 	page->selected = (size_t)selected;
-	clamp_selection(page);
 }
 
 static void handle(lm_app *app, uint32_t pressed)
@@ -299,19 +275,29 @@ static void handle(lm_app *app, uint32_t pressed)
 	lm_page *page = lm_app_top(app);
 	if (page == NULL)
 		return;
-	if (pressed & LM_IN_UP)
+	const int games = page->kind == LM_PAGE_GAMES;
+	/* As covers, the games are a row: left and right move one, up and down do nothing. */
+	const int row = games && app->covers;
+	if ((pressed & LM_IN_UP) && !row)
 		move(page, -1);
-	if (pressed & LM_IN_DOWN)
+	if ((pressed & LM_IN_DOWN) && !row)
 		move(page, 1);
-	if (pressed & (LM_IN_LB | LM_IN_LEFT))
-		move(page, -LM_ROWS);
-	if (pressed & (LM_IN_RB | LM_IN_RIGHT))
-		move(page, LM_ROWS);
+	if (pressed & LM_IN_LEFT)
+		move(page, row ? -1 : -LM_PAGE_STEP);
+	if (pressed & LM_IN_RIGHT)
+		move(page, row ? 1 : LM_PAGE_STEP);
+	if (pressed & LM_IN_LB)
+		move(page, -LM_PAGE_STEP);
+	if (pressed & LM_IN_RB)
+		move(page, LM_PAGE_STEP);
 	if (pressed & LM_IN_A)
 		activate(app, page);
 	else if (pressed & LM_IN_B)
 		go_back(app);
-	else if ((pressed & LM_IN_Y) && !page->lua && strcmp(page->title, "Games") == 0)
+	else if ((pressed & LM_IN_Y) && games) {
+		app->covers = !app->covers;
+		lm_log("games: shown as %s", app->covers ? "covers" : "a list");
+	} else if ((pressed & LM_IN_X) && games)
 		rescan(app);
 }
 
@@ -390,6 +376,7 @@ int lm_app_init(lm_app *app, const char *base)
 	lm_page *home = lm_app_push_page(app, "Home", 0);
 	if (home == NULL)
 		return -1;
+	home->kind = LM_PAGE_HOME;
 	app->lua = lm_lua_open(app);
 	if (app->lua) {
 		lm_lua_load_plugins(app->lua);
@@ -433,156 +420,4 @@ void lm_app_free(lm_app *app)
 		free_page(app->stack[--app->depth]);
 	free(app->menu);
 	lm_library_free(&app->library);
-}
-
-/* Drawing */
-
-static size_t columns_of(const char *text);
-
-/* The bytes of text's first count code points. */
-static size_t prefix_bytes(const char *text, size_t count)
-{
-	size_t bytes = 0;
-	for (size_t chars = 0; text[bytes] && chars < count; chars++) {
-		bytes++;
-		while ((text[bytes] & 0xC0) == 0x80)
-			bytes++;
-	}
-	return bytes;
-}
-
-/* text cut to at most columns characters, counting UTF-8 code points, ending in "..." when cut. */
-static void fit(char *out, size_t out_bytes, const char *text, size_t columns)
-{
-	size_t keep = prefix_bytes(text, columns);
-	const char *dots = "";
-	if (text[keep] != '\0') {
-		keep = prefix_bytes(text, columns > 3 ? columns - 3 : 0);
-		dots = columns >= 3 ? "..." : "";
-	}
-	snprintf(out, out_bytes, "%.*s%s", (int)keep, text, dots);
-}
-
-static size_t columns_of(const char *text)
-{
-	size_t chars = 0;
-	for (const char *p = text; *p; p++)
-		chars += (*p & 0xC0) != 0x80;
-	return chars;
-}
-
-static void draw_text(const lm_canvas *canvas, int32_t x, int32_t y, uint32_t scale, uint32_t argb, const char *text)
-{
-	canvas->text(canvas->context, x, y, scale, argb, text);
-}
-
-static void draw_header(lm_app *app, const lm_canvas *canvas, const lm_page *page)
-{
-	draw_text(canvas, MARGIN_X, 32, TEXT_SCALE, ACCENT, "Lumen");
-	char clock[16] = "";
-	const time_t now = time(NULL);
-	struct tm local;
-	if (now != (time_t)-1 && localtime_r(&now, &local))
-		strftime(clock, sizeof clock, "%H:%M", &local);
-	draw_text(canvas, LM_SCREEN_W - MARGIN_X - (int32_t)(columns_of(clock) * LM_CELL_W * TEXT_SCALE), 32, TEXT_SCALE,
-		DIM, clock);
-
-	/* The trail of pages above this one, then its title. */
-	char trail[LM_LABEL_BYTES] = "";
-	for (size_t i = 1; i + 1 < app->depth; i++) {
-		const size_t used = strlen(trail);
-		snprintf(trail + used, sizeof trail - used, "%s \xE2\x80\xBA ", app->stack[i]->title);
-	}
-	char title[LM_LABEL_BYTES];
-	fit(title, sizeof title, page->title, 40);
-	if (trail[0]) {
-		draw_text(canvas, MARGIN_X, TITLE_Y - 24, 1, DIM, trail);
-	}
-	draw_text(canvas, MARGIN_X, TITLE_Y, 3, TEXT, app->depth == 1 ? "Home" : title);
-	canvas->fill(canvas->context, MARGIN_X, RULE_Y, LM_SCREEN_W - 2 * MARGIN_X, 2, RULE);
-}
-
-static void draw_list(const lm_canvas *canvas, const lm_page *page)
-{
-	const int32_t width = LM_SCREEN_W - 2 * MARGIN_X;
-	const int32_t text_y_offset = (ROW_H - LM_CELL_H * TEXT_SCALE) / 2;
-	if (page->count == 0) {
-		draw_text(canvas, MARGIN_X + 32, LIST_Y + text_y_offset, TEXT_SCALE, DIM, page->empty);
-		return;
-	}
-	const size_t total_columns = (size_t)(width - 64) / (LM_CELL_W * TEXT_SCALE);
-	for (size_t row = 0; row < LM_ROWS && page->top + row < page->count; row++) {
-		const size_t index = page->top + row;
-		const lm_item *item = &page->items[index];
-		const int32_t y = LIST_Y + (int32_t)row * ROW_H;
-		const int selected = index == page->selected;
-		if (selected) {
-			canvas->fill(canvas->context, MARGIN_X, y, width, ROW_H, SELECTED);
-			draw_text(canvas, MARGIN_X + 8, y + text_y_offset, TEXT_SCALE, ACCENT, "\xE2\x80\xBA");
-		}
-		/* The detail on the right gets what it needs, up to half the row; the label the rest. */
-		char detail[LM_LABEL_BYTES];
-		fit(detail, sizeof detail, item->detail, total_columns / 2);
-		const size_t detail_columns = columns_of(detail);
-		char label[LM_LABEL_BYTES];
-		fit(label, sizeof label, item->label, total_columns - detail_columns - (detail_columns ? 2 : 0));
-		draw_text(canvas, MARGIN_X + 32, y + text_y_offset, TEXT_SCALE, selected ? TEXT : 0xFFC8D0DE, label);
-		if (detail_columns)
-			draw_text(canvas,
-				MARGIN_X + width - 16 - (int32_t)(detail_columns * LM_CELL_W * TEXT_SCALE),
-				y + text_y_offset, TEXT_SCALE, DIM, detail);
-	}
-	if (page->top > 0)
-		draw_text(canvas, LM_SCREEN_W - MARGIN_X + 8, LIST_Y, 1, DIM, "\xE2\x96\xB2");
-	if (page->top + LM_ROWS < page->count)
-		draw_text(canvas, LM_SCREEN_W - MARGIN_X + 8, LIST_Y + LM_ROWS * ROW_H - LM_CELL_H, 1, DIM, "\xE2\x96\xBC");
-}
-
-static int32_t draw_hint(const lm_canvas *canvas, int32_t x, uint32_t colour, const char *button, const char *what)
-{
-	draw_text(canvas, x, FOOTER_Y, TEXT_SCALE, colour, button);
-	x += (int32_t)(columns_of(button) + 1) * LM_CELL_W * TEXT_SCALE;
-	draw_text(canvas, x, FOOTER_Y, TEXT_SCALE, DIM, what);
-	return x + (int32_t)(columns_of(what) + 3) * LM_CELL_W * TEXT_SCALE;
-}
-
-static void draw_footer(lm_app *app, const lm_canvas *canvas, const lm_page *page)
-{
-	int32_t x = MARGIN_X;
-	if (page->count && page->items[page->selected].action != LM_ACT_NONE)
-		x = draw_hint(canvas, x, BUTTON_A, "A", "Select");
-	if (app->depth > 1)
-		x = draw_hint(canvas, x, BUTTON_B, "B", "Back");
-	if (!page->lua && strcmp(page->title, "Games") == 0)
-		draw_hint(canvas, x, BUTTON_Y, "Y", "Scan again");
-}
-
-static void draw_toasts(lm_app *app, const lm_canvas *canvas)
-{
-	int32_t y = FOOTER_Y - 56;
-	for (size_t i = 0; i < LM_MAX_TOASTS; i++) {
-		const lm_toast *toast = &app->toasts[i];
-		if (toast->until_ms <= app->now_ms)
-			continue;
-		char text[LM_LABEL_BYTES];
-		fit(text, sizeof text, toast->text, 54);
-		const int32_t w = (int32_t)columns_of(text) * LM_CELL_W * TEXT_SCALE + 32;
-		const int32_t x = LM_SCREEN_W - MARGIN_X - w;
-		canvas->fill(canvas->context, x, y, w, 48, TOAST_BG);
-		canvas->fill(canvas->context, x, y, 4, 48, ACCENT);
-		draw_text(canvas, x + 16, y + 4, TEXT_SCALE, TEXT, text);
-		y -= 56;
-	}
-}
-
-void lm_app_draw(lm_app *app, const lm_canvas *canvas)
-{
-	lm_page *page = lm_app_top(app);
-	if (page == NULL)
-		return;
-	clamp_selection(page);
-	draw_header(app, canvas, page);
-	draw_list(canvas, page);
-	draw_footer(app, canvas, page);
-	draw_toasts(app, canvas);
 }

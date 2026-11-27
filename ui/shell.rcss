@@ -1,0 +1,293 @@
+/* Lumen's look. RmlUi has no built-in stylesheet, so block elements are declared here. Sizes are for 1280x720,
+   inside the title-safe area. Only what Lumen's renderers draw: solid colours, borders, rounded corners, images,
+   transforms and transitions; no gradients, shadows or filters (docs/UI.md). */
+
+body, div, p {
+	display: block;
+}
+
+body {
+	width: 100%;
+	height: 100%;
+	padding: 36dp 64dp;
+	box-sizing: border-box;
+	background-color: #0e1420;
+	color: #dfe6ee;
+	font-family: LatoLatin;
+	font-size: 22dp;
+}
+
+/* The header: the mark, the name, where you are, the time. */
+
+#header {
+	display: flex;
+	align-items: center;
+	height: 56dp;
+}
+
+#logo {
+	width: 40dp;
+	height: 40dp;
+	margin-right: 14dp;
+}
+
+#name {
+	font-size: 34dp;
+	font-weight: bold;
+}
+
+#path {
+	flex: 1;
+	margin-left: 24dp;
+	font-size: 24dp;
+	color: #8a97a8;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#path .here {
+	color: #dfe6ee;
+}
+
+#clock {
+	margin-left: 24dp;
+	font-size: 28dp;
+}
+
+/* The page: a list of rows, each a label and a detail on the right. */
+
+#content {
+	position: relative;
+	margin-top: 24dp;
+	height: 504dp;
+}
+
+#list {
+	height: 100%;
+	overflow-y: auto;
+	padding-right: 12dp;
+}
+
+.row {
+	display: flex;
+	height: 44dp;
+	line-height: 44dp;
+	padding: 0 16dp;
+	border-radius: 6dp;
+	transition: background-color color 0.1s linear-in-out;
+}
+
+.row.selected {
+	background-color: #4fc3b0;
+	color: #0e1420;
+}
+
+.label {
+	flex: 1;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.detail {
+	flex: 0 1 auto;
+	max-width: 560dp;
+	margin-left: 24dp;
+	color: #8a97a8;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.row.selected .detail {
+	color: #0e1420;
+}
+
+#empty {
+	display: none;
+	padding: 8dp 16dp;
+	color: #8a97a8;
+}
+
+#content.empty #empty {
+	display: block;
+}
+
+scrollbarvertical {
+	width: 6dp;
+	margin-left: 6dp;
+}
+
+scrollbarvertical slidertrack {
+	background-color: #ffffff12;
+	border-radius: 3dp;
+}
+
+scrollbarvertical sliderbar {
+	background-color: #4fc3b0a0;
+	border-radius: 3dp;
+}
+
+scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
+	height: 0;
+}
+
+/* The games as covers (Y on the games page): a row, the selected cover larger and kept in the middle by the code,
+   its name and place under the row. Covers are 360 cases' shape, about 5:7. */
+
+#covers {
+	display: none;
+	padding-top: 60dp;
+}
+
+#content.covers #list {
+	display: none;
+}
+
+#content.covers #covers {
+	display: block;
+}
+
+#cover-row {
+	display: flex;
+	align-items: center;
+	height: 300dp;
+	/* Room for the first and last covers to reach the middle. */
+	padding: 0 520dp;
+	box-sizing: border-box;
+	overflow: hidden;
+}
+
+.cell {
+	position: relative;
+	flex: 0 0 auto;
+	width: 170dp;
+	height: 238dp;
+	margin: 0 14dp;
+}
+
+.cell.selected {
+	z-index: 1;
+}
+
+.cover {
+	width: 100%;
+	height: 100%;
+	box-sizing: border-box;
+	border: 2dp #263347;
+	border-radius: 6dp;
+	background-color: #172133;
+	opacity: 0.75;
+	transform-origin: center;
+	transition: transform opacity border-color 0.15s cubic-out;
+}
+
+.cell.selected .cover {
+	border-color: #4fc3b0;
+	opacity: 1;
+	transform: scale(1.2);
+}
+
+.cover img {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+/* A game without a cover: its name on a card. */
+.blank {
+	height: 100%;
+	box-sizing: border-box;
+	padding: 64dp 12dp 0;
+	border-top: 6dp #4fc3b0;
+	border-radius: 4dp;
+	text-align: center;
+	font-size: 22dp;
+	font-weight: bold;
+	line-height: 28dp;
+	color: #c4cfdc;
+}
+
+#caption {
+	margin-top: 36dp;
+	text-align: center;
+}
+
+#cover-title {
+	font-size: 30dp;
+	font-weight: bold;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#cover-count {
+	font-size: 18dp;
+	color: #a9b6c6;
+}
+
+/* The footer: what the buttons do on this page. */
+
+#footer {
+	display: flex;
+	margin-top: 22dp;
+	font-size: 18dp;
+	color: #a9b6c6;
+}
+
+#hints {
+	flex: 1;
+}
+
+.button {
+	display: inline-block;
+	padding: 0 8dp;
+	margin: 0 6dp 0 18dp;
+	border-radius: 10dp;
+	color: #0e1420;
+	font-weight: bold;
+}
+
+.button.first {
+	margin-left: 0;
+}
+
+.button.a {
+	background-color: #5cc35c;
+}
+
+.button.b {
+	background-color: #e05555;
+}
+
+.button.x {
+	background-color: #4a90e2;
+}
+
+.button.y {
+	background-color: #e8c03c;
+}
+
+#version {
+	color: #6f7d8f;
+}
+
+/* Notifications, newest at the bottom, over the page's lower right. */
+
+#toasts {
+	position: absolute;
+	right: 64dp;
+	bottom: 84dp;
+	width: 460dp;
+}
+
+.toast {
+	margin-top: 10dp;
+	padding: 12dp 18dp;
+	border-radius: 8dp;
+	border-left: 4dp #4fc3b0;
+	background-color: #1b2638f0;
+	line-height: 28dp;
+	word-break: break-word;
+}
