@@ -38,7 +38,7 @@ The shell finds these by id and fills them; everything else in `shell.rml` and a
 | `content` | gets the classes `covers` (the games as covers) and `empty` (a page without items) |
 | `list` | a `div.row#r<n>` per item, each holding `div.label` and `div.detail`; the selected row has `selected` |
 | `empty` | the page's text for when it has no items |
-| `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name; the selected cell has `selected` |
+| `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |
 | `cover-title`, `cover-count` | the selected game's name, and "6 of 16" |
 | `hints` | `span.button.<a|b|x|y>` and what each does on this page; the first also has `first` |
 | `version` | "Lumen 0.2.0" |
@@ -63,9 +63,13 @@ On the games page, Y shows the games as a row of covers: the selected one larger
 place under the row. A game's cover is the first of these that exists:
 
 1. `cover.jpg` or `cover.png` in the game's folder;
-2. `covers/<folder name>.jpg` or `.png` in Lumen's folder.
+2. `covers/<title ID>.jpg` or `.png` in Lumen's folder, the ID as eight hex digits (`covers/4D5307E6.png`);
+3. `covers/<folder name>.jpg` or `.png` in Lumen's folder.
 
-A game without one gets a card with its name. Cases' shape, about 5:7 (300x420, say), looks right. Only covers
+Not by the name a game is shown by: it can change (a plugin can rename a title) and can hold characters a file's
+name can't. A game without a cover gets a card with its name, and with its title's icon from `lumen.db` when there's
+one, as `lumen:icon/<title ID>.png`, which Lumen's file interface makes in memory. The log says where each game's
+cover came from. Cases' shape, about 5:7 (300x420, say), looks right. Only covers
 within six places of the selected game are loaded, and ones more than ten places away are released, so a big library
 doesn't fill memory. Fetching covers from the internet is for later, as a plugin.
 

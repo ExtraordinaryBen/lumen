@@ -5,6 +5,7 @@
 #include <RmlUi/Core/FileInterface.h>
 #include <RmlUi/Core/SystemInterface.h>
 
+#include <functional>
 #include <vector>
 
 namespace lumen {
@@ -19,10 +20,14 @@ public:
 };
 
 // Relative paths are taken from base, Lumen's folder (game:\ on the console); RmlUi joins them with '/', which xsdk's
-// files take as well as '\'.
+// files take as well as '\'. Paths starting "lumen:" aren't files: their bytes come from the memory source.
 class UiFiles final : public Rml::FileInterface {
 public:
+	// Fills data with the bytes a "lumen:" path names; false when there are none.
+	using MemorySource = std::function<bool(const Rml::String& path, std::vector<unsigned char>& data)>;
+
 	explicit UiFiles(Rml::String base);
+	void SetMemorySource(MemorySource source);
 	Rml::FileHandle Open(const Rml::String& path) override;
 	void Close(Rml::FileHandle file) override;
 	size_t Read(void* buffer, size_t size, Rml::FileHandle file) override;
@@ -32,6 +37,7 @@ public:
 
 private:
 	Rml::String base;
+	MemorySource memory;
 };
 
 // A PNG, JPEG, TGA or BMP file through RmlUi's file interface, as RGBA bytes with premultiplied alpha, as RmlUi's

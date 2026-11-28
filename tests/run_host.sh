@@ -220,6 +220,18 @@ runlib a screen
 check "a damaged lumen.db is set aside" test -s "$LIB/lumen.db.bad"
 check "and Lumen scans and goes on" bash -c "grep -q 'set aside as' '$WORK/out' && grep -qE '^\|.*Basic Game' '$WORK/out'"
 
+# Covers by title ID, then by folder (not by the name read, which can change); else the title's icon from lumen.db.
+mkdir -p "$LIB/covers"
+cp "$DIST/ui/images/logo.png" "$LIB/covers/584108A9.png"
+cp "$DIST/ui/images/logo.png" "$LIB/covers/plain.png"
+runlib a y wait:400 pixel:640,274 screen
+check "a cover is found by title ID" has "ui: basic: ../covers/584108A9.png"
+check "and by folder, when the game is named otherwise" has "ui: plain: ../covers/plain.png"
+check "without one, the title's icon from lumen.db" has "ui: added: lumen:icon/4D530001.png"
+check "and the icon is drawn on the card" has "pixel 640,274 = FFFF00FF"
+check "a title without an icon gets a plain card" has "ui: locked: no cover"
+check "covers and icons load without RmlUi errors" bash -c "! grep -qE 'rml: (error|warning)' '$WORK/out' && grep -q 'left over: 0 geometries, 0 textures' '$WORK/out'"
+
 # LuaSocket, through the bundled netcheck plugin.
 mkdir -p "$WORK/base/plugins/netcheck"
 cp "$DIST/plugins/netcheck/main.lua" "$WORK/base/plugins/netcheck/"

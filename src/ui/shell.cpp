@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <string>
@@ -16,6 +17,7 @@
 
 extern "C" {
 #include "lm_app.h"
+#include "lm_db.h"
 #include "lm_platform.h"
 }
 
@@ -50,6 +52,14 @@ Rml::String id_of(const char* prefix, size_t index)
 	return prefix + std::to_string(index);
 }
 
+// A title's icon from lumen.db, as UiFiles' memory source gives it.
+Rml::String icon_path(uint32_t title_id)
+{
+	char text[32];
+	snprintf(text, sizeof text, "lumen:icon/%08X.png", (unsigned)title_id);
+	return text;
+}
+
 } // namespace
 
 struct Shell::State {
@@ -75,8 +85,9 @@ struct Shell::State {
 	float keep_scroll = 0;
 
 	// Covers, per game in the library: looked for on first need, cover.jpg or cover.png in the game's folder, else
-	// covers/<name>.jpg or .png in Lumen's folder.
-	enum class Cover : uint8_t { Unknown, None, Found };
+	// covers/<title ID>.jpg or .png in Lumen's folder, else covers/<folder name>; without any, the title's icon from
+	// lumen.db goes on the card with its name.
+	enum class Cover : uint8_t { Unknown, None, Found, Icon };
 	std::vector<Cover> cover_found;
 	std::vector<Rml::String> cover_src;
 	// Per cell of the row (a page item): its game, kept so covers can be released after the page has gone, and
@@ -195,15 +206,21 @@ struct Shell::State {
 			return cover_src[game_index];
 		cover_found[game_index] = Cover::None;
 		const lm_game& game = app->library.games[game_index];
-		Rml::String candidates[4];
+		Rml::String candidates[6];
 		char path_text[LM_PATH_BYTES];
 		if (lm_path_join(path_text, sizeof path_text, game.dir, "cover.jpg") == 0)
 			candidates[0] = path_text;
 		if (lm_path_join(path_text, sizeof path_text, game.dir, "cover.png") == 0)
 			candidates[1] = path_text;
-		// Relative to the page, ui/shell.rml: Lumen's folder's covers/.
-		candidates[2] = Rml::String("../covers/") + game.name + ".jpg";
-		candidates[3] = Rml::String("../covers/") + game.name + ".png";
+		// Relative to the page, ui/shell.rml: Lumen's folder's covers/. By title ID, as a name may hold characters a
+		// file's can't, and by folder, as the name a game is shown by can change.
+		if (game.title_id) {
+			snprintf(path_text, sizeof path_text, "../covers/%08X", (unsigned)game.title_id);
+			candidates[2] = Rml::String(path_text) + ".jpg";
+			candidates[3] = Rml::String(path_text) + ".png";
+		}
+		candidates[4] = Rml::String("../covers/") + game.folder + ".jpg";
+		candidates[5] = Rml::String("../covers/") + game.folder + ".png";
 		for (const Rml::String& candidate : candidates) {
 			if (candidate.empty())
 				continue;
@@ -214,6 +231,16 @@ struct Shell::State {
 				break;
 			}
 		}
+		if (cover_found[game_index] == Cover::None && game.title_id && app->db) {
+			size_t bytes = 0;
+			unsigned char* icon = lm_db_title_icon(app->db, game.title_id, &bytes);
+			if (icon) {
+				cover_found[game_index] = Cover::Icon;
+				cover_src[game_index] = icon_path(game.title_id);
+			}
+			free(icon);
+		}
+		lm_log("ui: %s: %s", game.folder, cover_src[game_index].empty() ? "no cover" : cover_src[game_index].c_str());
 		return cover_src[game_index];
 	}
 
@@ -225,8 +252,13 @@ struct Shell::State {
 			return;
 		const lm_game* game = &app->library.games[game_index];
 		const Rml::String& source = CoverSource((size_t)game_index);
-		// Without a cover, a card with the game's name.
-		cover->SetInnerRML(source.empty() ? "<div class=\"blank\">" + escape(game->name) + "</div>" : "<img src=\"" + escape(source.c_str()) + "\"/>");
+		// Without a cover, a card with the game's name, and its icon when there's one.
+		if (cover_found[game_index] == Cover::Found)
+			cover->SetInnerRML("<img src=\"" + escape(source.c_str()) + "\"/>");
+		else if (cover_found[game_index] == Cover::Icon)
+			cover->SetInnerRML("<div class=\"blank icon\"><img src=\"" + escape(source.c_str()) + "\"/>" + escape(game->name) + "</div>");
+		else
+			cover->SetInnerRML("<div class=\"blank\">" + escape(game->name) + "</div>");
 		cover_shown[index] = true;
 	}
 
@@ -429,6 +461,19 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 	if (!base.empty() && base.back() != lm_sep && base.back() != ':')
 		base += lm_sep;
 	s.files = std::make_unique<UiFiles>(base);
+	// lumen:icon/<title ID>.png: the title's icon from lumen.db.
+	s.files->SetMemorySource([app = &app](const Rml::String& path, std::vector<unsigned char>& data) {
+		unsigned title_id = 0;
+		char rest[8] = "";
+		if (!app->db || sscanf(path.c_str(), "lumen:icon/%8X%7s", &title_id, rest) != 2 || strcmp(rest, ".png") != 0)
+			return false;
+		size_t bytes = 0;
+		unsigned char* icon = lm_db_title_icon(app->db, title_id, &bytes);
+		if (icon)
+			data.assign(icon, icon + bytes);
+		free(icon);
+		return icon != nullptr;
+	});
 	s.fonts = std::make_unique<UiFontEngine>();
 	Rml::SetRenderInterface(&render);
 	Rml::SetSystemInterface(s.system.get());

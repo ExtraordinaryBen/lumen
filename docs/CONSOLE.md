@@ -58,6 +58,6 @@ screen should show.
 
 ## Known gaps
 
-- Games are named after their folders; names and title IDs from the `.xex` come next in milestone 2.
+- Retail games' `.xex` files are encrypted, so they show their title IDs but are named after their folders.
 - Only extracted games (a folder with `default.xex`); Games on Demand and arcade packages come in milestone 2.
 - Covers come only from local files (docs/UI.md, "Covers").

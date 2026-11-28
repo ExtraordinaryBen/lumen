@@ -6,14 +6,26 @@ name, and an icon), laid out as xsdk's tools/elf2xex.py and the console's titles
 database, which the reader must put back; --encrypted marks it encrypted, so only the IDs can be read."""
 import argparse
 import struct
+import zlib
 
 KEY_RESOURCE_INFO = 0x000002FF
 KEY_FILE_FORMAT_INFO = 0x000003FF
 KEY_IMAGE_BASE_ADDRESS = 0x00010201
 KEY_EXECUTION_INFO = 0x00040006
 BASE = 0x82000000
-# A PNG's signature and a little after it: enough for Lumen, which keeps icons as they are.
-ICON = b"\x89PNG\r\n\x1a\n" + bytes(range(1, 41))
+
+
+def png(width, height, rgb):
+    """A PNG of one colour, to find on screen where Lumen draws the icon."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = (b"\0" + bytes(rgb) * width) * height
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+# Magenta, which nothing else on Lumen's screen is.
+ICON = png(8, 8, (255, 0, 255))
 ZEROS = 64
 
 

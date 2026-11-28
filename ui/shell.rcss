@@ -209,6 +209,17 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	color: #c4cfdc;
 }
 
+/* With the title's icon above the name. */
+.blank.icon {
+	padding-top: 36dp;
+}
+
+.cover .blank img {
+	width: 64dp;
+	height: 64dp;
+	margin: 0 auto 16dp;
+}
+
 #caption {
 	margin-top: 36dp;
 	text-align: center;
