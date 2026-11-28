@@ -5,11 +5,11 @@ Each milestone is a build tested on a console before the next starts.
 1. **Shell.** Boots, home menu, game list from folders, launching, Lua 5.4 plugins with pages, menu
    entries, tasks and timers, LuaSocket. Bitmap font. Tested on a PC; console run pending.
 2. **Library and look** (this one).
-   - Names and title IDs from `.xex` headers.
    - Games on Demand and arcade packages (STFS/CON headers, with their icons).
-   - A cache, so start-up doesn't rescan.
    - Done on a PC, console run pending: the UI on RmlUi (RML and RCSS, TrueType text, images; docs/UI.md), and the
-     games as covers, from local files.
+     games as covers, from local files. Title IDs, versions and discs from `.xex` headers, with names and icons
+     where the `.xex` isn't encrypted (retail ones are, so they're named by folder until a package or plugin names
+     them). `lumen.db` (SQLite) caches the scan, so start-up doesn't rescan, and keeps titles' names and icons.
 3. **Basics.** Settings saved to `lumen.ini` and editable on screen, a file manager, system information
    (temperatures, free space), screenshots.
 4. **Plugin system, part 2.** Native plugins: `.xex` DLLs loaded with `XexLoadImage`, exporting one versioned table of

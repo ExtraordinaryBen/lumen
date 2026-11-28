@@ -1,8 +1,8 @@
 # Third-party software in Lumen
 
 Lumen's own code is under the MIT licence (LICENSE). `lumen.xex` also contains the software below, as released and
-unmodified in `third_party/`: Lua, LuaSocket, RmlUi (with robin_hood and itlib, which it bundles), stb_truetype and
-stb_image. Console-specific glue for it is Lumen's, in `port/` and `src/`.
+unmodified in `third_party/`: Lua, LuaSocket, RmlUi (with robin_hood and itlib, which it bundles), SQLite, stb_truetype
+and stb_image. Console-specific glue for it is Lumen's, in `port/` and `src/`.
 
 The fonts, `ui/fonts/`, are Lato, under the SIL Open Font License 1.1, whose text is beside them in
 `ui/fonts/OFL.txt`.
@@ -140,6 +140,15 @@ NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## SQLite 3.54.1 (third_party/sqlite)
+
+Public domain. The SQLite authors disclaim copyright to its source code; sqlite3.c and sqlite3.h carry their
+blessing in place of a licence:
+
+    May you do good and not evil.
+    May you find forgiveness for yourself and forgive others.
+    May you share freely, never taking more than you give.
 
 ## stb_truetype 1.28, stb_image 2.34 and stb_image_write 1.19 (third_party/stb)
 

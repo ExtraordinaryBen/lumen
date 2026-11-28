@@ -58,7 +58,13 @@ aren't Lumen's. `ASAN_OPTIONS=detect_leaks=0` quietens them.
 - RmlUi 6.3: the 6.3 tag's archive from GitHub, sha256
   `d977298bb6147610e5984d5db85ddf284020d655a8713913f6982074f1dbdede`. CMake builds only its core, with
   `RMLUI_FONT_ENGINE=none`. It compiles for xsdk unchanged.
-- stb_truetype.h, stb_image.h and stb_image_write.h: stb's commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799`. What the console needs is added from outside, in `port/`, so they can be updated by replacing the folders:
+- SQLite 3.54.1: the amalgamation's sqlite3.c (sha256
+  `0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52`) and sqlite3.h (sha256
+  `d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c`), from sqlite.org. It's built with
+  `SQLITE_OS_OTHER`, and `src/core/lm_vfs.c` is its file layer on the console and the PC alike.
+- stb_truetype.h, stb_image.h and stb_image_write.h: stb's commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799`.
+
+What the console needs is added from outside, in `port/`, so they can be updated by replacing the folders:
 
 - `port/luasocket/xsdk_compat.{h,c}`: force-included into LuaSocket's files. IPv6 names so they compile (the calls
   fail at run time, as xsdk's sockets are IPv4), `getnameinfo` (numeric), `gethostbyname`/`gethostbyaddr` on

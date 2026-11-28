@@ -11,7 +11,9 @@
 #include "lualib.h"
 
 #include "lm_app.h"
+#include "lm_db.h"
 #include "lm_platform.h"
+#include "lm_xex.h"
 
 int luaopen_socket_core(lua_State *L);
 int luaopen_mime_core(lua_State *L);
@@ -104,15 +106,72 @@ static int c_games(lua_State *L)
 	lua_createtable(L, (int)library->count, 0);
 	for (size_t i = 0; i < library->count; i++) {
 		const lm_game *game = &library->games[i];
-		lua_createtable(L, 0, 3);
+		lua_createtable(L, 0, 8);
 		lua_pushstring(L, game->name);
 		lua_setfield(L, -2, "name");
+		lua_pushstring(L, game->folder);
+		lua_setfield(L, -2, "folder");
 		lua_pushstring(L, game->dir);
 		lua_setfield(L, -2, "dir");
 		lua_pushstring(L, game->xex);
 		lua_setfield(L, -2, "xex");
+		if (game->title_id) {
+			char text[32];
+			snprintf(text, sizeof text, "%08X", (unsigned)game->title_id);
+			lua_pushstring(L, text);
+			lua_setfield(L, -2, "title_id");
+			lm_xex_version_text(game->version, text, sizeof text);
+			lua_pushstring(L, text);
+			lua_setfield(L, -2, "version");
+			lua_pushinteger(L, game->disc_number);
+			lua_setfield(L, -2, "disc");
+			lua_pushinteger(L, game->disc_count);
+			lua_setfield(L, -2, "discs");
+		}
 		lua_rawseti(L, -2, (lua_Integer)i + 1);
 	}
+	return 1;
+}
+
+/* A title ID as plugins give it: eight hex digits ("4D5307E6"), or a number. */
+static uint32_t check_title_id(lua_State *L, int index)
+{
+	if (lua_type(L, index) == LUA_TNUMBER) {
+		const lua_Integer id = luaL_checkinteger(L, index);
+		luaL_argcheck(L, id > 0 && id <= 0xFFFFFFFF, index, "not a title ID");
+		return (uint32_t)id;
+	}
+	const char *text = luaL_checkstring(L, index);
+	char *end = NULL;
+	const unsigned long id = strtoul(text, &end, 16);
+	luaL_argcheck(L, strlen(text) == 8 && *end == '\0' && id != 0, index, "not a title ID (eight hex digits)");
+	return (uint32_t)id;
+}
+
+/* title(id): the title's name from the database, or nil. */
+static int c_title(lua_State *L)
+{
+	const uint32_t id = check_title_id(L, 1);
+	lm_app *app = lua_of(L)->app;
+	char name[LM_NAME_BYTES];
+	if (app->db == NULL || lm_db_title_name(app->db, id, name, sizeof name) != 0)
+		return 0;
+	lua_pushstring(L, name);
+	return 1;
+}
+
+/* set_title(id, name): names a title; true, or nil and why. */
+static int c_set_title(lua_State *L)
+{
+	const uint32_t id = check_title_id(L, 1);
+	const char *name = luaL_checkstring(L, 2);
+	luaL_argcheck(L, name[0] != '\0', 2, "an empty name");
+	if (lm_app_set_title(lua_of(L)->app, id, name) != 0) {
+		lua_pushnil(L);
+		lua_pushstring(L, "the database isn't open");
+		return 2;
+	}
+	lua_pushboolean(L, 1);
 	return 1;
 }
 
@@ -246,6 +305,8 @@ static const luaL_Reg primitives[] = {
 	{ "launch", c_launch },
 	{ "address", c_address },
 	{ "games", c_games },
+	{ "title", c_title },
+	{ "set_title", c_set_title },
 	{ "list", c_list },
 	{ "error", c_error },
 	{ "page_push", c_page_push },

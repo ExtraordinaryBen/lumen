@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "lm_db.h"
 #include "lm_lua.h"
 #include "lm_platform.h"
 
@@ -142,8 +143,13 @@ static void fill_home(lm_app *app, lm_page *home)
 static void fill_games(lm_app *app, lm_page *page)
 {
 	lm_page_clear(page);
-	for (size_t i = 0; i < app->library.count; i++)
-		lm_page_add(page, app->library.games[i].name, "", LM_ACT_LAUNCH, (int)i);
+	for (size_t i = 0; i < app->library.count; i++) {
+		const lm_game *game = &app->library.games[i];
+		char detail[16] = "";
+		if (game->title_id)
+			snprintf(detail, sizeof detail, "%08X", (unsigned)game->title_id);
+		lm_page_add(page, game->name, detail, LM_ACT_LAUNCH, (int)i);
+	}
 	snprintf(page->empty, sizeof page->empty, "No games found. Press X to scan again.");
 	clamp_selection(page);
 }
@@ -181,20 +187,81 @@ static void open_system(lm_app *app)
 		snprintf(text, sizeof text, "no network");
 	lm_page_add(page, "IP address", text, LM_ACT_NONE, 0);
 	lm_page_add(page, "Lumen's folder", app->base, LM_ACT_NONE, 0);
+	const long titles = app->db ? lm_db_title_count(app->db) : 0;
+	if (app->db)
+		snprintf(text, sizeof text, "lumen.db, %ld title%s known", titles, titles == 1 ? "" : "s");
+	else
+		snprintf(text, sizeof text, "not open: games are scanned at each start");
+	lm_page_add(page, "Database", text, LM_ACT_NONE, 0);
 	for (size_t i = 0; i < app->library.root_count; i++)
 		lm_page_add(page, i == 0 ? "Game folders" : "", app->library.roots[i], LM_ACT_NONE, 0);
 }
 
-static void rescan(lm_app *app)
+/* The library changed: the games pages filled again, and the home page's count. */
+static void library_changed(lm_app *app)
 {
-	const size_t count = lm_library_scan(&app->library);
-	char text[64];
-	snprintf(text, sizeof text, "%u games found", (unsigned)count);
-	lm_app_notify(app, text);
 	for (size_t i = 0; i < app->depth; i++)
 		if (app->stack[i]->kind == LM_PAGE_GAMES)
 			fill_games(app, app->stack[i]);
 	app->menu_dirty = 1;
+}
+
+static void scan(lm_app *app)
+{
+	const uint64_t start = lm_now_ms();
+	lm_library_scan(&app->library);
+	if (app->db && lm_db_save_games(app->db, &app->library) != 0)
+		lm_log("library: the scan couldn't be saved to lumen.db");
+	lm_log("library: %u games scanned in %u ms", (unsigned)app->library.count, (unsigned)(lm_now_ms() - start));
+}
+
+static void rescan(lm_app *app)
+{
+	scan(app);
+	char text[64];
+	snprintf(text, sizeof text, "%u games found", (unsigned)app->library.count);
+	lm_app_notify(app, text);
+	library_changed(app);
+}
+
+int lm_app_set_title(lm_app *app, uint32_t title_id, const char *name)
+{
+	if (app->db == NULL || lm_db_set_title(app->db, title_id, name, LM_TITLE_PLUGIN, NULL, 0) != 0)
+		return -1;
+	lm_library_resolve(&app->library);
+	library_changed(app);
+	return 0;
+}
+
+/* lumen.db, set aside as lumen.db.bad and made again if it can't be read. */
+static void open_db(lm_app *app)
+{
+	char path[LM_PATH_BYTES], error[160];
+	if (lm_path_join(path, sizeof path, app->base, "lumen.db") != 0)
+		return;
+	app->db = lm_db_open(path, error, sizeof error);
+	if (app->db == NULL) {
+		char aside[LM_PATH_BYTES + 8];
+		snprintf(aside, sizeof aside, "%s.bad", path);
+		lm_log("db: %s: %s; set aside as %s", path, error, aside);
+		remove(aside);
+		rename(path, aside);
+		app->db = lm_db_open(path, error, sizeof error);
+	}
+	if (app->db == NULL)
+		lm_log("db: %s: %s; going without", path, error);
+	app->library.db = app->db;
+}
+
+/* The games: from lumen.db when it has them for these folders, else scanned (and saved). */
+static void load_library(lm_app *app)
+{
+	if (app->db && lm_db_roots_match(app->db, &app->library) && lm_db_load_games(app->db, &app->library) > 0) {
+		lm_library_resolve(&app->library);
+		lm_log("library: %u games from lumen.db; X on the games scans again", (unsigned)app->library.count);
+		return;
+	}
+	scan(app);
 }
 
 static void activate(lm_app *app, lm_page *page)
@@ -372,7 +439,8 @@ int lm_app_init(lm_app *app, const char *base)
 	read_config(app);
 	if (app->library.root_count == 0)
 		default_roots(app);
-	lm_library_scan(&app->library);
+	open_db(app);
+	load_library(app);
 	lm_page *home = lm_app_push_page(app, "Home", 0);
 	if (home == NULL)
 		return -1;
@@ -420,4 +488,6 @@ void lm_app_free(lm_app *app)
 		free_page(app->stack[--app->depth]);
 	free(app->menu);
 	lm_library_free(&app->library);
+	lm_db_close(app->db);
+	app->db = NULL;
 }

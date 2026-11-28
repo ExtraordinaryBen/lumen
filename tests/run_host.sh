@@ -156,6 +156,70 @@ check "a plugin page with a notification draws without errors" bash -c "test -s 
 run up up up a screen
 check "the plugins page shows each plugin's state" bash -c "grep -q 'd_syntax' '$WORK/out' && grep -q 'loaded' '$WORK/out'"
 
+# The library from .xex headers, and lumen.db: a base of its own with games made by tests/make_xex.py.
+MAKE_XEX="python3 $(dirname "$0")/make_xex.py"
+LIB="$WORK/lib"
+mkdir -p "$LIB/games/plain" "$LIB/games/basic" "$LIB/games/locked" "$LIB/games/broken"
+cp -r "$DIST/lib" "$DIST/ui" "$LIB/"
+$MAKE_XEX "$LIB/games/plain/default.xex" 4D5307E6 "Plain Game" --version 1.2.3.4 --disc 2/3
+$MAKE_XEX "$LIB/games/basic/default.xex" 584108A9 "Basic Game" --basic
+$MAKE_XEX "$LIB/games/locked/default.xex" 415607E1 "Secret" --encrypted
+echo "not a xex" >"$LIB/games/broken/default.xex"
+runlib() {
+	"$HOST" --base "$LIB" "$@" >"$WORK/out" 2>&1
+	if grep -qE "runtime error:|AddressSanitizer|LeakSanitizer" "$WORK/out"; then
+		echo "FAIL: sanitizer report for: $*"
+		grep -E -A5 "runtime error:|Sanitizer" "$WORK/out" | head -20
+		failures=$((failures + 1))
+	fi
+}
+GAMES_LUA='for _, g in ipairs(lumen.games()) do lumen.log("game", g.name, g.folder, g.title_id, g.version, g.disc, g.discs) end'
+
+runlib --lua "$GAMES_LUA" a screen
+check "a .xex's name and title ID are read" bash -c "grep -qE '^\|.*Plain Game +4D5307E6' '$WORK/out'"
+check "a name is read through basic compression" bash -c "grep -qE '^\|.*Basic Game +584108A9' '$WORK/out'"
+check "an encrypted .xex gives its title ID, and the folder names it" bash -c "grep -qE '^\|.*locked +415607E1' '$WORK/out'"
+check "and the log says why there's no name" has "locked: title 415607E1, encrypted, so no name from it"
+check "a file that isn't a .xex is still a game, named by its folder" bash -c "grep -qE '^\|.*broken *$' '$WORK/out'"
+check "games are sorted by the names read" bash -c "[ \$(grep -n 'Basic Game' '$WORK/out' | tail -1 | cut -d: -f1) -lt \$(grep -n 'Plain Game' '$WORK/out' | tail -1 | cut -d: -f1) ]"
+check "lumen.games() has the title ID, version and discs" has "game Plain Game plain 4D5307E6 1.2.3.4 2 3"
+check "the scan is saved to lumen.db" test -s "$LIB/lumen.db"
+check "titles and their icons are saved" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict((t,(n,i)) for t,n,i in c.execute('select title_id,name,icon from titles')); sys.exit(not (r[0x4D5307E6][0]=='Plain Game' and r[0x4D5307E6][1][:4]==b'\x89PNG' and 0x415607E1 not in r))\" '$LIB/lumen.db'"
+
+mkdir -p "$LIB/games/added"
+$MAKE_XEX "$LIB/games/added/default.xex" 4D530001 "Added Later"
+runlib a screen
+check "the next start reads lumen.db rather than scanning" has "library: 4 games from lumen.db"
+check "so a game added since isn't listed yet" lacks "Added Later"
+runlib a x screen
+check "X scans again and finds it" last_screen_has "Added Later"
+check "the System page counts the titles known" bash -c "'$HOST' --base '$LIB' up up a screen 2>/dev/null | grep -qE 'Database +lumen.db, 3 titles known'"
+
+# A changed .xex is read again on the next scan; one unchanged isn't.
+sleep 1
+$MAKE_XEX "$LIB/games/plain/default.xex" 4D5307E6 "Plain Game Deluxe"
+runlib a x screen
+check "a changed .xex is read again" last_screen_has "Plain Game Deluxe"
+
+# Plugins name titles; a name from a .xex doesn't replace a plugin's, and names stay after a restart.
+runlib --lua 'lumen.log("set", lumen.set_title("415607E1", "Locked Game")) lumen.log("got", lumen.title(0x415607E1))
+lumen.log("bad", pcall(lumen.set_title, "nope", "x"))' a screen
+check "lumen.set_title names a title" last_screen_has "Locked Game"
+check "lumen.title reads it back" has "got Locked Game"
+check "a malformed title ID is refused" has "bad false"
+runlib --lua 'lumen.set_title("4D5307E6", "Plain (plugin)")' a screen
+sleep 1
+$MAKE_XEX "$LIB/games/plain/default.xex" 4D5307E6 "Plain Game Again"
+runlib a x screen
+check "a .xex's name doesn't replace a plugin's" bash -c "grep -q 'Plain (plugin)' '$WORK/out' && ! grep -q 'Plain Game Again' '$WORK/out'"
+check "names stay after a restart" last_screen_has "Locked Game"
+
+# A damaged lumen.db is set aside and made again.
+echo "this is not a database, just some text that is long enough to look like a header....." >"$LIB/lumen.db"
+runlib a screen
+check "a damaged lumen.db is set aside" test -s "$LIB/lumen.db.bad"
+check "and Lumen scans and goes on" bash -c "grep -q 'set aside as' '$WORK/out' && grep -qE '^\|.*Basic Game' '$WORK/out'"
+
 # LuaSocket, through the bundled netcheck plugin.
 mkdir -p "$WORK/base/plugins/netcheck"
 cp "$DIST/plugins/netcheck/main.lua" "$WORK/base/plugins/netcheck/"

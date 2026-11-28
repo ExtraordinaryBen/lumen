@@ -27,7 +27,9 @@ Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` r
 | `lumen.notify(...)` | a notification on screen for 4 s |
 | `lumen.now()` | milliseconds since a fixed point, for timing |
 | `lumen.address()` | the console's IP address, or nil |
-| `lumen.games()` | the library: `{ { name, dir, xex }, ... }` |
+| `lumen.games()` | the library: `{ { name, folder, dir, xex, title_id, version, disc, discs }, ... }`; `title_id` is eight hex digits, and it and the rest are missing when the `.xex` couldn't be read |
+| `lumen.title(id)` | a title's name from Lumen's database, or nil; `id` is eight hex digits or a number |
+| `lumen.set_title(id, name)` | names a title: stored in `lumen.db`, and the library renamed; true, or nil and why. A name a game's `.xex` gives never replaces it |
 | `lumen.list(path)` | a folder: `{ { name, dir = true/false, size }, ... }`, or nil and why |
 | `lumen.launch(path)` | starts a `.xex`, ending Lumen; returns nil and why if it can't |
 | `lumen.menu(label, fn)` | adds an entry to the home menu, under Games; `fn()` runs when it's chosen |

@@ -97,11 +97,14 @@ typedef struct lm_menu_entry {
 } lm_menu_entry;
 
 struct lm_lua;
+struct lm_db;
 
 typedef struct lm_app {
 	/* Where Lumen's own files are: lib\, plugins\ and lumen.ini. */
 	char base[LM_PATH_BYTES];
 	lm_library library;
+	/* lumen.db (lm_db.h); NULL when it couldn't be opened, and then the library is scanned at each start. */
+	struct lm_db *db;
 	lm_page *stack[LM_MAX_PAGES];
 	size_t depth;
 	int next_page_id;
@@ -137,6 +140,8 @@ void lm_page_clear(lm_page *page);
 /* For a change made to the page's title or empty text directly. */
 void lm_page_changed(lm_page *page);
 lm_page *lm_app_top(lm_app *app);
+/* Names a title, as a plugin does: stored in the database, and the library renamed and sorted again. 0 on success. */
+int lm_app_set_title(lm_app *app, uint32_t title_id, const char *name);
 /* As if the buttons were pressed this frame, for tests. */
 void lm_app_press(lm_app *app, uint32_t buttons);
 

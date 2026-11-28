@@ -37,6 +37,15 @@ if(XSDK)
 	set_target_properties(luasocket PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
 endif()
 
+# SQLite as released, for lumen.db (src/core/lm_db.c), with its OS layer left out: src/core/lm_vfs.c is its file
+# layer on both platforms, on POSIX files without locks, as Lumen is the database's one user.
+add_library(sqlite STATIC third_party/sqlite/sqlite3.c)
+target_include_directories(sqlite SYSTEM PUBLIC third_party/sqlite)
+target_compile_definitions(sqlite PRIVATE SQLITE_OS_OTHER=1 SQLITE_THREADSAFE=0 SQLITE_TEMP_STORE=3 SQLITE_OMIT_WAL
+	SQLITE_OMIT_LOAD_EXTENSION SQLITE_OMIT_SHARED_CACHE SQLITE_OMIT_DEPRECATED SQLITE_DQS=0 SQLITE_DEFAULT_MEMSTATUS=0
+	SQLITE_LIKE_DOESNT_MATCH_BLOBS SQLITE_MAX_EXPR_DEPTH=0)
+target_compile_options(sqlite PRIVATE -w)
+
 # RmlUi 6.3 as released, its core only: no FreeType, as src/ui/ui_font.cpp is its font engine, and no samples.
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(RMLUI_FONT_ENGINE none CACHE STRING "" FORCE)
@@ -51,14 +60,15 @@ target_link_libraries(lumen_ui PUBLIC rmlui_core)
 set_target_properties(lumen_ui PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 target_compile_options(lumen_ui PRIVATE -Wall -Wextra -Werror)
 
-set(CORE_SOURCES src/core/lm_app.c src/core/lm_library.c src/core/lm_lua.c)
+set(CORE_SOURCES src/core/lm_app.c src/core/lm_db.c src/core/lm_library.c src/core/lm_lua.c src/core/lm_vfs.c
+	src/core/lm_xex.c)
 # Truncating to fit is how labels and names are cut throughout, so that warning is off.
 set(WARNINGS -Wall -Wextra -Werror -Wno-format-truncation)
 
 if(XSDK)
 	add_executable(lumen ${CORE_SOURCES} src/xbox/main.cpp src/xbox/render_xsdk.cpp src/xbox/platform.c src/xbox/syscalls.c)
 	target_include_directories(lumen PRIVATE src/core src/xbox)
-	target_link_libraries(lumen PRIVATE lumen_ui luasocket lua)
+	target_link_libraries(lumen PRIVATE lumen_ui luasocket lua sqlite)
 	set_target_properties(lumen PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen PRIVATE ${WARNINGS})
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -71,7 +81,7 @@ if(XSDK)
 else()
 	add_executable(lumen_host ${CORE_SOURCES} src/host/platform.c src/host/main.cpp src/host/render_soft.cpp)
 	target_include_directories(lumen_host PRIVATE src/core src/host)
-	target_link_libraries(lumen_host PRIVATE lumen_ui luasocket lua m)
+	target_link_libraries(lumen_host PRIVATE lumen_ui luasocket lua sqlite m)
 	set_target_properties(lumen_host PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen_host PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -84,7 +94,7 @@ else()
 	if(SDL3_FOUND)
 		add_executable(lumen_sdl ${CORE_SOURCES} src/host/platform.c src/host/sdl_main.cpp src/host/render_sdl.cpp)
 		target_include_directories(lumen_sdl PRIVATE src/core src/host)
-		target_link_libraries(lumen_sdl PRIVATE lumen_ui luasocket lua SDL3::SDL3 m)
+		target_link_libraries(lumen_sdl PRIVATE lumen_ui luasocket lua sqlite SDL3::SDL3 m)
 		set_target_properties(lumen_sdl PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 		target_compile_options(lumen_sdl PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	else()

@@ -1,0 +1,42 @@
+#ifndef LM_DB_H
+#define LM_DB_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "lm_library.h"
+
+/* lumen.db, Lumen's SQLite database in its folder (docs/LIBRARY.md):
+ * - games: the library as last scanned, so start-up doesn't scan again;
+ * - titles: what's known about each title ID, its name and icon, from the games' .xex files or from plugins.
+ * Lumen runs without it, scanning at each start, when it can't be opened. */
+
+typedef struct lm_db lm_db;
+
+/* Opens or creates the database at path, making or updating its tables; NULL with why in error. */
+lm_db *lm_db_open(const char *path, char *error, size_t error_bytes);
+void lm_db_close(lm_db *db);
+
+/* Whether the cached games came from the library's scan roots, as they are now. */
+int lm_db_roots_match(lm_db *db, const lm_library *library);
+/* The cached games into the library, replacing its list (names not yet resolved); the count, or -1. */
+long lm_db_load_games(lm_db *db, lm_library *library);
+/* The library's games as the cache, with its roots; 0 on success. */
+int lm_db_save_games(lm_db *db, const lm_library *library);
+
+/* Where a title's name came from. A name from a .xex never replaces one from a plugin. */
+typedef enum lm_title_source {
+	LM_TITLE_XEX,
+	LM_TITLE_PLUGIN,
+} lm_title_source;
+
+/* The title's name into name; 0 when there is one. */
+int lm_db_title_name(lm_db *db, uint32_t title_id, char *name, size_t name_bytes);
+/* Stores a title's name, and its icon (a PNG) when icon isn't NULL; 0 on success. */
+int lm_db_set_title(lm_db *db, uint32_t title_id, const char *name, lm_title_source source, const unsigned char *icon,
+	size_t icon_bytes);
+/* The title's icon, malloc'd; NULL when there's none. */
+unsigned char *lm_db_title_icon(lm_db *db, uint32_t title_id, size_t *icon_bytes);
+long lm_db_title_count(lm_db *db);
+
+#endif

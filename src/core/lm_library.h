@@ -2,9 +2,13 @@
 #define LM_LIBRARY_H
 
 #include <stddef.h>
+#include <stdint.h>
 
-/* The game library: each folder under a scan root that holds a default.xex is a game, named after its folder for now
- * (milestone 2 reads names from the .xex and package headers). */
+/* The game library: each folder under a scan root that holds a default.xex is a game. Its title ID and version come
+ * from the .xex's headers (lm_xex.h), and its name from the titles database when that knows the title, else from
+ * its folder. Scans are cached in lumen.db (lm_db.h); a scan reads again only the .xex files that changed. */
+
+struct lm_db;
 
 enum {
 	LM_PATH_BYTES = 512,
@@ -14,10 +18,21 @@ enum {
 };
 
 typedef struct lm_game {
+	/* What Lumen calls it: the title's name, or the folder's. */
 	char name[LM_NAME_BYTES];
+	char folder[LM_NAME_BYTES];
 	/* The folder, and the .xex to launch in it. */
 	char dir[LM_PATH_BYTES];
 	char xex[LM_PATH_BYTES];
+	/* From the .xex's execution info; 0 when it couldn't be read. */
+	uint32_t title_id;
+	uint32_t media_id;
+	uint32_t version;
+	uint8_t disc_number;
+	uint8_t disc_count;
+	/* The .xex's size and modification time when its headers were read, to know when to read them again. */
+	int64_t xex_size;
+	int64_t xex_mtime;
 } lm_game;
 
 typedef struct lm_library {
@@ -26,12 +41,17 @@ typedef struct lm_library {
 	lm_game *games;
 	size_t count;
 	size_t capacity;
+	/* Where titles' names are kept and looked up; NULL without a database. */
+	struct lm_db *db;
 } lm_library;
 
 /* Adds a scan root; 0 when added, -1 when full or too long. */
 int lm_library_add_root(lm_library *library, const char *root);
-/* Rescans every root, replacing the list; games come out sorted by name, ignoring case. Returns the count. */
+/* Rescans every root, replacing the list; a game whose .xex is unchanged since the last scan keeps what was read
+ * from it then. Names a title's .xex gives go to the database. Returns the count, names resolved and sorted. */
 size_t lm_library_scan(lm_library *library);
+/* Each game's name from the database (or its folder), then the list sorted by name, ignoring case. */
+void lm_library_resolve(lm_library *library);
 void lm_library_free(lm_library *library);
 
 /* dir and name joined with the platform's separator, as snprintf truncates; 0 when it fit. */

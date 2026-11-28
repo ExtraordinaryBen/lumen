@@ -4,9 +4,9 @@ An open-source dashboard for RGH and JTAG Xbox 360 consoles, with Lua plugins. M
 [xsdk](https://github.com/xenosworks/xsdk), with no Microsoft SDK material. "Lumen" is a working name.
 
 **Status: milestone 2 in progress, not yet run on a console.** It boots to a home menu, lists the games in your game
-folders as a list or as covers, launches them, and loads Lua plugins that can add menu entries and pages, run tasks,
-and use sockets through LuaSocket. The screen is drawn with RmlUi: TrueType text, images, and a look set by a
-stylesheet. docs/ROADMAP.md has what comes next.
+folders as a list or as covers, named from their `.xex` headers and cached in `lumen.db`, launches them, and loads Lua
+plugins that can add menu entries and pages, run tasks, and use sockets through LuaSocket. The screen is drawn with
+RmlUi: TrueType text, images, and a look set by a stylesheet. docs/ROADMAP.md has what comes next.
 
 | Part | Where | Docs |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ stylesheet. docs/ROADMAP.md has what comes next.
 | PC: without a window for tests, in a window for trying it | `src/host/` | [docs/BUILDING.md](docs/BUILDING.md) |
 | Bundled plugins | `plugins/` | [docs/PLUGINS.md](docs/PLUGINS.md) |
 | UI: the page, its look, the shell, font engine, renderers | `ui/`, `src/ui/`, `src/*/render_*` | [docs/UI.md](docs/UI.md) |
-| Lua 5.4.7, LuaSocket 3.1.0, RmlUi 6.3, stb (unmodified) | `third_party/` | THIRD_PARTY_NOTICES.md |
+| Lua 5.4.7, LuaSocket 3.1.0, RmlUi 6.3, SQLite 3.54.1, stb (unmodified) | `third_party/` | THIRD_PARTY_NOTICES.md |
 | LuaSocket and Lua on xsdk | `port/` | [docs/BUILDING.md](docs/BUILDING.md) |
 
 ## Quick start
