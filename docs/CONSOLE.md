@@ -7,7 +7,7 @@ An RGH or JTAG Xbox 360 with DashLaunch, and a way to copy files to it (FTP or a
 ## Install
 
 1. Build `build/xbox/dist/Lumen` (docs/BUILDING.md), or take a release.
-2. Copy the whole `Lumen` folder to the console, for example to `Hdd:\Lumen\`. It holds `lumen.xex`, `lib\`,
+2. Copy the whole `Lumen` folder to the console, for example to `Hdd:\Lumen\`. It holds `lumen.xex`, `lib\`, `ui\`,
    `plugins\` and `lumen.ini.example`.
 3. Optionally copy `lumen.ini.example` to `lumen.ini` and list your game folders. Without it, Lumen looks in
    `hdd:\Games`, `hdd:\Apps`, `usb0:\Games` and `usb1:\Games`. Each folder in those holding a `default.xex` is a game.
@@ -25,36 +25,59 @@ To go back, remove that line (over FTP if need be) and reboot.
 
 | Button | |
 | --- | --- |
-| D-pad or left stick | move |
-| LB, RB (or left, right) | a page up or down |
+| D-pad or left stick | move; left and right go eight rows in a list, one game in the covers |
+| LB, RB | eight up or down |
 | A | choose |
 | B | back |
-| Y (on Games) | scan the game folders again |
+| X (on Games) | scan the game folders again |
+| Y (on Games) | the games as a list or as covers |
 
 ## First run: what to check
 
-Lumen writes `lumen.log` beside `lumen.xex`. Send it back after a run. Each step below gives what the log or the
-screen should show.
+Lumen writes `lumen.log` beside `lumen.xex`. Send it back after a run, and `lumen.db` too if the library looks wrong.
+Each step below gives what the log or the screen should show. Run 1 to 9 on the first start, then 10 and 11.
 
-1. **It starts.** The screen shows "Lumen" at the top left, a clock, and the home menu: Games, Hello, Network check,
-   Plugins, System, Exit. The log starts with `lumen 0.1.0 on xbox360, from game:\`, then `display 1280x720` and
-   `lua: Lua 5.4.7 ready`.
-   - Black screen and no log: the `.xex` didn't start. Black screen with a log: the log's last line says where it
-     stopped.
-2. **Drawing.** The selected row has a teal bar behind it, and the rule under the title is a thin line. Blocky or
-   missing bars mean the font's full-block glyph doesn't fill its cell as assumed; say what you see.
-3. **The controller.** Up, down and A move and choose. B goes back. Holding down repeats.
-4. **The library.** `library: hdd:\Games: <n> games` for each folder. Games lists them by name.
-5. **Launching.** Choose a game: it starts. Afterwards the console returns to your dashboard.
-6. **Plugins.** `plugin hello: loaded` and `plugin netcheck: loaded`. Hello shows a clock that ticks each second.
-7. **Sockets.** netcheck logs `PASS:`/`FAIL:` lines a few seconds after start, then `checks: <n> passed, <m> failed`.
+1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.2.0 on xbox360, from game:\`,
+   `lua: Lua 5.4.7 ready`, the two `rml: font ui/fonts/LatoLatin-...` lines and `ui: RmlUi 6.3, 1280x720`.
+   - Black screen and no log: the `.xex` didn't start. Black screen with a log: its last line says where it stopped.
+   - A message on screen saying RmlUi, the fonts or `ui\shell.rml` failed: the `ui\` folder didn't come across
+     whole, or the log's `ui:` or `render:` lines say what did.
+2. **Drawing.** The home page as on a PC (docs/UI.md): "Lumen" and its logo at the top left, a clock at the top
+   right, the menu as cards (Games with its count, Hello, Network check, Plugins, System, Exit), and the button hints
+   at the bottom. Text is smooth, not blocky, and the selected card has a teal border. Say if anything is missing,
+   misplaced, the wrong colour, or flickers, and take a photo of the screen.
+   - The log should have no `rml: error` or `rml: warning` lines, and no `render:` lines.
+3. **The controller.** Up, down, left, right and A move and choose. B goes back. Holding a direction repeats. LB and
+   RB jump eight rows on a long list.
+4. **The library.** `library: hdd:\Games: <n> games` for each folder, then `library: <n> games scanned in <ms> ms`.
+   Send that time: it's the first scan, which reads every `.xex`'s headers.
+   - Retail games are listed by folder name with their title ID beside them; the log has
+     `library: <folder>: title <ID>, encrypted, so no name from it` for each. Homebrew is listed by the name in its
+     `.xex`.
+   - A line `library: <path>: <reason>` for a `.xex` Lumen couldn't read: send these, with what the game is.
+   - `db:` lines mean `lumen.db` couldn't be written or read; say what they say.
+5. **Covers.** On Games, Y shows the games as covers and moves with left and right; Y again goes back to the list.
+   A game with `cover.png` in its folder, or `covers\<title ID>.png` in Lumen's folder, shows it; the others show a
+   card with their name (and their icon, for homebrew whose `.xex` has one). The log has a `ui: <folder>: ...` line
+   per game saying where its cover came from. Scrolling through a long list should stay smooth.
+6. **Launching.** Choose a game: it starts. Afterwards the console returns to your dashboard.
+7. **Plugins.** `plugin hello: loaded` and `plugin netcheck: loaded`. Hello shows a clock that ticks each second.
+8. **Sockets.** netcheck logs `PASS:`/`FAIL:` lines a few seconds after start, then `checks: <n> passed, <m> failed`.
    "Network check" on the home menu shows the same. These say what XAM's sockets do for a title:
    - `UDP broadcast send`: broadcasts leave the console (Game Share's discovery needs this).
    - `TCP loopback round trip`: 127.0.0.1 works inside the console.
    - `TCP on the LAN address round trip`: a title can listen and be connected to.
    - `DNS example.com`: name lookups work (needs internet).
-8. **Exit.** "Exit to the Xbox dashboard" ends Lumen. With DashLaunch's default set to Lumen, it may come straight
-   back to Lumen; note what happens.
+9. **How it runs.** Every 30 s the log has a `frames:` line: frame and update times, memory, textures and draws.
+   Leave Lumen on the home page for a minute, then on the covers for a minute, scrolling, so the log has both.
+   A frame of about 16.7 ms is 60 frames a second; "draws skipped" should stay 0.
+10. **Starting again.** Start Lumen a second time. The log should say `library: <n> games from lumen.db` instead of
+    scanning, and the games should look the same as before. Then X on Games scans again: the time in
+    `games scanned in` should now be much shorter than the first scan's, as unchanged `.xex` files aren't read again.
+11. **Exit, and a hard power-off.** "Exit to the Xbox dashboard" ends Lumen. With DashLaunch's default set to Lumen,
+    it may come straight back to Lumen; note what happens. Then, with Lumen on screen right after pressing X on
+    Games, switch the console off at the power button, start Lumen again, and check the log has no `db:` lines
+    (or, if it does, that it set `lumen.db` aside and scanned again).
 
 ## Known gaps
 
