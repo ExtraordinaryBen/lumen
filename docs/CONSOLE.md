@@ -47,7 +47,7 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    - A message on screen saying RmlUi, the fonts or `ui\shell.rml` failed: the `ui\` folder didn't come across
      whole, or the log's `ui:` or `render:` lines say what did.
 2. **Drawing.** The home page as on a PC (docs/UI.md): "Lumen" and its logo at the top left, a clock at the top
-   right, the menu as a list (Games with its count, Fetch covers, Hello, Network check, Plugins, System, Exit), and
+   right, the menu as a list (Games with its count, Fetch covers, Hello, Network check, Plugins, System, Settings, Exit), and
    the button hints at the bottom. Text is smooth, not blocky, and the selected row has a teal bar behind it. Say if anything is missing,
    misplaced, the wrong colour, or flickers, and take a photo of the screen.
    - The log should have no `rml: error` or `rml: warning` lines, and no `render:` lines.
@@ -64,7 +64,9 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    - `db:` lines mean `lumen.db` couldn't be written or read; say what they say.
    - System > Game folders lists the folders with their games. "Add folders..." should list the drives the console
      has (`hdd:\`, and `usb0:\` and the rest when plugged in). Open one, mark a folder or two with X, and add them:
-     the log says `config: ...lumen.ini saved with <n> scan folders`, and the games are scanned again.
+     the log says `config: lumen.ini saved with <n> scan folders`, and the games are scanned again.
+   - Settings: change each setting once. The clock at the top right turns to "9:05 PM" style; the log has
+     `config: <key> = <value>` for each; on the next start Games opens as you set it.
 5. **Covers.** On Games, Y shows the games as covers and moves with left and right; Y again goes back to the list.
    A game with `cover.png` in its folder, or `covers\<title ID>.png` in Lumen's folder, shows it; the others show a
    card with their name (and their icon, for homebrew whose `.xex` has one). The log has a `ui: <folder>: ...` line

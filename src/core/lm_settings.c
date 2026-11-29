@@ -1,0 +1,100 @@
+#include "lm_settings.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "lm_app.h"
+#include "lm_config.h"
+#include "lm_platform.h"
+
+typedef struct setting_def {
+	const char *key;
+	const char *label;
+	/* As lumen.ini has them, and as the page shows them; the first is the default. */
+	const char *values[4];
+	const char *labels[4];
+	int count;
+	const char *comment;
+} setting_def;
+
+static const setting_def SETTINGS[LM_SETTING_COUNT] = {
+	[LM_SET_GAMES_VIEW] = { "games_view", "Games show as", { "list", "covers" }, { "List", "Covers" }, 2,
+		"How the games page starts: list or covers (Y switches)." },
+	[LM_SET_CLOCK] = { "clock", "Clock", { "24h", "12h" }, { "24-hour", "12-hour" }, 2, "The clock: 24h or 12h." },
+	[LM_SET_SCAN_AT_START] = { "scan_at_start", "Scan for games at start", { "no", "yes" }, { "No", "Yes" }, 2,
+		"Whether the games are scanned at each start, rather than taken from lumen.db: no or yes." },
+};
+
+void lm_settings_init(int settings[LM_SETTING_COUNT])
+{
+	for (int i = 0; i < LM_SETTING_COUNT; i++)
+		settings[i] = 0;
+}
+
+int lm_settings_read(int settings[LM_SETTING_COUNT], const char *key, const char *value)
+{
+	for (int i = 0; i < LM_SETTING_COUNT; i++) {
+		if (strcmp(key, SETTINGS[i].key) != 0)
+			continue;
+		for (int v = 0; v < SETTINGS[i].count; v++) {
+			if (strcmp(value, SETTINGS[i].values[v]) == 0) {
+				settings[i] = v;
+				return 1;
+			}
+		}
+		lm_log("config: %s = %s isn't one of its values; using %s", key, value, SETTINGS[i].values[0]);
+		settings[i] = 0;
+		return 1;
+	}
+	return 0;
+}
+
+static void fill_settings(lm_app *app, lm_page *page)
+{
+	lm_page_clear(page);
+	for (int i = 0; i < LM_SETTING_COUNT; i++)
+		lm_page_add(page, SETTINGS[i].label, SETTINGS[i].labels[app->settings[i]], LM_ACT_SETTING, i);
+	char text[32];
+	snprintf(text, sizeof text, "%u folder%s", (unsigned)app->library.root_count, app->library.root_count == 1 ? "" : "s");
+	lm_page_add(page, "Game folders", text, LM_ACT_FOLDERS, 0);
+	if (page->selected >= page->count)
+		page->selected = 0;
+}
+
+void lm_settings_open(lm_app *app)
+{
+	lm_page *page = lm_app_push_page(app, "Settings", 0);
+	if (page)
+		fill_settings(app, page);
+}
+
+/* A setting moved on to its next value, saved, and put into effect. */
+static void cycle(lm_app *app, lm_page *page, int id)
+{
+	if (id < 0 || id >= LM_SETTING_COUNT)
+		return;
+	const setting_def *def = &SETTINGS[id];
+	app->settings[id] = (app->settings[id] + 1) % def->count;
+	const char *value = def->values[app->settings[id]];
+	if (lm_config_write(app->base, def->key, &value, 1, def->comment) == 0)
+		lm_log("config: %s = %s", def->key, value);
+	else
+		lm_app_notify(app, "Couldn't save lumen.ini");
+	if (id == LM_SET_GAMES_VIEW)
+		app->covers = app->settings[id] == 1;
+	fill_settings(app, page);
+}
+
+int lm_settings_activate(lm_app *app, lm_page *page, const lm_item *item)
+{
+	switch (item->action) {
+	case LM_ACT_SETTINGS:
+		lm_settings_open(app);
+		return 1;
+	case LM_ACT_SETTING:
+		cycle(app, page, item->arg);
+		return 1;
+	default:
+		return 0;
+	}
+}

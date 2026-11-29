@@ -1,17 +1,20 @@
 # Roadmap
 
-Each milestone is a build tested on a console before the next starts.
+Each milestone is a build tested on a console. Console runs can be batched: work goes on on a PC, and each run covers
+every milestone done since the last, through docs/CONSOLE.md's checklist.
 
 1. **Shell.** Boots, home menu, game list from folders, launching, Lua 5.4 plugins with pages, menu
    entries, tasks and timers, LuaSocket. Bitmap font. Tested on a PC; console run pending.
-2. **Library and look** (this one).
+2. **Library and look.**
    - Done on a PC, console run pending: the UI on RmlUi (RML and RCSS, TrueType text, images; docs/UI.md), and the
      games as covers, from local files. Title IDs, versions and discs from `.xex` headers, with names and icons
      where the `.xex` isn't encrypted (retail ones are, so they're named by folder until a package or plugin names
      them). Games on Demand, arcade and original Xbox packages, named from their headers, with their thumbnails as
      icons. `lumen.db` (SQLite) caches the scan, so start-up doesn't rescan, and keeps titles' names and icons.
-3. **Basics.** Settings saved to `lumen.ini` and editable on screen, a file manager, system information
+3. **Basics** (this one). Settings saved to `lumen.ini` and editable on screen, a file manager, system information
    (temperatures, free space), screenshots.
+   - Done on a PC, console run pending: the Settings page (how the games page starts, the clock's format, scanning
+     at each start), each saved to `lumen.ini` as it's changed, its other lines left as they were.
    - Done on a PC, console run pending: the game folders chosen on screen (System > Game folders), through a folder
      browser that adds several at once, saved to `lumen.ini`.
    - Later: categories of folders, such as emulators, each with folders of its own, as `[<category>]` sections of

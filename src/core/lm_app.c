@@ -9,6 +9,7 @@
 #include "lm_db.h"
 #include "lm_folders.h"
 #include "lm_lua.h"
+#include "lm_settings.h"
 #include "lm_platform.h"
 
 enum {
@@ -137,6 +138,7 @@ static void fill_home(lm_app *app, lm_page *home)
 	snprintf(detail, sizeof detail, "%u", (unsigned)app->plugin_count);
 	lm_page_add(home, "Plugins", detail, LM_ACT_PLUGINS, 0);
 	lm_page_add(home, "System", "", LM_ACT_SYSTEM, 0);
+	lm_page_add(home, "Settings", "", LM_ACT_SETTINGS, 0);
 	lm_page_add(home, "Exit to the Xbox dashboard", "", LM_ACT_EXIT, 0);
 	clamp_selection(home);
 }
@@ -212,12 +214,12 @@ static void open_system(lm_app *app)
 	lm_page_add(page, "Game folders", text, LM_ACT_FOLDERS, 0);
 }
 
-/* The System page's count of game folders, after they change. */
+/* The count of game folders on the System and Settings pages, after they change. */
 static void refresh_system(lm_app *app)
 {
 	for (size_t i = 0; i < app->depth; i++) {
 		lm_page *page = app->stack[i];
-		if (page->lua || strcmp(page->title, "System") != 0)
+		if (page->lua)
 			continue;
 		for (size_t j = 0; j < page->count; j++) {
 			if (page->items[j].action != LM_ACT_FOLDERS)
@@ -286,10 +288,12 @@ static void open_db(lm_app *app)
 	app->library.db = app->db;
 }
 
-/* The games: from lumen.db when it has them for these folders, else scanned (and saved). */
+/* The games: from lumen.db when it has them for these folders, unless the settings say to scan at each start; else
+ * scanned (and saved). */
 static void load_library(lm_app *app)
 {
-	if (app->db && lm_db_roots_match(app->db, &app->library) && lm_db_load_games(app->db, &app->library) > 0) {
+	if (app->settings[LM_SET_SCAN_AT_START] == 0 && app->db && lm_db_roots_match(app->db, &app->library) &&
+		lm_db_load_games(app->db, &app->library) > 0) {
 		lm_library_resolve(&app->library);
 		lm_log("library: %u games from lumen.db; X on the games scans again", (unsigned)app->library.count);
 		return;
@@ -341,7 +345,8 @@ static void activate(lm_app *app, lm_page *page)
 		lm_exit();
 		break;
 	default:
-		lm_folders_activate(app, page, &item);
+		if (!lm_settings_activate(app, page, &item))
+			lm_folders_activate(app, page, &item);
 		break;
 	}
 }
@@ -452,7 +457,7 @@ static void read_config(lm_app *app)
 			app->scan_set = 1;
 			if (*value && lm_library_add_root(&app->library, value) != 0)
 				lm_log("config: too many scan folders, %s left out", value);
-		} else {
+		} else if (!lm_settings_read(app->settings, key, value)) {
 			lm_log("config: unknown setting %s", key);
 		}
 	}
@@ -480,7 +485,9 @@ int lm_app_init(lm_app *app, const char *base)
 	snprintf(app->base, sizeof app->base, "%s", base);
 	app->now_ms = lm_now_ms();
 	lm_log("lumen %s on %s, from %s", LM_VERSION, lm_platform_name, app->base);
+	lm_settings_init(app->settings);
 	read_config(app);
+	app->covers = app->settings[LM_SET_GAMES_VIEW] == 1;
 	if (!app->scan_set)
 		default_roots(app);
 	open_db(app);

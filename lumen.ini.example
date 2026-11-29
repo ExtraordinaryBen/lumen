@@ -8,3 +8,11 @@ scan = hdd:\Games
 scan = hdd:\Apps
 scan = hdd:\Content\0000000000000000
 # scan = usb0:\Games
+
+# The Settings page changes these, and adds them when they aren't here.
+# How the games page starts: list or covers (Y switches).
+# games_view = list
+# The clock: 24h or 12h.
+# clock = 24h
+# Whether the games are scanned at each start, rather than taken from lumen.db: no or yes.
+# scan_at_start = no

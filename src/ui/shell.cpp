@@ -83,6 +83,7 @@ struct Shell::State {
 	Rml::String path;
 	Rml::String toasts;
 	time_t minute = 0;
+	bool clock_12h = false;
 	// After a remake, once it's laid out: the list's scroll put back (or to the top), and the selection in view.
 	bool settle = false;
 	float keep_scroll = 0;
@@ -421,16 +422,23 @@ struct Shell::State {
 		}
 	}
 
+	// The time, each minute or when the clock setting changes: "21:05", or "9:05 PM".
 	void ShowClock()
 	{
 		const time_t now = time(nullptr);
-		if (now / 60 == minute)
+		const bool twelve = app->settings[LM_SET_CLOCK] == 1;
+		if (now / 60 == minute && twelve == clock_12h)
 			return;
 		minute = now / 60;
+		clock_12h = twelve;
 		struct tm local;
 		localtime_r(&now, &local);
 		char text[16];
-		strftime(text, sizeof text, "%H:%M", &local);
+		if (twelve)
+			snprintf(text, sizeof text, "%d:%02d %s", local.tm_hour % 12 ? local.tm_hour % 12 : 12, local.tm_min,
+				local.tm_hour < 12 ? "AM" : "PM");
+		else
+			strftime(text, sizeof text, "%H:%M", &local);
 		SetText("clock", text);
 	}
 

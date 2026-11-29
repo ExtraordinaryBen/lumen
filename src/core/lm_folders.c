@@ -1,6 +1,5 @@
 #include "lm_folders.h"
 
-#include <ctype.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +7,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include "lm_config.h"
 #include "lm_platform.h"
 
 /* The browser: where it is (empty for the list of drives), the folders listed there, and those marked, kept while it
@@ -34,69 +34,18 @@ static int by_name(const void *a, const void *b)
 
 /* lumen.ini */
 
-static int is_scan_line(const char *line)
-{
-	while (isspace((unsigned char)*line))
-		line++;
-	if (strncmp(line, "scan", 4) != 0)
-		return 0;
-	line += 4;
-	while (*line == ' ' || *line == '\t')
-		line++;
-	return *line == '=';
-}
-
-/* lumen.ini written again with the library's scan folders in place of its scan lines, every other line as it was;
- * an empty "scan =" when there are none, so the defaults aren't used. Written beside it, then renamed over it. */
+/* lumen.ini's scan lines written again with the library's folders; "scan =" when there are none, so the defaults
+ * aren't used. */
 static int save_scan(lm_app *app)
 {
-	char path[LM_PATH_BYTES], temp[LM_PATH_BYTES + 8];
-	if (lm_path_join(path, sizeof path, app->base, "lumen.ini") != 0)
+	const char *values[LM_MAX_ROOTS];
+	for (size_t i = 0; i < app->library.root_count; i++)
+		values[i] = app->library.roots[i];
+	if (lm_config_write(app->base, "scan", values, app->library.root_count,
+			"Folders to look for games in, one per line; System > Game folders changes them.") != 0)
 		return -1;
-	snprintf(temp, sizeof temp, "%s.new", path);
-	FILE *out = fopen(temp, "w");
-	if (out == NULL) {
-		lm_log("config: can't write %s", temp);
-		return -1;
-	}
-	int written = 0;
-	FILE *in = fopen(path, "r");
-	char line[LM_PATH_BYTES + 64];
-	while (in && fgets(line, sizeof line, in)) {
-		if (!is_scan_line(line)) {
-			fputs(line, out);
-			continue;
-		}
-		if (written)
-			continue;
-		written = 1;
-		for (size_t i = 0; i < app->library.root_count; i++)
-			fprintf(out, "scan = %s\n", app->library.roots[i]);
-		if (app->library.root_count == 0)
-			fputs("scan =\n", out);
-	}
-	if (in)
-		fclose(in);
-	if (!written) {
-		fputs("\n# Folders to look for games in, one per line; System > Game folders changes them.\n", out);
-		for (size_t i = 0; i < app->library.root_count; i++)
-			fprintf(out, "scan = %s\n", app->library.roots[i]);
-		if (app->library.root_count == 0)
-			fputs("scan =\n", out);
-	}
-	if (fclose(out) != 0) {
-		remove(temp);
-		lm_log("config: can't write %s", temp);
-		return -1;
-	}
-	/* FATX won't rename over a file. */
-	remove(path);
-	if (rename(temp, path) != 0) {
-		lm_log("config: can't rename %s to %s", temp, path);
-		return -1;
-	}
 	app->scan_set = 1;
-	lm_log("config: %s saved with %u scan folders", path, (unsigned)app->library.root_count);
+	lm_log("config: lumen.ini saved with %u scan folders", (unsigned)app->library.root_count);
 	return 0;
 }
 

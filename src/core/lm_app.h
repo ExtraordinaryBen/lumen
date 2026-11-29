@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "lm_library.h"
+#include "lm_settings.h"
 
 /* Lumen's core: a stack of pages, each a list, which the controller moves through; the built-in pages (home, games,
  * plugins, system); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
@@ -60,6 +61,9 @@ typedef enum lm_action {
 	LM_ACT_BROWSE_ADD_MARKED,
 	/* Closes the page it's on. */
 	LM_ACT_CLOSE,
+	/* The Settings page (lm_settings.c), and a setting on it, arg its lm_setting_id, moved on to its next value. */
+	LM_ACT_SETTINGS,
+	LM_ACT_SETTING,
 } lm_action;
 
 typedef struct lm_item {
@@ -136,6 +140,8 @@ typedef struct lm_app {
 	int covers;
 	/* lumen.ini has scan lines, even an empty one: then its folders are used, not the defaults. */
 	int scan_set;
+	/* Each setting's value, an index into its choices (lm_settings.c). */
+	int settings[LM_SETTING_COUNT];
 	/* The folder browser's state while it's open (lm_folders.c). */
 	struct lm_browse *browse;
 } lm_app;

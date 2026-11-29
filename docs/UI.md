@@ -57,6 +57,20 @@ The cover row's overflow must stay hidden: the shell scrolls it itself, easing t
 | X | on the games: scan the folders again; adding folders: mark one |
 | Y | on the games: the list or the covers |
 
+## Settings
+
+Settings, on the home menu, lists Lumen's settings with their values; A moves one on to its next value, saved to
+`lumen.ini` at once, its other lines left as they were (src/core/lm_settings.c):
+
+| Setting | `lumen.ini` | |
+| --- | --- | --- |
+| Games show as | `games_view = list` or `covers` | how the games page starts; Y still switches |
+| Clock | `clock = 24h` or `12h` | "21:05", or "9:05 PM" |
+| Scan for games at start | `scan_at_start = no` or `yes` | scan at each start rather than taking the games from `lumen.db` |
+
+Game folders, below them, opens the page of that name. A value `lumen.ini` has that isn't one of a setting's is logged,
+and the setting's default used.
+
 ## Game folders
 
 System > Game folders lists the folders the games are looked for in, each with how many games it has, and

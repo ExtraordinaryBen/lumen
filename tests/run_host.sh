@@ -169,7 +169,7 @@ check "a damaged covers.db is made again" bash -c "grep -q 'covers.db: .*made ag
 run down a a wait:300 shot:"$WORK/plugin.png"
 check "a plugin page with a notification draws without errors" bash -c "test -s '$WORK/plugin.png' && ! grep -qE 'rml: (error|warning)' '$WORK/out'"
 
-run up up up a screen
+run up up up up a screen
 check "the plugins page shows each plugin's state" bash -c "grep -q 'd_syntax' '$WORK/out' && grep -q 'loaded' '$WORK/out'"
 
 # The library from .xex headers, and lumen.db: a base of its own with games made by tests/make_xex.py.
@@ -209,7 +209,7 @@ check "the next start reads lumen.db rather than scanning" has "library: 4 games
 check "so a game added since isn't listed yet" lacks "Added Later"
 runlib a x screen
 check "X scans again and finds it" last_screen_has "Added Later"
-check "the System page counts the titles known" bash -c "'$HOST' --base '$LIB' up up a screen 2>/dev/null | grep -qE 'Database +lumen.db, 3 titles known'"
+check "the System page counts the titles known" bash -c "'$HOST' --base '$LIB' up up up a screen 2>/dev/null | grep -qE 'Database +lumen.db, 3 titles known'"
 
 # A changed .xex is read again on the next scan; one unchanged isn't.
 sleep 1
@@ -365,6 +365,32 @@ runfold down down a up a down a up a a up a screen
 check "with every folder removed, lumen.ini says so" bash -c "grep -qxF 'scan =' '$FOLD/lumen.ini' && ! grep -q '^scan = ' '$FOLD/lumen.ini'"
 runfold down down a screen
 check "and the defaults don't come back at the next start" bash -c "grep -qF 'Game folders                             0 folders' '$WORK/out' && ! grep -qF 'library: $FOLD/games:' '$WORK/out'"
+
+# Settings: each a choice A moves on, saved to lumen.ini at once, and in effect then or at the next start. Home is
+# Games, Plugins, System, Settings, Exit here, so "up up a" opens Settings.
+SET="$WORK/settings"
+mkdir -p "$SET/games/alpha"
+cp -r "$DIST/lib" "$SET/"
+touch "$SET/games/alpha/default.xex"
+printf '# mine\nscan = %s/games\n' "$SET" >"$SET/lumen.ini"
+runset() { HOST_BASE="$SET" runlib_base "$@"; }
+runset up up a screen
+check "Settings lists each setting with its value" bash -c "grep -qE 'Games show as +List' '$WORK/out' && grep -qE 'Clock +24-hour' '$WORK/out' && grep -qE 'Scan for games at start +No' '$WORK/out' && grep -qE 'Game folders +1 folder' '$WORK/out'"
+runset up up a a down a down a screen
+check "A moves a setting on" bash -c "grep -qE 'Games show as +Covers' '$WORK/out' && grep -qE 'Clock +12-hour' '$WORK/out' && grep -qE 'Scan for games at start +Yes' '$WORK/out'"
+check "and saves it to lumen.ini, the rest as it was" bash -c "grep -qx 'games_view = covers' '$SET/lumen.ini' && grep -qx 'clock = 12h' '$SET/lumen.ini' && grep -qx 'scan_at_start = yes' '$SET/lumen.ini' && grep -qx '# mine' '$SET/lumen.ini' && grep -q '^scan = ' '$SET/lumen.ini'"
+runset a screen
+check "the next start opens the games as covers" has "Home > Games [covers]"
+check "and scans them, as set, rather than taking them from lumen.db" bash -c "grep -qF 'library: 1 games scanned' '$WORK/out' && ! grep -qF 'from lumen.db' '$WORK/out'"
+runset up up a a screen
+check "a setting changed back is written in place" bash -c "grep -qx 'games_view = list' '$SET/lumen.ini' && [ \"\$(grep -c '^games_view' '$SET/lumen.ini')\" = 1 ]"
+runset up up a wait:100 pixel:1,1
+check "the 12-hour clock draws without errors" lacks "rml: warning"
+runset up up a up a screen
+check "Game folders opens from Settings too" last_screen_has "Home > Settings > Game folders"
+printf 'clock = sundial\n' >>"$SET/lumen.ini"
+runset up up a screen
+check "a value it doesn't know is logged, and the default used" bash -c "grep -qF 'config: clock = sundial' '$WORK/out' && grep -qE 'Clock +24-hour' '$WORK/out'"
 
 # lumen.resolve: name lookups on threads of Lumen's own, waited for inside a task.
 RES="$WORK/resolve"
