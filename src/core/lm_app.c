@@ -140,14 +140,28 @@ static void fill_home(lm_app *app, lm_page *home)
 	clamp_selection(home);
 }
 
+/* text, with " · " before it when out has something already. */
+static void append_part(char *out, size_t out_bytes, const char *text)
+{
+	const size_t used = strlen(out);
+	snprintf(out + used, out_bytes - used, "%s%s", used ? " \xC2\xB7 " : "", text);
+}
+
 static void fill_games(lm_app *app, lm_page *page)
 {
 	lm_page_clear(page);
 	for (size_t i = 0; i < app->library.count; i++) {
 		const lm_game *game = &app->library.games[i];
-		char detail[16] = "";
+		/* What it's stored as, when it isn't a .xex; its disc, when it has more than one; its title ID. */
+		char detail[LM_LABEL_BYTES] = "", disc[32] = "", title_id[16] = "";
+		if (game->disc_count > 1)
+			snprintf(disc, sizeof disc, "disc %u of %u", (unsigned)game->disc_number, (unsigned)game->disc_count);
 		if (game->title_id)
-			snprintf(detail, sizeof detail, "%08X", (unsigned)game->title_id);
+			snprintf(title_id, sizeof title_id, "%08X", (unsigned)game->title_id);
+		const char *parts[] = { lm_game_kind_label(game->kind), disc, title_id };
+		for (size_t p = 0; p < sizeof parts / sizeof parts[0]; p++)
+			if (parts[p][0])
+				append_part(detail, sizeof detail, parts[p]);
 		lm_page_add(page, game->name, detail, LM_ACT_LAUNCH, (int)i);
 	}
 	snprintf(page->empty, sizeof page->empty, "No games found. Press X to scan again.");
@@ -289,8 +303,8 @@ static void activate(lm_app *app, lm_page *page)
 			break;
 		const lm_game *game = &app->library.games[item.arg];
 		char error[LM_LABEL_BYTES];
-		lm_log("launch: %s", game->xex);
-		if (lm_launch(game->xex, error, sizeof error) != 0) {
+		lm_log("launch: %s", game->path);
+		if (lm_launch(game->path, error, sizeof error) != 0) {
 			char text[LM_LABEL_BYTES + 32];
 			snprintf(text, sizeof text, "Can't start %s: %s", game->name, error);
 			lm_app_notify(app, text);
@@ -420,7 +434,9 @@ static void read_config(lm_app *app)
 static void default_roots(lm_app *app)
 {
 	if (strcmp(lm_platform_name, "xbox360") == 0) {
-		static const char *const roots[] = { "hdd:\\Games", "hdd:\\Apps", "usb0:\\Games", "usb1:\\Games" };
+		/* Content\0000000000000000 is where the console keeps the arcade and Games on Demand titles it downloads. */
+		static const char *const roots[] = { "hdd:\\Games", "hdd:\\Apps", "hdd:\\Content\\0000000000000000", "usb0:\\Games",
+			"usb1:\\Games" };
 		for (size_t i = 0; i < sizeof roots / sizeof roots[0]; i++)
 			lm_library_add_root(&app->library, roots[i]);
 	} else {

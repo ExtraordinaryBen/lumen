@@ -176,7 +176,7 @@ runlib() {
 GAMES_LUA='for _, g in ipairs(lumen.games()) do lumen.log("game", g.name, g.folder, g.title_id, g.version, g.disc, g.discs) end'
 
 runlib --lua "$GAMES_LUA" a screen
-check "a .xex's name and title ID are read" bash -c "grep -qE '^\|.*Plain Game +4D5307E6' '$WORK/out'"
+check "a .xex's name, disc and title ID are read" bash -c "grep -qE '^\|.*Plain Game +disc 2 of 3 · 4D5307E6' '$WORK/out'"
 check "a name is read through basic compression" bash -c "grep -qE '^\|.*Basic Game +584108A9' '$WORK/out'"
 check "an encrypted .xex gives its title ID, and the folder names it" bash -c "grep -qE '^\|.*locked +415607E1' '$WORK/out'"
 check "and the log says why there's no name" has "locked: title 415607E1, encrypted, so no name from it"
@@ -231,6 +231,86 @@ check "without one, the title's icon from lumen.db" has "ui: added: lumen:icon/4
 check "and the icon is drawn on the card" has "pixel 640,274 = FFFF00FF"
 check "a title without an icon gets a plain card" has "ui: locked: no cover"
 check "covers and icons load without RmlUi errors" bash -c "! grep -qE 'rml: (error|warning)' '$WORK/out' && grep -q 'left over: 0 geometries, 0 textures' '$WORK/out'"
+
+# Games on Demand, arcade and original Xbox packages, by tests/make_stfs.py: <title ID>\<type>\<file> in a root, or
+# in a folder in it, beside a .xex game; packages that aren't games are left out.
+MAKE_STFS="python3 $(dirname "$0")/make_stfs.py"
+PKG="$WORK/pkg"
+G="$PKG/games"
+mkdir -p "$G/58410001/00007000/ABCDEF01.data" "$G/Arcade Thing/584111F0/000D0000" "$G/4C410099/00005000" \
+	"$G/4D5309F0/00007000" "$G/4D5309F1/00007000" "$G/4D5309F2/00007000" "$G/plainxex"
+cp -r "$DIST/lib" "$DIST/ui" "$PKG/"
+$MAKE_STFS "$G/58410001/00007000/ABCDEF01" 58410001 "Alpha Demand" --icon
+echo "data, not a package" >"$G/58410001/00007000/ABCDEF01.data/Data0000"
+$MAKE_STFS "$G/Arcade Thing/584111F0/000D0000/0000ABCD" 584111F0 "Café Arcade" --type arcade --magic PIRS
+$MAKE_STFS "$G/4C410099/00005000/4C410099" 4C410099 "Original Box" --type xbox --magic CON
+$MAKE_STFS "$G/4D5309F0/00007000/DISC0001" 4D5309F0 "Two Discs" --disc 1/2
+$MAKE_STFS "$G/4D5309F0/00007000/DISC0002" 4D5309F0 "Two Discs" --disc 2/2
+$MAKE_STFS "$G/4D5309F1/00007000/SAVE0001" 4D5309F1 "A Save" --type save
+echo "not a package" >"$G/4D5309F2/00007000/JUNK0001"
+$MAKE_XEX "$G/plainxex/default.xex" 4D5309F3 "Plain Xex"
+runpkg() { HOST_BASE="$PKG" runlib_base "$@"; }
+runlib_base() {
+	"$HOST" --base "$HOST_BASE" "$@" >"$WORK/out" 2>&1
+	if grep -qE "runtime error:|AddressSanitizer|LeakSanitizer" "$WORK/out"; then
+		echo "FAIL: sanitizer report for: $*"
+		grep -E -A5 "runtime error:|Sanitizer" "$WORK/out" | head -20
+		failures=$((failures + 1))
+	fi
+}
+KINDS_LUA='for _, g in ipairs(lumen.games()) do lumen.log("game", g.kind, g.name, g.folder, g.title_id, g.disc, g.discs, g.xex ~= nil, g.path) end'
+
+runpkg --lua "$KINDS_LUA" a screen
+check "a Games on Demand package is listed by its name" bash -c "grep -qE '^\|.*Alpha Demand +Games on Demand · 58410001' '$WORK/out'"
+check "an arcade package in a game's folder, with a name that isn't ASCII" bash -c "grep -qE '^\|.*Café Arcade +Arcade · 584111F0' '$WORK/out'"
+check "an original Xbox package" bash -c "grep -qE '^\|.*Original Box +Xbox · 4C410099' '$WORK/out'"
+check "each disc of a two-disc game" bash -c "grep -qE 'Two Discs +Games on Demand · disc 1 of 2 · 4D5309F0' '$WORK/out' && grep -qE 'Two Discs +Games on Demand · disc 2 of 2 · 4D5309F0' '$WORK/out'"
+check "beside a .xex game" bash -c "grep -qE '^\|.*Plain Xex +4D5309F3' '$WORK/out'"
+check "six games, leaving out the save, the junk and the .data folder" has "library: $G: 6 games"
+check "a package that isn't a game is logged" has "content type 00000001, not a game"
+check "a file that isn't a package is logged" has "JUNK0001: not a content package"
+check "a package's .data folder isn't taken for one" lacks "ABCDEF01.data"
+check "lumen.games() has the kind, folder and path" has "game god Alpha Demand 58410001 58410001 1 1 false $G/58410001/00007000/ABCDEF01"
+check "the folder of a package in a game's folder is that folder" has "game arcade Café Arcade Arcade Thing 584111F0"
+check "xex is only given for .xex games" has "game xex Plain Xex plainxex 4D5309F3 1 1 true $G/plainxex/default.xex"
+check "packages' names are saved as titles" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict(c.execute('select title_id,source from titles')); sys.exit(not (r[0x58410001]=='file' and r[0x4C410099]=='file'))\" '$PKG/lumen.db'"
+
+runpkg a a
+check "A starts the package itself" has "launched: $G/58410001/00007000/ABCDEF01"
+runpkg a y wait:400 pixel:640,274
+check "a package's thumbnail is the title's icon on its card" has "pixel 640,274 = FF00FFFF"
+check "found through lumen.db" has "ui: 58410001: lumen:icon/58410001.png"
+
+runpkg --lua "$KINDS_LUA" a screen
+check "packages come back from lumen.db on the next start" has "library: 6 games from lumen.db"
+check "with their kinds" bash -c "grep -q 'game xbox Original Box' '$WORK/out' && grep -qE 'Café Arcade +Arcade · 584111F0' '$WORK/out'"
+
+# A lumen.db from before packages (schema 1): its games cache is remade, its titles kept, a plugin's name still first.
+UP="$WORK/upgrade"
+mkdir -p "$UP/games/58410001/00007000"
+cp -r "$DIST/lib" "$DIST/ui" "$UP/"
+cp "$G/58410001/00007000/ABCDEF01" "$UP/games/58410001/00007000/"
+python3 - "$UP/lumen.db" "$UP/games" <<'EOF'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""
+CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE titles(title_id INTEGER PRIMARY KEY, name TEXT, source TEXT NOT NULL, icon BLOB, updated INTEGER NOT NULL);
+CREATE TABLE games(xex TEXT PRIMARY KEY, dir TEXT NOT NULL, folder TEXT NOT NULL, title_id INTEGER NOT NULL,
+  media_id INTEGER NOT NULL, version INTEGER NOT NULL, disc_number INTEGER NOT NULL, disc_count INTEGER NOT NULL,
+  xex_size INTEGER NOT NULL, xex_mtime INTEGER NOT NULL);
+""")
+c.execute("INSERT INTO meta VALUES('schema', '1')")
+c.execute("INSERT INTO meta VALUES('roots', ?)", (sys.argv[2] + "\n",))
+c.execute("INSERT INTO titles VALUES(?, 'Named by a Plugin', 'plugin', NULL, 0)", (0x58410001,))
+c.execute("INSERT INTO titles VALUES(?, 'From a Xex', 'xex', NULL, 0)", (0x4D530777,))
+c.commit()
+EOF
+printf 'scan = %s\n' "$UP/games" >"$UP/lumen.ini"
+HOST_BASE="$UP" runlib_base a screen
+check "a schema 1 lumen.db is scanned again" has "library: 1 games scanned"
+check "and keeps a plugin's name over the package's" last_screen_has "Named by a Plugin"
+check "and its titles from .xex files, as from a file" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict(c.execute('select title_id,source from titles')); sys.exit(not (r[0x4D530777]=='file' and r[0x58410001]=='plugin'))\" '$UP/lumen.db'"
 
 # LuaSocket, through the bundled netcheck plugin.
 mkdir -p "$WORK/base/plugins/netcheck"

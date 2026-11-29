@@ -1,5 +1,6 @@
 #include "lm_library.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +10,7 @@
 
 #include "lm_db.h"
 #include "lm_platform.h"
+#include "lm_stfs.h"
 #include "lm_xex.h"
 
 int lm_path_join(char *out, size_t out_bytes, const char *dir, const char *name)
@@ -49,78 +51,176 @@ static lm_game *next_slot(lm_library *library)
 	return &library->games[library->count];
 }
 
-static int by_xex(const void *a, const void *b)
+static int by_path(const void *a, const void *b)
 {
-	return strcmp(((const lm_game *)a)->xex, ((const lm_game *)b)->xex);
+	return strcmp(((const lm_game *)a)->path, ((const lm_game *)b)->path);
 }
 
-/* The game's details from its .xex: kept from the last scan (previous, sorted by xex) when the file is unchanged,
- * else read from its headers, with any name it gives stored as the title's. */
-static void read_details(lm_library *library, lm_game *game, const struct stat *info, const lm_game *previous,
-	size_t previous_count)
+/* Where the scan is: the last scan's games, sorted by path, to keep what was read from files that haven't changed. */
+typedef struct scan {
+	lm_library *library;
+	const lm_game *previous;
+	size_t previous_count;
+	size_t found;
+	int full;
+} scan;
+
+/* The game's details from its .xex's headers; 0 when it's a game, which a .xex always is. */
+static int read_xex(lm_library *library, lm_game *game)
 {
-	const lm_game *known = previous_count ? bsearch(game, previous, previous_count, sizeof *previous, by_xex) : NULL;
-	if (known && known->xex_size == (int64_t)info->st_size && known->xex_mtime == (int64_t)info->st_mtime) {
-		game->title_id = known->title_id;
-		game->media_id = known->media_id;
-		game->version = known->version;
-		game->disc_number = known->disc_number;
-		game->disc_count = known->disc_count;
-		return;
-	}
 	lm_xex_info xex;
 	char error[96];
-	if (lm_xex_read(game->xex, &xex, error, sizeof error) == 0) {
+	if (lm_xex_read(game->path, &xex, error, sizeof error) == 0) {
 		game->title_id = xex.title_id;
 		game->media_id = xex.media_id;
 		game->version = xex.version;
 		game->disc_number = xex.disc_number;
 		game->disc_count = xex.disc_count;
+		snprintf(game->given_name, sizeof game->given_name, "%s", xex.name);
 		if (xex.name[0] && library->db)
-			lm_db_set_title(library->db, xex.title_id, xex.name, LM_TITLE_XEX, xex.icon, xex.icon_bytes);
+			lm_db_set_title(library->db, xex.title_id, xex.name, LM_TITLE_FILE, xex.icon, xex.icon_bytes);
 		if (!xex.name[0] && xex.encryption)
 			lm_log("library: %s: title %08X, encrypted, so no name from it", game->folder, (unsigned)xex.title_id);
 	} else {
-		lm_log("library: %s: %s", game->xex, error);
+		lm_log("library: %s: %s", game->path, error);
 	}
 	lm_xex_info_free(&xex);
+	return 0;
 }
 
-static void scan_root(lm_library *library, const char *root, const lm_game *previous, size_t previous_count)
+/* The game's details from its package's header; 0 when it's a package of a game. */
+static int read_package(lm_library *library, lm_game *game)
+{
+	lm_stfs_info package;
+	char error[96];
+	int result = -1;
+	if (lm_stfs_read(game->path, &package, error, sizeof error) != 0) {
+		lm_log("library: %s: %s", game->path, error);
+	} else if (!lm_stfs_is_game(package.content_type)) {
+		lm_log("library: %s: content type %08X, not a game", game->path, (unsigned)package.content_type);
+	} else {
+		game->kind = package.content_type == LM_CONTENT_GOD ? LM_GAME_GOD
+			: package.content_type == LM_CONTENT_ARCADE  ? LM_GAME_ARCADE
+								     : LM_GAME_XBOX;
+		game->title_id = package.title_id;
+		game->media_id = package.media_id;
+		game->version = package.version;
+		game->disc_number = package.disc_number;
+		game->disc_count = package.disc_count;
+		snprintf(game->given_name, sizeof game->given_name, "%s", package.name);
+		if (package.name[0] && package.title_id && library->db)
+			lm_db_set_title(library->db, package.title_id, package.name, LM_TITLE_FILE, package.icon, package.icon_bytes);
+		result = 0;
+	}
+	lm_stfs_info_free(&package);
+	return result;
+}
+
+/* Adds the game at path, in the folder dir, when it is one: what was read from it last time when it's unchanged,
+ * else read again. */
+static void add_game(scan *sc, const char *dir, const char *folder, const char *path, int is_package)
+{
+	struct stat info;
+	if (stat(path, &info) != 0 || !S_ISREG(info.st_mode))
+		return;
+	lm_game *game = next_slot(sc->library);
+	if (game == NULL) {
+		if (!sc->full)
+			lm_log("library: more than %d games, the rest left out", LM_MAX_GAMES);
+		sc->full = 1;
+		return;
+	}
+	memset(game, 0, sizeof *game);
+	snprintf(game->dir, sizeof game->dir, "%s", dir);
+	snprintf(game->folder, sizeof game->folder, "%s", folder);
+	snprintf(game->path, sizeof game->path, "%s", path);
+	game->kind = LM_GAME_XEX;
+	game->file_size = (int64_t)info.st_size;
+	game->file_mtime = (int64_t)info.st_mtime;
+	const lm_game *known =
+		sc->previous_count ? bsearch(game, sc->previous, sc->previous_count, sizeof *sc->previous, by_path) : NULL;
+	if (known && known->file_size == game->file_size && known->file_mtime == game->file_mtime) {
+		*game = *known;
+		snprintf(game->dir, sizeof game->dir, "%s", dir);
+		snprintf(game->folder, sizeof game->folder, "%s", folder);
+	} else if ((is_package ? read_package(sc->library, game) : read_xex(sc->library, game)) != 0) {
+		return;
+	}
+	sc->library->count++;
+	sc->found++;
+}
+
+/* A folder named as a title ID: eight hex digits. */
+static int is_title_id(const char *name)
+{
+	if (strlen(name) != 8)
+		return 0;
+	for (const char *p = name; *p; p++)
+		if (!isxdigit((unsigned char)*p))
+			return 0;
+	return 1;
+}
+
+/* The packages in a title ID's folder: the files in its folders for the content types that are games, leaving out
+ * each package's .data folder. */
+static void scan_title(scan *sc, const char *title_dir, const char *dir, const char *folder)
+{
+	static const char *const TYPES[] = { "00007000", "000D0000", "00005000" };
+	for (size_t t = 0; t < sizeof TYPES / sizeof TYPES[0] && !sc->full; t++) {
+		char type_dir[LM_PATH_BYTES], path[LM_PATH_BYTES];
+		if (lm_path_join(type_dir, sizeof type_dir, title_dir, TYPES[t]) != 0)
+			continue;
+		DIR *packages = opendir(type_dir);
+		if (packages == NULL)
+			continue;
+		struct dirent *entry;
+		while ((entry = readdir(packages)) != NULL && !sc->full) {
+			if (entry->d_name[0] == '.' || lm_path_join(path, sizeof path, type_dir, entry->d_name) != 0)
+				continue;
+			add_game(sc, dir, folder, path, 1);
+		}
+		closedir(packages);
+	}
+}
+
+static void scan_root(scan *sc, const char *root)
 {
 	DIR *dir = opendir(root);
 	if (dir == NULL) {
 		lm_log("library: %s: not there", root);
 		return;
 	}
-	size_t found = 0;
+	sc->found = 0;
 	struct dirent *entry;
-	while ((entry = readdir(dir)) != NULL) {
-		if (entry->d_name[0] == '.')
-			continue;
-		lm_game *game = next_slot(library);
-		if (game == NULL) {
-			lm_log("library: more than %d games, the rest left out", LM_MAX_GAMES);
-			break;
-		}
-		if (lm_path_join(game->dir, sizeof game->dir, root, entry->d_name) != 0 ||
-			lm_path_join(game->xex, sizeof game->xex, game->dir, "default.xex") != 0)
+	while ((entry = readdir(dir)) != NULL && !sc->full) {
+		char game_dir[LM_PATH_BYTES], path[LM_PATH_BYTES];
+		if (entry->d_name[0] == '.' || lm_path_join(game_dir, sizeof game_dir, root, entry->d_name) != 0 ||
+			!is_dir(game_dir) || lm_path_join(path, sizeof path, game_dir, "default.xex") != 0)
 			continue;
 		struct stat info;
-		if (!is_dir(game->dir) || stat(game->xex, &info) != 0 || !S_ISREG(info.st_mode))
+		if (stat(path, &info) == 0 && S_ISREG(info.st_mode)) {
+			add_game(sc, game_dir, entry->d_name, path, 0);
 			continue;
-		snprintf(game->folder, sizeof game->folder, "%s", entry->d_name);
-		snprintf(game->name, sizeof game->name, "%s", entry->d_name);
-		game->title_id = game->media_id = game->version = 0;
-		game->disc_number = game->disc_count = 0;
-		game->xex_size = (int64_t)info.st_size;
-		game->xex_mtime = (int64_t)info.st_mtime;
-		read_details(library, game, &info, previous, previous_count);
-		library->count++;
-		found++;
+		}
+		/* Packages: <title ID>\<type>\<file> here, or in this folder. */
+		if (is_title_id(entry->d_name)) {
+			scan_title(sc, game_dir, game_dir, entry->d_name);
+			continue;
+		}
+		DIR *inner = opendir(game_dir);
+		if (inner == NULL)
+			continue;
+		struct dirent *title;
+		while ((title = readdir(inner)) != NULL && !sc->full) {
+			char title_dir[LM_PATH_BYTES];
+			if (is_title_id(title->d_name) && lm_path_join(title_dir, sizeof title_dir, game_dir, title->d_name) == 0 &&
+				is_dir(title_dir))
+				scan_title(sc, title_dir, game_dir, entry->d_name);
+		}
+		closedir(inner);
 	}
 	closedir(dir);
-	lm_log("library: %s: %u games", root, (unsigned)found);
+	lm_log("library: %s: %u games", root, (unsigned)sc->found);
 }
 
 static int by_name(const void *a, const void *b)
@@ -128,7 +228,7 @@ static int by_name(const void *a, const void *b)
 	const lm_game *left = a;
 	const lm_game *right = b;
 	const int order = strcasecmp(left->name, right->name);
-	return order ? order : strcmp(left->dir, right->dir);
+	return order ? order : strcmp(left->path, right->path);
 }
 
 void lm_library_resolve(lm_library *library)
@@ -136,7 +236,7 @@ void lm_library_resolve(lm_library *library)
 	for (size_t i = 0; i < library->count; i++) {
 		lm_game *game = &library->games[i];
 		if (!game->title_id || !library->db || lm_db_title_name(library->db, game->title_id, game->name, sizeof game->name) != 0)
-			snprintf(game->name, sizeof game->name, "%s", game->folder);
+			snprintf(game->name, sizeof game->name, "%s", game->given_name[0] ? game->given_name : game->folder);
 	}
 	if (library->count > 1)
 		qsort(library->games, library->count, sizeof *library->games, by_name);
@@ -144,18 +244,35 @@ void lm_library_resolve(lm_library *library)
 
 size_t lm_library_scan(lm_library *library)
 {
-	/* The last scan's games, sorted by .xex, to keep what was read from files that haven't changed. */
 	lm_game *previous = library->games;
-	const size_t previous_count = library->count;
-	if (previous_count > 1)
-		qsort(previous, previous_count, sizeof *previous, by_xex);
+	if (library->count > 1)
+		qsort(previous, library->count, sizeof *previous, by_path);
+	scan sc = { library, previous, library->count, 0, 0 };
 	library->games = NULL;
 	library->count = library->capacity = 0;
 	for (size_t i = 0; i < library->root_count; i++)
-		scan_root(library, library->roots[i], previous, previous_count);
+		scan_root(&sc, library->roots[i]);
 	free(previous);
 	lm_library_resolve(library);
 	return library->count;
+}
+
+const char *lm_game_kind_name(lm_game_kind kind)
+{
+	return kind == LM_GAME_GOD ? "god" : kind == LM_GAME_ARCADE ? "arcade" : kind == LM_GAME_XBOX ? "xbox" : "xex";
+}
+
+const char *lm_game_kind_label(lm_game_kind kind)
+{
+	return kind == LM_GAME_GOD ? "Games on Demand" : kind == LM_GAME_ARCADE ? "Arcade" : kind == LM_GAME_XBOX ? "Xbox" : "";
+}
+
+lm_game_kind lm_game_kind_from_name(const char *name)
+{
+	return strcmp(name, "god") == 0 ? LM_GAME_GOD
+		: strcmp(name, "arcade") == 0 ? LM_GAME_ARCADE
+		: strcmp(name, "xbox") == 0   ? LM_GAME_XBOX
+					      : LM_GAME_XEX;
 }
 
 void lm_library_free(lm_library *library)

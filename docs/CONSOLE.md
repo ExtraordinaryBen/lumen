@@ -10,7 +10,9 @@ An RGH or JTAG Xbox 360 with DashLaunch, and a way to copy files to it (FTP or a
 2. Copy the whole `Lumen` folder to the console, for example to `Hdd:\Lumen\`. It holds `lumen.xex`, `lib\`, `ui\`,
    `plugins\` and `lumen.ini.example`.
 3. Optionally copy `lumen.ini.example` to `lumen.ini` and list your game folders. Without it, Lumen looks in
-   `hdd:\Games`, `hdd:\Apps`, `usb0:\Games` and `usb1:\Games`. Each folder in those holding a `default.xex` is a game.
+   `hdd:\Games`, `hdd:\Apps`, `hdd:\Content\0000000000000000`, `usb0:\Games` and `usb1:\Games`. In those, a folder
+   holding a `default.xex` is a game, and so is a Games on Demand, arcade or original Xbox package laid out as
+   `<title ID>\<type>\<file>` (with its `.data` folder beside it), there or in a folder in them.
 4. Launch `lumen.xex` from your current dashboard to try it.
 5. To boot into it, set DashLaunch's default to it in `launch.ini`, **only once it works when launched by hand**:
 
@@ -51,6 +53,8 @@ Each step below gives what the log or the screen should show. Run 1 to 9 on the 
    RB jump eight rows on a long list.
 4. **The library.** `library: hdd:\Games: <n> games` for each folder, then `library: <n> games scanned in <ms> ms`.
    Send that time: it's the first scan, which reads every `.xex`'s headers.
+   - Packages are listed by the names in their headers, with "Games on Demand", "Arcade" or "Xbox" and their title
+     ID beside them.
    - Retail games are listed by folder name with their title ID beside them; the log has
      `library: <folder>: title <ID>, encrypted, so no name from it` for each. Homebrew is listed by the name in its
      `.xex`.
@@ -60,7 +64,10 @@ Each step below gives what the log or the screen should show. Run 1 to 9 on the 
    A game with `cover.png` in its folder, or `covers\<title ID>.png` in Lumen's folder, shows it; the others show a
    card with their name (and their icon, for homebrew whose `.xex` has one). The log has a `ui: <folder>: ...` line
    per game saying where its cover came from. Scrolling through a long list should stay smooth.
-6. **Launching.** Choose a game: it starts. Afterwards the console returns to your dashboard.
+6. **Launching.** Choose a game: it starts. Afterwards the console returns to your dashboard. Try one of each kind
+   you have: a folder game, a Games on Demand one, an arcade one and an original Xbox one. Lumen hands a package's
+   file to the system's loader as it is, which is untested: if one doesn't start, send the log's
+   `launch:` and `exit:` lines and say what the screen did.
 7. **Plugins.** `plugin hello: loaded` and `plugin netcheck: loaded`. Hello shows a clock that ticks each second.
 8. **Sockets.** netcheck logs `PASS:`/`FAIL:` lines a few seconds after start, then `checks: <n> passed, <m> failed`.
    "Network check" on the home menu shows the same. These say what XAM's sockets do for a title:
@@ -82,5 +89,5 @@ Each step below gives what the log or the screen should show. Run 1 to 9 on the 
 ## Known gaps
 
 - Retail games' `.xex` files are encrypted, so they show their title IDs but are named after their folders.
-- Only extracted games (a folder with `default.xex`); Games on Demand and arcade packages come in milestone 2.
+- Launching a package hasn't been tried on a console yet (step 6).
 - Covers come only from local files (docs/UI.md, "Covers").

@@ -6,9 +6,9 @@
 
 #include "lm_library.h"
 
-/* lumen.db, Lumen's SQLite database in its folder (docs/LIBRARY.md):
+/* lumen.db, Lumen's SQLite database in its folder:
  * - games: the library as last scanned, so start-up doesn't scan again;
- * - titles: what's known about each title ID, its name and icon, from the games' .xex files or from plugins.
+ * - titles: what's known about each title ID, its name and icon, from the games' files or from plugins.
  * Lumen runs without it, scanning at each start, when it can't be opened. */
 
 typedef struct lm_db lm_db;
@@ -24,9 +24,9 @@ long lm_db_load_games(lm_db *db, lm_library *library);
 /* The library's games as the cache, with its roots; 0 on success. */
 int lm_db_save_games(lm_db *db, const lm_library *library);
 
-/* Where a title's name came from. A name from a .xex never replaces one from a plugin. */
+/* Where a title's name came from. A name from a file (a .xex or a package) never replaces one from a plugin. */
 typedef enum lm_title_source {
-	LM_TITLE_XEX,
+	LM_TITLE_FILE,
 	LM_TITLE_PLUGIN,
 } lm_title_source;
 

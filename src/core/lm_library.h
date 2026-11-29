@@ -4,9 +4,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The game library: each folder under a scan root that holds a default.xex is a game. Its title ID and version come
- * from the .xex's headers (lm_xex.h), and its name from the titles database when that knows the title, else from
- * its folder. Scans are cached in lumen.db (lm_db.h); a scan reads again only the .xex files that changed. */
+/* The game library. Under each scan root, a game is:
+ * - a folder holding a default.xex: its title ID and version from the .xex's headers (lm_xex.h);
+ * - a Games on Demand, arcade or original Xbox package, as <title ID>\<type>\<file> in the root or in a folder in it
+ *   (lm_stfs.h): its title ID, type and name from the package's header.
+ * A game's name is the titles database's for its title when that has one, else the one its file gives, else its
+ * folder's. Scans are cached in lumen.db (lm_db.h); a scan reads again only the files that changed. */
 
 struct lm_db;
 
@@ -17,22 +20,33 @@ enum {
 	LM_MAX_GAMES = 4096,
 };
 
+/* What a game is stored as. */
+typedef enum lm_game_kind {
+	LM_GAME_XEX,
+	LM_GAME_GOD,
+	LM_GAME_ARCADE,
+	LM_GAME_XBOX,
+} lm_game_kind;
+
 typedef struct lm_game {
-	/* What Lumen calls it: the title's name, or the folder's. */
+	/* What Lumen calls it: the title's name, or the file's, or the folder's. */
 	char name[LM_NAME_BYTES];
+	/* The name the .xex or package gives; empty when it gives none. */
+	char given_name[LM_NAME_BYTES];
 	char folder[LM_NAME_BYTES];
-	/* The folder, and the .xex to launch in it. */
+	/* The game's folder, and the file to launch: its default.xex, or the package. */
 	char dir[LM_PATH_BYTES];
-	char xex[LM_PATH_BYTES];
-	/* From the .xex's execution info; 0 when it couldn't be read. */
+	char path[LM_PATH_BYTES];
+	lm_game_kind kind;
+	/* From the .xex's execution info or the package's header; 0 when it couldn't be read. */
 	uint32_t title_id;
 	uint32_t media_id;
 	uint32_t version;
 	uint8_t disc_number;
 	uint8_t disc_count;
-	/* The .xex's size and modification time when its headers were read, to know when to read them again. */
-	int64_t xex_size;
-	int64_t xex_mtime;
+	/* The file's size and modification time when it was read, to know when to read it again. */
+	int64_t file_size;
+	int64_t file_mtime;
 } lm_game;
 
 typedef struct lm_library {
@@ -47,12 +61,18 @@ typedef struct lm_library {
 
 /* Adds a scan root; 0 when added, -1 when full or too long. */
 int lm_library_add_root(lm_library *library, const char *root);
-/* Rescans every root, replacing the list; a game whose .xex is unchanged since the last scan keeps what was read
- * from it then. Names a title's .xex gives go to the database. Returns the count, names resolved and sorted. */
+/* Rescans every root, replacing the list; a game whose file is unchanged since the last scan keeps what was read
+ * from it then. Names and icons the files give go to the database. Returns the count, names resolved and sorted. */
 size_t lm_library_scan(lm_library *library);
-/* Each game's name from the database (or its folder), then the list sorted by name, ignoring case. */
+/* Each game's name from the database (or its file, or its folder), then the list sorted by name, ignoring case. */
 void lm_library_resolve(lm_library *library);
 void lm_library_free(lm_library *library);
+
+/* "xex", "god", "arcade" or "xbox", as plugins see it; and what to call it on screen. */
+const char *lm_game_kind_name(lm_game_kind kind);
+const char *lm_game_kind_label(lm_game_kind kind);
+/* The kind a name from lm_game_kind_name gives; LM_GAME_XEX for one it doesn't know. */
+lm_game_kind lm_game_kind_from_name(const char *name);
 
 /* dir and name joined with the platform's separator, as snprintf truncates; 0 when it fit. */
 int lm_path_join(char *out, size_t out_bytes, const char *dir, const char *name);

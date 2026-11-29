@@ -16,7 +16,7 @@ extern const char lm_sep;
 void lm_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 /* Milliseconds from a fixed point, never going back. */
 uint64_t lm_now_ms(void);
-/* Starts the .xex at path, ending Lumen; returns only if it can't, with why in error. */
+/* Starts the .xex or content package at path, ending Lumen; returns only if it can't, with why in error. */
 int lm_launch(const char *path, char *error, size_t error_bytes);
 /* The console's IPv4 address as text; 0 when it has one. */
 int lm_address(char *text, size_t text_bytes);

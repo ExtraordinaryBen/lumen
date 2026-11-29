@@ -106,15 +106,21 @@ static int c_games(lua_State *L)
 	lua_createtable(L, (int)library->count, 0);
 	for (size_t i = 0; i < library->count; i++) {
 		const lm_game *game = &library->games[i];
-		lua_createtable(L, 0, 8);
+		lua_createtable(L, 0, 11);
 		lua_pushstring(L, game->name);
 		lua_setfield(L, -2, "name");
 		lua_pushstring(L, game->folder);
 		lua_setfield(L, -2, "folder");
 		lua_pushstring(L, game->dir);
 		lua_setfield(L, -2, "dir");
-		lua_pushstring(L, game->xex);
-		lua_setfield(L, -2, "xex");
+		lua_pushstring(L, lm_game_kind_name(game->kind));
+		lua_setfield(L, -2, "kind");
+		lua_pushstring(L, game->path);
+		lua_setfield(L, -2, "path");
+		if (game->kind == LM_GAME_XEX) {
+			lua_pushstring(L, game->path);
+			lua_setfield(L, -2, "xex");
+		}
 		if (game->title_id) {
 			char text[32];
 			snprintf(text, sizeof text, "%08X", (unsigned)game->title_id);

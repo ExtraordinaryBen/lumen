@@ -7,9 +7,9 @@
 #include "lm_platform.h"
 #include "sqlite3.h"
 
-/* The tables' version, in meta's "schema" row. A database from an older Lumen has its games cache remade; titles
- * are kept, as a plugin may have put names there that nothing else gives. */
-enum { SCHEMA = 1 };
+/* The tables' version, in meta's "schema" row. A database from another version has its games cache remade; titles
+ * are kept, as a plugin may have put names there that nothing else gives. 2: games found as packages. */
+enum { SCHEMA = 2 };
 
 struct lm_db {
 	sqlite3 *sql;
@@ -22,22 +22,26 @@ static const char *const CREATE =
 	"  name TEXT,"
 	"  source TEXT NOT NULL,"
 	"  icon BLOB,"
-	"  updated INTEGER NOT NULL);"
+	"  updated INTEGER NOT NULL);";
+
+static const char *const CREATE_GAMES =
 	"CREATE TABLE IF NOT EXISTS games("
-	"  xex TEXT PRIMARY KEY,"
+	"  path TEXT PRIMARY KEY,"
+	"  kind TEXT NOT NULL,"
 	"  dir TEXT NOT NULL,"
 	"  folder TEXT NOT NULL,"
+	"  given_name TEXT NOT NULL,"
 	"  title_id INTEGER NOT NULL,"
 	"  media_id INTEGER NOT NULL,"
 	"  version INTEGER NOT NULL,"
 	"  disc_number INTEGER NOT NULL,"
 	"  disc_count INTEGER NOT NULL,"
-	"  xex_size INTEGER NOT NULL,"
-	"  xex_mtime INTEGER NOT NULL);";
+	"  file_size INTEGER NOT NULL,"
+	"  file_mtime INTEGER NOT NULL);";
 
 static const char *source_name(lm_title_source source)
 {
-	return source == LM_TITLE_PLUGIN ? "plugin" : "xex";
+	return source == LM_TITLE_PLUGIN ? "plugin" : "file";
 }
 
 static int exec(lm_db *db, const char *sql)
@@ -110,9 +114,16 @@ lm_db *lm_db_open(const char *path, char *error, size_t error_bytes)
 	if (meta_get(db, "schema", schema, sizeof schema) != 0 || atoi(schema) != SCHEMA) {
 		char text[16];
 		snprintf(text, sizeof text, "%d", SCHEMA);
+		/* Schema 1 called a title's name from its .xex "xex"; it's "file" now. */
 		if (schema[0])
-			exec(db, "DELETE FROM games; DELETE FROM meta WHERE key = 'roots';");
+			exec(db, "DROP TABLE IF EXISTS games; DELETE FROM meta WHERE key = 'roots';"
+					 "UPDATE titles SET source = 'file' WHERE source = 'xex';");
 		meta_set(db, "schema", text);
+	}
+	if (exec(db, CREATE_GAMES) != 0) {
+		snprintf(error, error_bytes, "%s", sqlite3_errmsg(db->sql));
+		lm_db_close(db);
+		return NULL;
 	}
 	return db;
 }
@@ -147,8 +158,8 @@ int lm_db_roots_match(lm_db *db, const lm_library *library)
 
 long lm_db_load_games(lm_db *db, lm_library *library)
 {
-	sqlite3_stmt *statement = prepare(db, "SELECT xex, dir, folder, title_id, media_id, version, disc_number, disc_count, xex_size, "
-										  "xex_mtime FROM games");
+	sqlite3_stmt *statement = prepare(db, "SELECT path, kind, dir, folder, given_name, title_id, media_id, version, disc_number, "
+										  "disc_count, file_size, file_mtime FROM games");
 	if (statement == NULL)
 		return -1;
 	library->count = 0;
@@ -166,17 +177,19 @@ long lm_db_load_games(lm_db *db, lm_library *library)
 		}
 		lm_game *game = &library->games[library->count++];
 		memset(game, 0, sizeof *game);
-		snprintf(game->xex, sizeof game->xex, "%s", (const char *)sqlite3_column_text(statement, 0));
-		snprintf(game->dir, sizeof game->dir, "%s", (const char *)sqlite3_column_text(statement, 1));
-		snprintf(game->folder, sizeof game->folder, "%s", (const char *)sqlite3_column_text(statement, 2));
+		snprintf(game->path, sizeof game->path, "%s", (const char *)sqlite3_column_text(statement, 0));
+		game->kind = lm_game_kind_from_name((const char *)sqlite3_column_text(statement, 1));
+		snprintf(game->dir, sizeof game->dir, "%s", (const char *)sqlite3_column_text(statement, 2));
+		snprintf(game->folder, sizeof game->folder, "%s", (const char *)sqlite3_column_text(statement, 3));
+		snprintf(game->given_name, sizeof game->given_name, "%s", (const char *)sqlite3_column_text(statement, 4));
 		snprintf(game->name, sizeof game->name, "%s", game->folder);
-		game->title_id = (uint32_t)sqlite3_column_int64(statement, 3);
-		game->media_id = (uint32_t)sqlite3_column_int64(statement, 4);
-		game->version = (uint32_t)sqlite3_column_int64(statement, 5);
-		game->disc_number = (uint8_t)sqlite3_column_int(statement, 6);
-		game->disc_count = (uint8_t)sqlite3_column_int(statement, 7);
-		game->xex_size = sqlite3_column_int64(statement, 8);
-		game->xex_mtime = sqlite3_column_int64(statement, 9);
+		game->title_id = (uint32_t)sqlite3_column_int64(statement, 5);
+		game->media_id = (uint32_t)sqlite3_column_int64(statement, 6);
+		game->version = (uint32_t)sqlite3_column_int64(statement, 7);
+		game->disc_number = (uint8_t)sqlite3_column_int(statement, 8);
+		game->disc_count = (uint8_t)sqlite3_column_int(statement, 9);
+		game->file_size = sqlite3_column_int64(statement, 10);
+		game->file_mtime = sqlite3_column_int64(statement, 11);
 	}
 	sqlite3_finalize(statement);
 	if (step != SQLITE_DONE && step != SQLITE_ROW) {
@@ -190,23 +203,26 @@ int lm_db_save_games(lm_db *db, const lm_library *library)
 {
 	if (exec(db, "BEGIN; DELETE FROM games;") != 0)
 		return -1;
-	sqlite3_stmt *statement = prepare(db, "INSERT OR REPLACE INTO games(xex, dir, folder, title_id, media_id, version, disc_number, "
-										  "disc_count, xex_size, xex_mtime) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+	sqlite3_stmt *statement = prepare(db, "INSERT OR REPLACE INTO games(path, kind, dir, folder, given_name, title_id, media_id, "
+										  "version, disc_number, disc_count, file_size, file_mtime) "
+										  "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 	int result = statement ? 0 : -1;
 	for (size_t i = 0; statement && i < library->count && result == 0; i++) {
 		const lm_game *game = &library->games[i];
-		sqlite3_bind_text(statement, 1, game->xex, -1, SQLITE_STATIC);
-		sqlite3_bind_text(statement, 2, game->dir, -1, SQLITE_STATIC);
-		sqlite3_bind_text(statement, 3, game->folder, -1, SQLITE_STATIC);
-		sqlite3_bind_int64(statement, 4, game->title_id);
-		sqlite3_bind_int64(statement, 5, game->media_id);
-		sqlite3_bind_int64(statement, 6, game->version);
-		sqlite3_bind_int(statement, 7, game->disc_number);
-		sqlite3_bind_int(statement, 8, game->disc_count);
-		sqlite3_bind_int64(statement, 9, game->xex_size);
-		sqlite3_bind_int64(statement, 10, game->xex_mtime);
+		sqlite3_bind_text(statement, 1, game->path, -1, SQLITE_STATIC);
+		sqlite3_bind_text(statement, 2, lm_game_kind_name(game->kind), -1, SQLITE_STATIC);
+		sqlite3_bind_text(statement, 3, game->dir, -1, SQLITE_STATIC);
+		sqlite3_bind_text(statement, 4, game->folder, -1, SQLITE_STATIC);
+		sqlite3_bind_text(statement, 5, game->given_name, -1, SQLITE_STATIC);
+		sqlite3_bind_int64(statement, 6, game->title_id);
+		sqlite3_bind_int64(statement, 7, game->media_id);
+		sqlite3_bind_int64(statement, 8, game->version);
+		sqlite3_bind_int(statement, 9, game->disc_number);
+		sqlite3_bind_int(statement, 10, game->disc_count);
+		sqlite3_bind_int64(statement, 11, game->file_size);
+		sqlite3_bind_int64(statement, 12, game->file_mtime);
 		if (sqlite3_step(statement) != SQLITE_DONE) {
-			lm_log("db: saving %s: %s", game->xex, sqlite3_errmsg(db->sql));
+			lm_log("db: saving %s: %s", game->path, sqlite3_errmsg(db->sql));
 			result = -1;
 		}
 		sqlite3_reset(statement);
@@ -238,12 +254,12 @@ int lm_db_title_name(lm_db *db, uint32_t title_id, char *name, size_t name_bytes
 int lm_db_set_title(lm_db *db, uint32_t title_id, const char *name, lm_title_source source, const unsigned char *icon,
 	size_t icon_bytes)
 {
-	/* A .xex's name doesn't replace a plugin's; an icon is kept unless a new one comes. */
+	/* A file's name doesn't replace a plugin's; an icon is kept unless a new one comes. */
 	sqlite3_stmt *statement = prepare(db,
 		"INSERT INTO titles(title_id, name, source, icon, updated) VALUES(?1, ?2, ?3, ?4, strftime('%s', 'now'))"
 		" ON CONFLICT(title_id) DO UPDATE SET"
-		"  name = CASE WHEN excluded.source = 'xex' AND titles.source <> 'xex' THEN titles.name ELSE excluded.name END,"
-		"  source = CASE WHEN excluded.source = 'xex' AND titles.source <> 'xex' THEN titles.source ELSE excluded.source END,"
+		"  name = CASE WHEN excluded.source = 'file' AND titles.source = 'plugin' THEN titles.name ELSE excluded.name END,"
+		"  source = CASE WHEN excluded.source = 'file' AND titles.source = 'plugin' THEN titles.source ELSE excluded.source END,"
 		"  icon = COALESCE(excluded.icon, titles.icon),"
 		"  updated = excluded.updated");
 	if (statement == NULL)

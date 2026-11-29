@@ -4,9 +4,10 @@ An open-source dashboard for RGH and JTAG Xbox 360 consoles, with Lua plugins. M
 [xsdk](https://github.com/xenosworks/xsdk), with no Microsoft SDK material. "Lumen" is a working name.
 
 **Status: milestone 2 in progress, not yet run on a console.** It boots to a home menu, lists the games in your game
-folders as a list or as covers, named from their `.xex` headers and cached in `lumen.db`, launches them, and loads Lua
-plugins that can add menu entries and pages, run tasks, and use sockets through LuaSocket. The screen is drawn with
-RmlUi: TrueType text, images, and a look set by a stylesheet. docs/ROADMAP.md has what comes next.
+folders, extracted or as Games on Demand, arcade and original Xbox packages, as a list or as covers, named from their
+headers and cached in `lumen.db`, launches them, and loads Lua plugins that can add menu entries and pages, run tasks,
+and use sockets through LuaSocket. The screen is drawn with RmlUi: TrueType text, images, and a look set by a
+stylesheet. docs/ROADMAP.md has what comes next.
 
 | Part | Where | Docs |
 | --- | --- | --- |

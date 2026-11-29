@@ -62,7 +62,8 @@ The cover row's overflow must stay hidden: the shell scrolls it itself, easing t
 On the games page, Y shows the games as a row of covers: the selected one larger and in the middle, its name and
 place under the row. A game's cover is the first of these that exists:
 
-1. `cover.jpg` or `cover.png` in the game's folder;
+1. `cover.jpg` or `cover.png` in the game's folder (for a package, the title ID's folder, or the folder that holds
+   it);
 2. `covers/<title ID>.jpg` or `.png` in Lumen's folder, the ID as eight hex digits (`covers/4D5307E6.png`);
 3. `covers/<folder name>.jpg` or `.png` in Lumen's folder.
 
