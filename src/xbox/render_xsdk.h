@@ -17,6 +17,8 @@
 #include "xsdk/shader.h"
 #include "xsdk/texture.h"
 
+#include "ui_system.h"
+
 namespace lumen {
 
 struct RenderXsdkStats {
@@ -64,6 +66,7 @@ private:
 
 	void ApplyScissor();
 	void FreeTexture(Texture* texture);
+	Rml::TextureHandle GenerateDxt1(const UiImage& image);
 
 	uint32_t width = 0, height = 0;
 	XsdkShader vertex_shader = {};

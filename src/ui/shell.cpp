@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "ui_covers.h"
 #include "ui_font.h"
 #include "ui_system.h"
 
@@ -67,6 +68,8 @@ struct Shell::State {
 	std::unique_ptr<UiSystem> system;
 	std::unique_ptr<UiFiles> files;
 	std::unique_ptr<UiFontEngine> fonts;
+	// covers.db; null when it couldn't be opened, and then covers are decoded as they're shown.
+	std::unique_ptr<CoverCache> cache;
 	Rml::Context* context = nullptr;
 	Rml::ElementDocument* document = nullptr;
 	bool initialised = false;
@@ -86,10 +89,12 @@ struct Shell::State {
 
 	// Covers, per game in the library: looked for on first need, cover.jpg or cover.png in the game's folder, else
 	// covers/<title ID>.jpg or .png in Lumen's folder, else covers/<folder name>; without any, the title's icon from
-	// lumen.db goes on the card with its name.
-	enum class Cover : uint8_t { Unknown, None, Found, Icon };
+	// lumen.db goes on the card with its name. A cover file is shown through the cover cache: Pending while it's made
+	// from cover_file, with a card with the name meanwhile.
+	enum class Cover : uint8_t { Unknown, None, Found, Icon, Pending };
 	std::vector<Cover> cover_found;
 	std::vector<Rml::String> cover_src;
+	std::vector<Rml::String> cover_file;
 	// Per cell of the row (a page item): its game, kept so covers can be released after the page has gone, and
 	// whether its cover is showing.
 	std::vector<int> cell_game;
@@ -181,6 +186,7 @@ struct Shell::State {
 		HideCovers();
 		cover_found.assign(app->library.count, Cover::Unknown);
 		cover_src.assign(app->library.count, Rml::String());
+		cover_file.assign(app->library.count, Rml::String());
 		cover_shown.assign(page.count, false);
 		cell_game.assign(page.count, -1);
 		Rml::String rml;
@@ -228,6 +234,8 @@ struct Shell::State {
 				Rml::GetFileInterface()->Close(handle);
 				cover_found[game_index] = Cover::Found;
 				cover_src[game_index] = candidate;
+				cover_file[game_index] = candidate;
+				FromCache(game_index);
 				break;
 			}
 		}
@@ -240,8 +248,52 @@ struct Shell::State {
 			}
 			free(icon);
 		}
-		lm_log("ui: %s: %s", game.folder, cover_src[game_index].empty() ? "no cover" : cover_src[game_index].c_str());
+		if (cover_found[game_index] == Cover::Pending)
+			lm_log("ui: %s: making %s", game.folder, cover_file[game_index].c_str());
+		else
+			lm_log("ui: %s: %s", game.folder, cover_src[game_index].empty() ? "no cover" : cover_src[game_index].c_str());
 		return cover_src[game_index];
+	}
+
+	// The game's cover file through the cache: its texture when it's made, Pending while it's being made, or none when
+	// it can't be made. Without the cache, the file itself.
+	void FromCache(size_t game_index)
+	{
+		if (!cache)
+			return;
+		std::string path;
+		switch (cache->Get(PageFile(cover_file[game_index]), path)) {
+		case CoverCache::State::Ready:
+			cover_found[game_index] = Cover::Found;
+			cover_src[game_index] = path;
+			break;
+		case CoverCache::State::Pending:
+			cover_found[game_index] = Cover::Pending;
+			cover_src[game_index].clear();
+			break;
+		case CoverCache::State::Failed:
+			// The log says why; the card with the name stands in.
+			cover_found[game_index] = Cover::None;
+			cover_src[game_index].clear();
+			break;
+		}
+	}
+
+	// Covers the cache has finished since the last frame, shown in place of their cards.
+	void PumpCovers()
+	{
+		if (!cache || !cache->Pump())
+			return;
+		for (size_t game = 0; game < cover_found.size(); game++) {
+			if (cover_found[game] != Cover::Pending)
+				continue;
+			FromCache(game);
+			if (cover_found[game] == Cover::Pending)
+				continue;
+			for (size_t cell = 0; cell < cell_game.size(); cell++)
+				if (cell_game[cell] == (int)game && cover_shown[cell])
+					ShowCover(cell);
+		}
 	}
 
 	void ShowCover(size_t index)
@@ -253,7 +305,7 @@ struct Shell::State {
 		const lm_game* game = &app->library.games[game_index];
 		const Rml::String& source = CoverSource((size_t)game_index);
 		// Without a cover, a card with the game's name, and its icon when there's one.
-		if (cover_found[game_index] == Cover::Found)
+		if (cover_found[game_index] == Cover::Found && !source.empty())
 			cover->SetInnerRML("<img src=\"" + escape(source.c_str()) + "\"/>");
 		else if (cover_found[game_index] == Cover::Icon)
 			cover->SetInnerRML("<div class=\"blank icon\"><img src=\"" + escape(source.c_str()) + "\"/>" + escape(game->name) + "</div>");
@@ -462,7 +514,13 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 		base += lm_sep;
 	s.files = std::make_unique<UiFiles>(base);
 	// lumen:icon/<title ID>.png: the title's icon from lumen.db.
-	s.files->SetMemorySource([app = &app](const Rml::String& path, std::vector<unsigned char>& data) {
+	s.cache = std::make_unique<CoverCache>();
+	if (!s.cache->Open(base + "covers.db", base))
+		s.cache.reset();
+	// lumen:cover/<n>: a cover's texture from covers.db.
+	s.files->SetMemorySource([app = &app, &s](const Rml::String& path, std::vector<unsigned char>& data) {
+		if (s.cache && s.cache->Read(path, data))
+			return true;
 		unsigned title_id = 0;
 		char rest[8] = "";
 		if (!app->db || sscanf(path.c_str(), "lumen:icon/%8X%7s", &title_id, rest) != 2 || strcmp(rest, ".png") != 0)
@@ -504,6 +562,7 @@ void Shell::Update(uint64_t now_ms)
 {
 	State& s = *state;
 	s.Sync();
+	s.PumpCovers();
 	s.context->Update();
 	s.Settle();
 	s.AnimateRow(now_ms);
@@ -519,6 +578,8 @@ void Shell::Shutdown()
 	State& s = *state;
 	if (s.initialised)
 		Rml::Shutdown();
+	// Its thread stopped, and covers.db closed.
+	s.cache.reset();
 	s.initialised = false;
 	s.context = nullptr;
 	s.document = nullptr;

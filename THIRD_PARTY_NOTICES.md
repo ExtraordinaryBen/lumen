@@ -1,8 +1,8 @@
 # Third-party software in Lumen
 
 Lumen's own code is under the MIT licence (LICENSE). `lumen.xex` also contains the software below, as released and
-unmodified in `third_party/`: Lua, LuaSocket, RmlUi (with robin_hood and itlib, which it bundles), SQLite, stb_truetype
-and stb_image; and, as xenosworks ports them for xsdk, curl (curl-xenon) and Mbed TLS (mbedtls-xenon).
+unmodified in `third_party/`: Lua, LuaSocket, RmlUi (with robin_hood and itlib, which it bundles), SQLite, stb_truetype,
+stb_image and stb_dxt; and, as xenosworks ports them for xsdk, curl (curl-xenon) and Mbed TLS (mbedtls-xenon).
 
 `cacert.pem`, beside `lumen.xex`, is Mozilla's CA certificate bundle as curl publishes it
 (https://curl.se/docs/caextract.html), under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/); its source
@@ -364,7 +364,7 @@ blessing in place of a licence:
     May you find forgiveness for yourself and forgive others.
     May you share freely, never taking more than you give.
 
-## stb_truetype 1.28, stb_image 2.34 and stb_image_write 1.19 (third_party/stb)
+## stb_truetype 1.28, stb_image 2.34, stb_dxt 1.13 and stb_image_write 1.19 (third_party/stb)
 
 Public domain, or MIT; Lumen takes them under the MIT licence. stb_image_write is in the PC runner only.
 

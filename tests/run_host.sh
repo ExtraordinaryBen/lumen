@@ -148,9 +148,24 @@ check "a screenshot is written" test -s "$WORK/home.png"
 check "no RmlUi errors" lacks "rml: error"
 check "no RmlUi warnings" lacks "rml: warning"
 check "the UI leaves nothing behind" has "left over: 0 geometries, 0 textures"
-run a y wait:400 pixel:640,326 b a wait:300 shot:"$WORK/back.png"
-check "a game's cover image is drawn in the middle of the row" bash -c "grep -q 'pixel 640,326 = FF[CDEF]' '$WORK/out'"
+run a y real:800 pixel:640,326 b a wait:300 shot:"$WORK/back.png"
+check "the first time, a cover is made in the background" has "ui: alpha: making "
+check "it's logged with how long each part took" bash -c "grep -E 'ui: cover .*alpha/cover.png: made from 80x80 in' '$WORK/out' | grep -q 'decode'"
+check "then the cover is drawn in the middle of the row" bash -c "grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
 check "covers are released after their page closes" has "left over: 0 geometries, 0 textures"
+check "the covers are kept in covers.db" test -s "$WORK/base/covers.db"
+run a y wait:100 pixel:640,326
+check "the next start draws them from covers.db at once" bash -c "grep -qF 'ui: alpha: lumen:cover/' '$WORK/out' && grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
+touch -d "2020-01-01" "$WORK/base/games/alpha/cover.png"
+run a y real:600 pixel:1,1
+check "a changed cover file is made again" bash -c "grep -q 'ui: alpha: making ' '$WORK/out' && grep -q 'alpha/cover.png: made from' '$WORK/out'"
+echo "not an image" >"$WORK/base/games/Zeta/cover.png"
+run a y right real:600 pixel:1,1
+check "a cover that isn't an image is logged, and the card stands in" bash -c "grep -q 'ui: cover .*Zeta/cover.png: ' '$WORK/out' && ! grep -q 'rml: warning' '$WORK/out'"
+rm "$WORK/base/games/Zeta/cover.png"
+echo "this is not a database, just some text that is long enough to look like a header....." >"$WORK/base/covers.db"
+run a y real:600 pixel:640,326
+check "a damaged covers.db is made again" bash -c "grep -q 'covers.db: .*made again' '$WORK/out' && grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
 run down a a wait:300 shot:"$WORK/plugin.png"
 check "a plugin page with a notification draws without errors" bash -c "test -s '$WORK/plugin.png' && ! grep -qE 'rml: (error|warning)' '$WORK/out'"
 
@@ -226,8 +241,8 @@ mkdir -p "$LIB/covers"
 cp "$DIST/ui/images/logo.png" "$LIB/covers/584108A9.png"
 cp "$DIST/ui/images/logo.png" "$LIB/covers/plain.png"
 runlib a y wait:400 pixel:640,274 screen
-check "a cover is found by title ID" has "ui: basic: ../covers/584108A9.png"
-check "and by folder, when the game is named otherwise" has "ui: plain: ../covers/plain.png"
+check "a cover is found by title ID" has "ui: basic: making ../covers/584108A9.png"
+check "and by folder, when the game is named otherwise" has "ui: plain: making ../covers/plain.png"
 check "without one, the title's icon from lumen.db" has "ui: added: lumen:icon/4D530001.png"
 check "and the icon is drawn on the card" has "pixel 640,274 = FFFF00FF"
 check "a title without an icon gets a plain card" has "ui: locked: no cover"
@@ -414,8 +429,9 @@ end)' real:1500
 	check "something that isn't an image is left out" bash -c "grep -qF '[covers] 584111F0 Café Arcade not fetched not an image' '$WORK/out' && ! ls '$PKG/covers/' | grep -q 584111F0"
 	check "a title with a cover already isn't fetched again" lacks "4D5309F3 Plain Xex"
 	check "the page and log sum it up" bash -c "grep -qF 'Done: 1 fetched, 3 without one' '$WORK/out' && grep -qF 'notify: Covers: 1 fetched, 3 without one' '$WORK/out'"
-	runpkg a y wait:400 pixel:640,326
-	check "and the cover shows on the games' covers" has "pixel 640,326 = FFC81E1E"
+	runpkg a y real:800 pixel:640,326
+	# (200, 30, 30) as DXT1 keeps it, in 5, 6 and 5 bits.
+	check "and the cover shows on the games' covers" bash -c "grep -qE '^pixel 640,326 = FFC[0-9A-F]1[0-9A-F][12][0-9A-F]' '$WORK/out'"
 else
 	echo "SKIP: lumen.http's tests need openssl"
 fi

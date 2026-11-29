@@ -74,6 +74,15 @@ cover came from. Cases' shape, about 5:7 (300x420, say), looks right. Only cover
 within six places of the selected game are loaded, and ones more than ten places away are released, so a big library
 doesn't fill memory.
 
+A cover file isn't shown as it is: the cover cache (`src/ui/ui_covers.cpp`) makes it once into a 256x352 DXT1 texture,
+45 KB, kept in `covers.db` beside `lumen.xex`, and that is what's drawn, as `lumen:cover/<n>`. The console's GPU
+samples DXT1 as it is, so showing a cover is a read and an upload with nothing to decode, and each takes a twentieth
+of the memory of the full image; the PC's renderers unpack it. Covers are made on a thread of the cache's own: the
+first time a cover is shown its card has the name, and the cover takes its place once made. A cover is made again
+when its file's size or date changes. The log has a line for each one made, with how long reading, decoding,
+resizing and compressing took. `covers.db` only holds what can be made again: deleting it is safe, and one that can't
+be read is made again. Without it, covers are decoded as they're shown.
+
 `tools/fetch_covers.py` fills `covers/` on a PC from XboxUnity's community covers, as archived on archive.org in
 2023, taking the title IDs from a `lumen.db` (copied off the console after Lumen has run there) or the command line:
 

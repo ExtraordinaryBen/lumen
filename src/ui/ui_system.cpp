@@ -143,7 +143,15 @@ size_t UiFiles::Length(Rml::FileHandle handle)
 	return length < 0 ? 0 : (size_t)length;
 }
 
-bool ui_load_image(const Rml::String& path, std::vector<Rml::byte>& pixels, Rml::Vector2i& size)
+namespace {
+
+uint32_t le32(const unsigned char* p)
+{
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+// A file's bytes through RmlUi's file interface.
+bool read_all(const Rml::String& path, std::vector<unsigned char>& data)
 {
 	Rml::FileInterface* const files = Rml::GetFileInterface();
 	const Rml::FileHandle file = files->Open(path);
@@ -151,25 +159,139 @@ bool ui_load_image(const Rml::String& path, std::vector<Rml::byte>& pixels, Rml:
 		Rml::Log::Message(Rml::Log::LT_WARNING, "image %s: can't open it", path.c_str());
 		return false;
 	}
-	std::vector<unsigned char> data(files->Length(file));
+	data.resize(files->Length(file));
 	const size_t read = files->Read(data.data(), data.size(), file);
 	files->Close(file);
-	int width = 0, height = 0, channels = 0;
-	unsigned char* rgba =
-		read == data.size() ? stbi_load_from_memory(data.data(), (int)data.size(), &width, &height, &channels, 4) : nullptr;
-	if (!rgba) {
-		Rml::Log::Message(Rml::Log::LT_WARNING, "image %s: can't decode it (%s)", path.c_str(), stbi_failure_reason());
+	return read == data.size();
+}
+
+// The DXT1 image in data, when it is one: its size and where its blocks start.
+const unsigned char* dxt1_blocks(const std::vector<unsigned char>& data, Rml::Vector2i& size)
+{
+	if (data.size() < UI_DXT1_HEADER || memcmp(data.data(), UI_DXT1_MAGIC, sizeof UI_DXT1_MAGIC) != 0)
+		return nullptr;
+	const uint32_t width = le32(data.data() + 4), height = le32(data.data() + 8);
+	if (width == 0 || height == 0 || width % 4 || height % 4 || width > 4096 || height > 4096 ||
+		data.size() - UI_DXT1_HEADER < (size_t)width * height / 2)
+		return nullptr;
+	size = Rml::Vector2i((int)width, (int)height);
+	return data.data() + UI_DXT1_HEADER;
+}
+
+// Decoded and premultiplied, as RmlUi's renderers take it.
+bool decode_premultiplied(const Rml::String& path, const std::vector<unsigned char>& data, std::vector<Rml::byte>& pixels,
+	Rml::Vector2i& size)
+{
+	std::string error;
+	if (!ui_decode_rgba(data.data(), data.size(), pixels, size, error)) {
+		Rml::Log::Message(Rml::Log::LT_WARNING, "image %s: can't decode it (%s)", path.c_str(), error.c_str());
 		return false;
 	}
-	pixels.assign(rgba, rgba + (size_t)width * (size_t)height * 4);
-	stbi_image_free(rgba);
 	for (size_t i = 0; i < pixels.size(); i += 4) {
 		const unsigned a = pixels[i + 3];
 		for (size_t c = 0; c < 3; c++)
 			pixels[i + c] = (Rml::byte)((pixels[i + c] * a + 127) / 255);
 	}
+	return true;
+}
+
+} // namespace
+
+bool ui_decode_rgba(const unsigned char* data, size_t bytes, std::vector<Rml::byte>& rgba, Rml::Vector2i& size,
+	std::string& error)
+{
+	int width = 0, height = 0, channels = 0;
+	// Before decoding, so a huge image fails here rather than in a malloc of hundreds of megabytes.
+	if (!stbi_info_from_memory(data, (int)bytes, &width, &height, &channels)) {
+		error = stbi_failure_reason();
+		return false;
+	}
+	if (width > 4096 || height > 4096) {
+		error = std::to_string(width) + "x" + std::to_string(height) + " is over 4096 on a side";
+		return false;
+	}
+	unsigned char* pixels = stbi_load_from_memory(data, (int)bytes, &width, &height, &channels, 4);
+	if (!pixels) {
+		error = stbi_failure_reason();
+		return false;
+	}
+	rgba.assign(pixels, pixels + (size_t)width * (size_t)height * 4);
+	stbi_image_free(pixels);
 	size = Rml::Vector2i(width, height);
 	return true;
+}
+
+void ui_dxt1_header(unsigned char* out, int width, int height)
+{
+	memcpy(out, UI_DXT1_MAGIC, sizeof UI_DXT1_MAGIC);
+	for (int i = 0; i < 4; i++) {
+		out[4 + i] = (unsigned char)((uint32_t)width >> (8 * i));
+		out[8 + i] = (unsigned char)((uint32_t)height >> (8 * i));
+	}
+}
+
+void ui_dxt1_to_rgba(const unsigned char* blocks, int width, int height, std::vector<Rml::byte>& rgba)
+{
+	rgba.assign((size_t)width * (size_t)height * 4, 0);
+	const int across = width / 4;
+	for (int by = 0; by < height / 4; by++) {
+		for (int bx = 0; bx < across; bx++) {
+			const unsigned char* b = blocks + ((size_t)by * across + bx) * 8;
+			const unsigned c[2] = { (unsigned)b[0] | (unsigned)b[1] << 8, (unsigned)b[2] | (unsigned)b[3] << 8 };
+			// The two colours from their 5, 6 and 5 bits, and the two between them (or one and transparent black).
+			Rml::byte palette[4][4];
+			for (int i = 0; i < 2; i++) {
+				const unsigned r = c[i] >> 11 & 31, g = c[i] >> 5 & 63, bl = c[i] & 31;
+				palette[i][0] = (Rml::byte)(r * 255 / 31);
+				palette[i][1] = (Rml::byte)(g * 255 / 63);
+				palette[i][2] = (Rml::byte)(bl * 255 / 31);
+				palette[i][3] = 255;
+			}
+			for (int k = 0; k < 3; k++) {
+				if (c[0] > c[1]) {
+					palette[2][k] = (Rml::byte)((2 * palette[0][k] + palette[1][k]) / 3);
+					palette[3][k] = (Rml::byte)((palette[0][k] + 2 * palette[1][k]) / 3);
+				} else {
+					palette[2][k] = (Rml::byte)((palette[0][k] + palette[1][k]) / 2);
+					palette[3][k] = 0;
+				}
+			}
+			palette[2][3] = 255;
+			palette[3][3] = c[0] > c[1] ? 255 : 0;
+			for (int y = 0; y < 4; y++) {
+				for (int x = 0; x < 4; x++) {
+					const int index = b[4 + y] >> (2 * x) & 3;
+					memcpy(&rgba[(((size_t)by * 4 + y) * width + bx * 4 + x) * 4], palette[index], 4);
+				}
+			}
+		}
+	}
+}
+
+bool ui_load_image(const Rml::String& path, std::vector<Rml::byte>& pixels, Rml::Vector2i& size)
+{
+	std::vector<unsigned char> data;
+	if (!read_all(path, data))
+		return false;
+	if (const unsigned char* blocks = dxt1_blocks(data, size)) {
+		ui_dxt1_to_rgba(blocks, size.x, size.y, pixels);
+		return true;
+	}
+	return decode_premultiplied(path, data, pixels, size);
+}
+
+bool ui_load_image_native(const Rml::String& path, UiImage& image)
+{
+	std::vector<unsigned char> data;
+	if (!read_all(path, data))
+		return false;
+	if (const unsigned char* blocks = dxt1_blocks(data, image.size)) {
+		image.dxt1 = true;
+		image.data.assign(blocks, blocks + (size_t)image.size.x * image.size.y / 2);
+		return true;
+	}
+	image.dxt1 = false;
+	return decode_premultiplied(path, data, image.data, image.size);
 }
 
 } // namespace lumen

@@ -71,7 +71,7 @@ aren't Lumen's. `ASAN_OPTIONS=detect_leaks=0` quietens them.
   and its licence. Each `docs/README-xsdk.md` is copied too. Both platforms build them, HTTP and HTTPS only, so the PC's
   tests run the console's curl. `third_party/cacert/cacert.pem` is mbedtls-xenon's `programs/xsdk/cacert.pem`,
   Mozilla's roots as of 2026-09-25.
-- stb_truetype.h, stb_image.h and stb_image_write.h: stb's commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799`.
+- stb_truetype.h, stb_image.h, stb_dxt.h and stb_image_write.h: stb's commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799`.
 
 What the console needs is added from outside, in `port/`, so they can be updated by replacing the folders:
 

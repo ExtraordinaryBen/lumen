@@ -64,6 +64,10 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    A game with `cover.png` in its folder, or `covers\<title ID>.png` in Lumen's folder, shows it; the others show a
    card with their name (and their icon, for homebrew whose `.xex` has one). The log has a `ui: <folder>: ...` line
    per game saying where its cover came from. Scrolling through a long list should stay smooth.
+   - The first time, each cover shows as a card with the name, then turns into the cover a moment later, and the log
+     has `ui: cover <file>: made from <w>x<h> in <ms> ms (read ..., decode ..., resize ..., compress ...)` for it.
+     Send those lines: they're what making covers costs on the console. The next time, covers show at once, from
+     `covers.db`.
 6. **Launching.** Choose a game: it starts. Afterwards the console returns to your dashboard. Try one of each kind
    you have: a folder game, a Games on Demand one, an arcade one and an original Xbox one. Lumen hands a package's
    file to the system's loader as it is, which is untested: if one doesn't start, send the log's

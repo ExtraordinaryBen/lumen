@@ -90,11 +90,13 @@ set(RMLUI_FONT_ENGINE none CACHE STRING "" FORCE)
 set(RMLUI_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/rmlui EXCLUDE_FROM_ALL)
 
-# Lumen's UI on RmlUi (docs/UI.md), for every platform: the shell, the font engine, files and log.
-add_library(lumen_ui STATIC src/ui/shell.cpp src/ui/ui_font.cpp src/ui/ui_system.cpp)
+# Lumen's UI on RmlUi (docs/UI.md), for every platform: the shell, the cover cache, the font engine, files and log.
+add_library(lumen_ui STATIC src/ui/shell.cpp src/ui/ui_covers.cpp src/ui/ui_font.cpp src/ui/ui_system.cpp)
 target_include_directories(lumen_ui PUBLIC src/ui src/core)
 target_include_directories(lumen_ui SYSTEM PUBLIC third_party/stb)
-target_link_libraries(lumen_ui PUBLIC rmlui_core)
+# The cover cache's thread (src/ui/ui_covers.cpp); xsdk's pthreads on the console.
+find_package(Threads REQUIRED)
+target_link_libraries(lumen_ui PUBLIC rmlui_core sqlite Threads::Threads)
 set_target_properties(lumen_ui PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 target_compile_options(lumen_ui PRIVATE -Wall -Wextra -Werror)
 
