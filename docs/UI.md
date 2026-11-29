@@ -174,8 +174,8 @@ another copy laid out the same way. The covers page shows what it fetched; leave
 - `lumen_host` runs Lumen without a window. Its `screen` step prints the top page as text, and `shot:<file.png>` and
   `pixel:<x>,<y>` draw the UI in software, so tests can check what's drawn (`tests/run_host.sh`).
 - `lumen_sdl` runs Lumen in a window with the keyboard or a gamepad, plugins and all (docs/BUILDING.md). Keys: arrows
-  or WASD move, Enter or Space is A, Backspace is B, X is X, V is Y, Q and E are LB and RB, F12 saves a screenshot,
-  Escape quits. Starting a game ends it, as on the console.
+  or WASD move, Enter or Space is A, Backspace is B, X is X, V is Y, Q and E are LB and RB, Tab is Start, F12 saves a
+  screenshot, Escape quits. Starting a game ends it, as on the console.
 
 ## On the console
 

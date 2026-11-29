@@ -3,8 +3,8 @@
 //   lumen_sdl [--base <folder>] [--no-vsync] [--shot <ms> <file.png>]
 // The base, Lumen's folder (ui/, lib/, plugins/, lumen.ini, games/), defaults to dist/Lumen beside the program.
 // --shot saves the window after that many milliseconds and ends, to check it runs; F12 saves one at any time.
-// Keys: arrows or WASD move, Enter or Space is A, Backspace is B, X is X (scan again), V is Y (list or covers), Q and
-// E or Page Up and Page Down are LB and RB, Escape ends it. A gamepad works as on the console. When Lumen asks for text,
+// Keys: arrows or WASD move, Enter or Space is A, Backspace is B, X is X (a favorite), V is Y (favorites or every game),
+// Q and E or Page Up and Page Down are LB and RB (the kinds of game), Tab is Start (Settings), Escape ends it. A gamepad works as on the console. When Lumen asks for text,
 // as the console's on-screen keyboard would, the keyboard types it, shown in the window's title: Enter gives it, and
 // Escape cancels.
 #include <chrono>
@@ -53,7 +53,7 @@ uint32_t read_keyboard()
 		{ SDL_SCANCODE_S, LM_IN_DOWN }, { SDL_SCANCODE_LEFT, LM_IN_LEFT }, { SDL_SCANCODE_A, LM_IN_LEFT },
 		{ SDL_SCANCODE_RIGHT, LM_IN_RIGHT }, { SDL_SCANCODE_D, LM_IN_RIGHT }, { SDL_SCANCODE_RETURN, LM_IN_A },
 		{ SDL_SCANCODE_KP_ENTER, LM_IN_A }, { SDL_SCANCODE_SPACE, LM_IN_A }, { SDL_SCANCODE_BACKSPACE, LM_IN_B },
-		{ SDL_SCANCODE_X, LM_IN_X }, { SDL_SCANCODE_V, LM_IN_Y },
+		{ SDL_SCANCODE_X, LM_IN_X }, { SDL_SCANCODE_V, LM_IN_Y }, { SDL_SCANCODE_TAB, LM_IN_START },
 		{ SDL_SCANCODE_Q, LM_IN_LB }, { SDL_SCANCODE_PAGEUP, LM_IN_LB }, { SDL_SCANCODE_E, LM_IN_RB },
 		{ SDL_SCANCODE_PAGEDOWN, LM_IN_RB },
 	};
