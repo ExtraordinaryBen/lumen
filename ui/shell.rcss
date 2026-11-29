@@ -104,6 +104,11 @@ body {
 	color: #0e1420;
 }
 
+/* The game in the disc drive: amber where the others are teal. */
+.row.disc.selected {
+	background-color: #e8a33c;
+}
+
 #empty {
 	display: none;
 	padding: 8dp 16dp;
@@ -181,6 +186,14 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	opacity: 0.75;
 	transform-origin: center;
 	transition: transform opacity border-color 0.15s cubic-out;
+}
+
+.cell.disc .cover {
+	border-color: #7a5a24;
+}
+
+.cell.disc.selected .cover {
+	border-color: #e8a33c;
 }
 
 .cell.selected .cover {

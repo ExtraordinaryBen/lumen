@@ -113,18 +113,32 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     scanning, and the games should look the same as before. Then Scan for games, in Settings, scans again: the time in
     `games scanned in` should now be much shorter than the first scan's, as unchanged `.xex` files aren't read again.
 12. **Exit, and a hard power-off.** "Exit to the Xbox dashboard" ends Lumen. With DashLaunch's default set to Lumen,
-    it may come straight back to Lumen; note what happens. Then, with Lumen on screen right after pressing X on
-    Games, switch the console off at the power button, start Lumen again, and check the log has no `db:` lines
+    it may come straight back to Lumen; note what happens. Then, with Lumen on screen right after Scan for games
+    in Settings, switch the console off at the power button, start Lumen again, and check the log has no `db:` lines
     (or, if it does, that it set `lumen.db` aside and scanned again).
+13. **The Guide.** Press the Guide button on the games, during a copy in Files, and in the text editor: the Guide
+    should show over Lumen, which keeps drawing under it, and the controller shouldn't move Lumen while it's open.
+    The first opening may hold a frame up for a couple of seconds. Close it and carry on. Then open it once more and
+    leave through its Xbox Home: Lumen should end cleanly, back to the dashboard. If a plugin starts a game while the
+    Guide is open, the log says `launch: ..., once the Guide closes`, and the game starts only after it's closed.
+14. **A game disc.** Put an Xbox 360 game disc in: within a few seconds a notification says `Disc: <name>` (or "Xbox
+    360 disc" when the title isn't known yet), the game comes first in the games, highlighted amber rather than teal,
+    and System's Disc drive row gives its title ID. Choose it: the game should start from the disc. Take it out: "The
+    disc is out". Try an original Xbox disc too, which should give its name, and a DVD or data disc ("isn't a game").
+    Send the log's `disc:` and `launch:` lines, and say how long the disc took to show.
 
 ## Known gaps
 
 - Retail games' `.xex` files are encrypted, so they show their title IDs but are named after their folders.
-- Launching a package hasn't been tried on a console yet (step 6).
+- Launching a package hasn't been tried on a console yet (step 6), nor reading or starting a game disc (step 14).
 - Fetching covers on the console (step 9) is untried there; `tools/fetch_covers.py` does the same on a PC
   (docs/UI.md, "Covers").
 
 ## To do on the console later
+
+- **Whether the disc tray is open.** Lumen tells a disc from no disc, but not an open tray from an empty one: the SMC
+  knows, and it waits on the same `HalSendSMCMessage` as the temperatures below. Once that's there, System's Disc
+  drive row can say "tray open", and the disc can show as soon as the tray closes.
 
 - **Temperatures and the console's model, on the System page.** They come from the SMC, through the kernel's
   `HalSendSMCMessage`, which xsdk doesn't import yet, so for now System says "not available". To do:

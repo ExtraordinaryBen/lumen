@@ -210,6 +210,9 @@ int lm_db_save_games(lm_db *db, const lm_library *library)
 	int result = statement ? 0 : -1;
 	for (size_t i = 0; statement && i < library->count && result == 0; i++) {
 		const lm_game *game = &library->games[i];
+		/* The disc comes and goes; it's never cached. */
+		if (game->kind == LM_GAME_DISC)
+			continue;
 		sqlite3_bind_text(statement, 1, game->path, -1, SQLITE_STATIC);
 		sqlite3_bind_text(statement, 2, lm_game_kind_name(game->kind), -1, SQLITE_STATIC);
 		sqlite3_bind_text(statement, 3, game->dir, -1, SQLITE_STATIC);

@@ -177,7 +177,8 @@ struct Shell::State {
 		for (size_t i = 0; i < page.count; i++) {
 			const lm_item& item = page.items[i];
 			rows[i] = { item.label, item.detail };
-			rml += "<div class=\"row\" id=\"r" + std::to_string(i) + "\"><div class=\"label\">" + escape(item.label) +
+			rml += Rml::String("<div class=\"row") + (IsDisc(page, i) ? " disc" : "") + "\" id=\"r" + std::to_string(i) +
+				"\"><div class=\"label\">" + escape(item.label) +
 				"</div><div class=\"detail\">" + escape(item.detail) + "</div></div>";
 		}
 		SetText("list", rml);
@@ -192,6 +193,7 @@ struct Shell::State {
 				continue;
 			rows[i] = { item.label, item.detail };
 			if (Rml::Element* row = Get(id_of("r", i))) {
+				row->SetClass("disc", IsDisc(page, i));
 				row->GetChild(0)->SetInnerRML(escape(item.label));
 				row->GetChild(1)->SetInnerRML(escape(item.detail));
 			}
@@ -200,8 +202,17 @@ struct Shell::State {
 
 	const lm_game* GameOf(const lm_page& page, size_t index)
 	{
+		if (page.kind != LM_PAGE_GAMES)
+			return nullptr;
 		const int game = index < page.count ? page.items[index].arg : -1;
 		return game >= 0 && (size_t)game < app->library.count ? &app->library.games[game] : nullptr;
+	}
+
+	// The game in the disc drive, which is highlighted in its own colour.
+	bool IsDisc(const lm_page& page, size_t index)
+	{
+		const lm_game* game = GameOf(page, index);
+		return game && game->kind == LM_GAME_DISC;
 	}
 
 	void FillCovers(const lm_page& page)
@@ -216,7 +227,8 @@ struct Shell::State {
 		for (size_t i = 0; i < page.count; i++) {
 			if (const lm_game* game = GameOf(page, i))
 				cell_game[i] = (int)(game - app->library.games);
-			rml += "<div class=\"cell\" id=\"c" + std::to_string(i) + "\"><div class=\"cover\" id=\"v" + std::to_string(i) + "\"></div></div>";
+			rml += Rml::String("<div class=\"cell") + (IsDisc(page, i) ? " disc" : "") + "\" id=\"c" + std::to_string(i) +
+				"\"><div class=\"cover\" id=\"v" + std::to_string(i) + "\"></div></div>";
 		}
 		SetText("cover-row", rml);
 	}
@@ -413,7 +425,8 @@ struct Shell::State {
 		if (covers) {
 			const lm_game* game = GameOf(page, index);
 			SetText("cover-title", game ? escape(game->name) : "");
-			SetText("cover-count", std::to_string(index + 1) + " of " + std::to_string(page.count));
+			SetText("cover-count", Rml::String(IsDisc(page, index) ? "Disc \xC2\xB7 " : "") + std::to_string(index + 1) + " of " +
+				std::to_string(page.count));
 			ShowCovers(index);
 			if (!remade)
 				CentreRow(false);

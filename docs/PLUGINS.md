@@ -27,12 +27,12 @@ Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` r
 | `lumen.notify(...)` | a notification on screen for 4 s |
 | `lumen.now()` | milliseconds since a fixed point, for timing |
 | `lumen.address()` | the console's IP address, or nil |
-| `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package; `path` is the file `lumen.launch` takes, the `default.xex` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
+| `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package, or `"disc"` for the game in the disc drive, which comes and goes; `path` is the file `lumen.launch` takes, the `default.xex` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
 | `lumen.title(id)` | a title's name from Lumen's database, or nil; `id` is eight hex digits or a number |
 | `lumen.set_title(id, name)` | names a title: stored in `lumen.db`, and the library renamed; true, or nil and why. A name a game's `.xex` or package gives never replaces it |
 | `lumen.list(path)` | a folder: `{ { name, dir = true/false, size }, ... }`, or nil and why |
 | `lumen.mkdir(path)` | makes a folder (its parent must be there); true when it's there, made or as it was, or nil and why |
-| `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't |
+| `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't. While the Guide is open it waits for it to close, as ending under it hangs the console |
 | `lumen.menu(label, fn)` | adds an entry to Settings (Start on the games), above Lumen's own; `fn()` runs when it's chosen |
 
 ### HTTP and HTTPS

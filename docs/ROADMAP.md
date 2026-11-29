@@ -16,6 +16,9 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
    - Done on a PC, console run pending: the main screen is the games, the favorites (X makes one, Y shows every
      game) as covers or a list, LB and RB going through the kinds of game; Start opens Settings, the menu for the
      rest (the plugins' entries, Files, Plugins, System, scanning, the settings, Exit).
+   - Done on a PC, console run pending: game discs (an Xbox 360 or original Xbox game in the drive, first in the
+     games and highlighted amber), and launches and exits held while the Guide is open, as ending under it hangs the
+     console.
    - Done on a PC, console run pending: a file manager (Files): copy, move, rename, delete and new folders, several
      at once, the copying on a thread of its own with its progress shown; and a text editor, line by line through
      the on-screen keyboard.

@@ -26,6 +26,8 @@ typedef enum lm_game_kind {
 	LM_GAME_GOD,
 	LM_GAME_ARCADE,
 	LM_GAME_XBOX,
+	/* The game in the disc drive (lm_disc.c): first in the list, and never kept in the cache. */
+	LM_GAME_DISC,
 } lm_game_kind;
 
 typedef struct lm_game {
@@ -67,11 +69,14 @@ int lm_library_add_root(lm_library *library, const char *root);
  * from it then. Names and icons the files give go to the database. Returns the count, names resolved and sorted. */
 size_t lm_library_scan(lm_library *library);
 /* Each game's name from the database (or its file, or its folder) and whether it's a favorite, then the list sorted
- * by name, ignoring case. */
+ * by name, ignoring case, the disc first. */
 void lm_library_resolve(lm_library *library);
 void lm_library_free(lm_library *library);
+/* The disc's game put in the list in place of the one there was, or taken out (disc NULL); names resolved and the
+ * list sorted again. */
+void lm_library_set_disc(lm_library *library, const lm_game *disc);
 
-/* "xex", "god", "arcade" or "xbox", as plugins see it; and what to call it on screen. */
+/* "xex", "god", "arcade", "xbox" or "disc", as plugins see it; and what to call it on screen. */
 const char *lm_game_kind_name(lm_game_kind kind);
 const char *lm_game_kind_label(lm_game_kind kind);
 /* The kind a name from lm_game_kind_name gives; LM_GAME_XEX for one it doesn't know. */

@@ -86,8 +86,8 @@ static int c_launch(lua_State *L)
 {
 	const char *path = luaL_checkstring(L, 1);
 	char error[LM_LABEL_BYTES];
-	lm_log("launch: %s, for a plugin", path);
-	if (lm_launch(path, error, sizeof error) == 0) {
+	lm_log("launch: for a plugin");
+	if (lm_app_launch(lua_of(L)->app, path, error, sizeof error) == 0) {
 		lua_pushboolean(L, 1);
 		return 1;
 	}

@@ -92,6 +92,16 @@ int lm_temperatures(float celsius[4])
 	return -1;
 }
 
+int lm_system_ui_open(void)
+{
+	return xsdk_system_ui_open();
+}
+
+const char *lm_disc_root(void)
+{
+	return "dvd:\\";
+}
+
 /* Text from XAM's on-screen keyboard: asked once, then polled once a frame, as XAM shows its dialogs only while the
  * title keeps presenting. */
 

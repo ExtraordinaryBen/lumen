@@ -14,5 +14,7 @@ extern char host_text_title[128];
 extern char host_text_initial[1024];
 void host_text_reply(const char *text);
 void host_text_cancel(void);
+/* Whether lm_system_ui_open says the Guide is showing: lumen_host's guide-open and guide-close steps set it. */
+extern int host_system_ui;
 
 #endif

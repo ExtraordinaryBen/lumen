@@ -159,3 +159,16 @@ int lm_text_answer(char *text, size_t text_bytes)
 	text_state = 0;
 	return state;
 }
+
+int host_system_ui;
+
+int lm_system_ui_open(void)
+{
+	return host_system_ui;
+}
+
+const char *lm_disc_root(void)
+{
+	const char *root = getenv("LUMEN_DISC");
+	return root && root[0] ? root : NULL;
+}

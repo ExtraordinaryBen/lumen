@@ -139,6 +139,7 @@ struct lm_db;
 struct lm_browse;
 struct lm_files;
 struct lm_editor;
+struct lm_disc;
 struct lm_app;
 
 /* What to do with text asked for (lm_app_ask_text): text is NULL when it was cancelled; arg and path as given. */
@@ -178,6 +179,13 @@ typedef struct lm_app {
 	/* The file manager's (lm_files.c) and the text editor's (lm_editor.c). */
 	struct lm_files *files;
 	struct lm_editor *editor;
+	/* The disc drive, watched (lm_disc.c); NULL on a PC without one. What was in it last, an lm_disc_kind. */
+	struct lm_disc *disc;
+	int disc_kind;
+	/* The Guide or a dialog of XAM's is showing (lm_system_ui_open): a launch or an exit waits for it to close. */
+	int system_ui;
+	char pending_launch[LM_PATH_BYTES];
+	int pending_exit;
 	/* Text being asked for: until it's given, the buttons do nothing. */
 	struct {
 		int active;
@@ -211,6 +219,11 @@ int lm_app_set_title(lm_app *app, uint32_t title_id, const char *name);
  * with NULL when it's cancelled or can't be asked; arg and path are passed through. */
 void lm_app_ask_text(lm_app *app, const char *title, const char *initial, size_t max_bytes, lm_text_done done, int arg,
 	const char *path);
+/* Starts the .xex or package at path, ending Lumen: at once, or once the Guide closes when it's showing, as ending
+ * under it hangs the console. 0 when started or waiting; -1 with why in error. */
+int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes);
+/* Ends Lumen, back to the dashboard: at once, or once the Guide closes. */
+void lm_app_exit(lm_app *app);
 /* The library scanned again, with a notification of how many games were found. */
 void lm_app_rescan(lm_app *app);
 /* As if the buttons were pressed this frame, for tests. */

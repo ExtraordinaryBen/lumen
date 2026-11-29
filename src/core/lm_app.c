@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "lm_db.h"
+#include "lm_disc.h"
 #include "lm_editor.h"
 #include "lm_files.h"
 #include "lm_folders.h"
@@ -162,6 +163,9 @@ static size_t categories(const lm_app *app, int out[5])
 
 static int shown(const lm_app *app, const lm_game *game)
 {
+	/* The disc, whenever there's one. */
+	if (game->kind == LM_GAME_DISC)
+		return 1;
 	return (app->show_all || game->favorite) && (app->category < 0 || (int)game->kind == app->category);
 }
 
@@ -218,6 +222,10 @@ static void toggle_favorite(lm_app *app, lm_page *page)
 	if (index < 0 || (size_t)index >= app->library.count)
 		return;
 	lm_game *game = &app->library.games[index];
+	if (game->kind == LM_GAME_DISC) {
+		lm_app_notify(app, "A disc can't be a favorite");
+		return;
+	}
 	game->favorite = !game->favorite;
 	if (app->db && lm_db_set_favorite(app->db, game->path, game->favorite) != 0)
 		lm_log("db: the favorite couldn't be saved");
@@ -310,6 +318,19 @@ static void open_system(lm_app *app)
 	if (lm_address(text, sizeof text) != 0)
 		snprintf(text, sizeof text, "no network");
 	lm_page_add(page, "IP address", text, LM_ACT_NONE, 0);
+	lm_disc_info disc = { 0 };
+	if (app->disc)
+		lm_disc_current(app->disc, &disc);
+	if (app->disc == NULL)
+		snprintf(text, sizeof text, "none");
+	else if (disc.kind == LM_DISC_NONE)
+		snprintf(text, sizeof text, "no disc");
+	else if (disc.kind == LM_DISC_OTHER)
+		snprintf(text, sizeof text, "a disc that isn't a game");
+	else
+		snprintf(text, sizeof text, "%s game, %08X", disc.kind == LM_DISC_360 ? "an Xbox 360" : "an original Xbox",
+			(unsigned)disc.title_id);
+	lm_page_add(page, "Disc drive", text, LM_ACT_NONE, 0);
 	/* Each drive plugged in, and on a PC the one Lumen's folder is on. */
 	int first = 1;
 	for (size_t i = 0; i <= lm_drive_count; i++) {
@@ -446,8 +467,7 @@ static void activate(lm_app *app, lm_page *page)
 			break;
 		const lm_game *game = &app->library.games[item.arg];
 		char error[LM_LABEL_BYTES];
-		lm_log("launch: %s", game->path);
-		if (lm_launch(game->path, error, sizeof error) != 0) {
+		if (lm_app_launch(app, game->path, error, sizeof error) != 0) {
 			char text[LM_LABEL_BYTES + 32];
 			snprintf(text, sizeof text, "Can't start %s: %s", game->name, error);
 			lm_app_notify(app, text);
@@ -461,8 +481,7 @@ static void activate(lm_app *app, lm_page *page)
 		open_system(app);
 		break;
 	case LM_ACT_EXIT:
-		lm_log("exit: to the Xbox dashboard");
-		lm_exit();
+		lm_app_exit(app);
 		break;
 	default:
 		if (!lm_settings_activate(app, page, &item) && !lm_files_activate(app, page, &item) &&
@@ -643,6 +662,7 @@ int lm_app_init(lm_app *app, const char *base)
 	for (size_t i = 0; i < app->library.count; i++)
 		if (app->library.games[i].favorite)
 			app->show_all = 0;
+	app->disc = lm_disc_open(lm_disc_root());
 	app->lua = lm_lua_open(app);
 	if (app->lua) {
 		lm_lua_load_plugins(app->lua);
@@ -652,6 +672,80 @@ int lm_app_init(lm_app *app, const char *base)
 	}
 	fill_games(app, games);
 	return 0;
+}
+
+int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes)
+{
+	if (app->system_ui) {
+		snprintf(app->pending_launch, sizeof app->pending_launch, "%s", path);
+		lm_log("launch: %s, once the Guide closes", path);
+		return 0;
+	}
+	lm_log("launch: %s", path);
+	return lm_launch(path, error, error_bytes);
+}
+
+void lm_app_exit(lm_app *app)
+{
+	if (app->system_ui) {
+		app->pending_exit = 1;
+		lm_log("exit: once the Guide closes");
+		return;
+	}
+	lm_log("exit: to the Xbox dashboard");
+	lm_exit();
+}
+
+/* What's in the disc drive changed: its game put in the library, or taken out, and a notification. */
+static void disc_changed(lm_app *app, const lm_disc_info *info)
+{
+	const int had = app->disc_kind != LM_DISC_NONE;
+	app->disc_kind = info->kind;
+	if (info->kind == LM_DISC_360 || info->kind == LM_DISC_XBOX) {
+		lm_game game;
+		memset(&game, 0, sizeof game);
+		snprintf(game.path, sizeof game.path, "%s", info->path);
+		snprintf(game.dir, sizeof game.dir, "%s", lm_disc_root());
+		snprintf(game.folder, sizeof game.folder, "%s", info->kind == LM_DISC_360 ? "Xbox 360 disc" : "Xbox disc");
+		snprintf(game.given_name, sizeof game.given_name, "%s", info->name);
+		game.title_id = info->title_id;
+		game.media_id = info->media_id;
+		game.version = info->version;
+		game.disc_number = info->disc_number;
+		game.disc_count = info->disc_count;
+		lm_library_set_disc(&app->library, &game);
+	} else {
+		lm_library_set_disc(&app->library, NULL);
+	}
+	library_changed(app);
+	char text[LM_LABEL_BYTES + 16];
+	if (info->kind == LM_DISC_360 || info->kind == LM_DISC_XBOX)
+		snprintf(text, sizeof text, "Disc: %s", app->library.games[0].name);
+	else if (info->kind == LM_DISC_OTHER)
+		snprintf(text, sizeof text, "The disc in the drive isn't a game");
+	else if (had)
+		snprintf(text, sizeof text, "The disc is out");
+	else
+		return;
+	lm_log("disc: %s", text);
+	lm_app_notify(app, text);
+}
+
+/* A launch or an exit asked for while the Guide showed, done once it's closed. */
+static void after_guide(lm_app *app)
+{
+	if (app->system_ui)
+		return;
+	if (app->pending_launch[0]) {
+		char path[LM_PATH_BYTES], error[LM_LABEL_BYTES];
+		snprintf(path, sizeof path, "%s", app->pending_launch);
+		app->pending_launch[0] = '\0';
+		if (lm_app_launch(app, path, error, sizeof error) != 0)
+			lm_app_notify(app, error);
+	} else if (app->pending_exit) {
+		app->pending_exit = 0;
+		lm_app_exit(app);
+	}
 }
 
 void lm_app_ask_text(lm_app *app, const char *title, const char *initial, size_t max_bytes, lm_text_done done, int arg,
@@ -687,6 +781,11 @@ static int poll_ask(lm_app *app)
 void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 {
 	app->now_ms = now_ms;
+	app->system_ui = lm_system_ui_open();
+	after_guide(app);
+	lm_disc_info disc;
+	if (app->disc && lm_disc_poll(app->disc, &disc))
+		disc_changed(app, &disc);
 	/* While text is asked for, the platform's keyboard has the controller; buttons held then don't press after. */
 	if (poll_ask(app)) {
 		app->held = buttons;
@@ -727,6 +826,8 @@ void lm_app_free(lm_app *app)
 	lm_files_free(app);
 	lm_editor_free(app);
 	lm_library_free(&app->library);
+	lm_disc_close(app->disc);
+	app->disc = NULL;
 	lm_db_close(app->db);
 	app->db = NULL;
 }

@@ -252,6 +252,8 @@ static int by_name(const void *a, const void *b)
 {
 	const lm_game *left = a;
 	const lm_game *right = b;
+	if ((left->kind == LM_GAME_DISC) != (right->kind == LM_GAME_DISC))
+		return left->kind == LM_GAME_DISC ? -1 : 1;
 	const int order = strcasecmp(left->name, right->name);
 	return order ? order : strcmp(left->path, right->path);
 }
@@ -271,6 +273,12 @@ void lm_library_resolve(lm_library *library)
 size_t lm_library_scan(lm_library *library)
 {
 	lm_game *previous = library->games;
+	/* The disc isn't in the folders: it's kept as it was. */
+	lm_game disc;
+	int has_disc = 0;
+	for (size_t i = 0; i < library->count && !has_disc; i++)
+		if (previous[i].kind == LM_GAME_DISC)
+			disc = previous[i], has_disc = 1;
 	if (library->count > 1)
 		qsort(previous, library->count, sizeof *previous, by_path);
 	scan sc = { library, previous, library->count, 0, 0 };
@@ -279,18 +287,23 @@ size_t lm_library_scan(lm_library *library)
 	for (size_t i = 0; i < library->root_count; i++)
 		scan_root(&sc, library->roots[i]);
 	free(previous);
-	lm_library_resolve(library);
+	if (has_disc)
+		lm_library_set_disc(library, &disc);
+	else
+		lm_library_resolve(library);
 	return library->count;
 }
 
 const char *lm_game_kind_name(lm_game_kind kind)
 {
-	return kind == LM_GAME_GOD ? "god" : kind == LM_GAME_ARCADE ? "arcade" : kind == LM_GAME_XBOX ? "xbox" : "xex";
+	return kind == LM_GAME_GOD ? "god" : kind == LM_GAME_ARCADE ? "arcade" : kind == LM_GAME_XBOX ? "xbox"
+		: kind == LM_GAME_DISC ? "disc" : "xex";
 }
 
 const char *lm_game_kind_label(lm_game_kind kind)
 {
-	return kind == LM_GAME_GOD ? "Games on Demand" : kind == LM_GAME_ARCADE ? "Arcade" : kind == LM_GAME_XBOX ? "Xbox" : "";
+	return kind == LM_GAME_GOD ? "Games on Demand" : kind == LM_GAME_ARCADE ? "Arcade" : kind == LM_GAME_XBOX ? "Xbox"
+		: kind == LM_GAME_DISC ? "Disc" : "";
 }
 
 lm_game_kind lm_game_kind_from_name(const char *name)
@@ -298,7 +311,26 @@ lm_game_kind lm_game_kind_from_name(const char *name)
 	return strcmp(name, "god") == 0 ? LM_GAME_GOD
 		: strcmp(name, "arcade") == 0 ? LM_GAME_ARCADE
 		: strcmp(name, "xbox") == 0   ? LM_GAME_XBOX
+		: strcmp(name, "disc") == 0   ? LM_GAME_DISC
 					      : LM_GAME_XEX;
+}
+
+void lm_library_set_disc(lm_library *library, const lm_game *disc)
+{
+	size_t kept = 0;
+	for (size_t i = 0; i < library->count; i++)
+		if (library->games[i].kind != LM_GAME_DISC)
+			library->games[kept++] = library->games[i];
+	library->count = kept;
+	if (disc) {
+		lm_game *slot = next_slot(library);
+		if (slot) {
+			*slot = *disc;
+			slot->kind = LM_GAME_DISC;
+			library->count++;
+		}
+	}
+	lm_library_resolve(library);
 }
 
 void lm_library_free(lm_library *library)

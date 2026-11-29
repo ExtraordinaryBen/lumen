@@ -494,6 +494,61 @@ rm -f "$FM/linkdir"
 runfm start a down a down a b screen b screen b screen
 check "B goes up, the folder it came from selected, then to the drives, then closes" bash -c "grep -qE '^\|> stuff +folder' '$WORK/out' && last_screen() { awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out'; }; last_screen | grep -qx '|All games > Settings' "
 
+# The Guide: ending Lumen under it hangs the console, so a launch or an exit waits for it to close. guide-open and
+# guide-close stand in for it; a plugin's lumen.launch, from a timer, is held the same way.
+GUIDE="$WORK/guide"
+mkdir -p "$GUIDE/games/alpha"
+cp -r "$DIST/lib" "$GUIDE/"
+touch "$GUIDE/games/alpha/default.xex"
+HOST_BASE="$GUIDE" runlib_base guide-open a wait:100 screen guide-close
+check "a launch under the Guide waits for it to close" bash -c "grep -qF 'launch: $GUIDE/games/alpha/default.xex, once the Guide closes' '$WORK/out' && [ \$(grep -n '^+-' '$WORK/out' | head -1 | cut -d: -f1) -lt \$(grep -n '^launched:' '$WORK/out' | cut -d: -f1) ]"
+HOST_BASE="$GUIDE" runlib_base --lua "lumen.after(50, function() lumen.launch('$GUIDE/games/alpha/default.xex') end)" guide-open wait:200 screen guide-close
+check "so does a plugin's" bash -c "grep -qF 'once the Guide closes' '$WORK/out' && [ \$(grep -n '^+-' '$WORK/out' | head -1 | cut -d: -f1) -lt \$(grep -n '^launched:' '$WORK/out' | cut -d: -f1) ]"
+HOST_BASE="$GUIDE" runlib_base start guide-open up a wait:100 screen guide-close
+check "and Exit" bash -c "grep -qF 'exit: once the Guide closes' '$WORK/out' && grep -qF 'exit: to the Xbox dashboard' '$WORK/out'"
+
+# Discs: $LUMEN_DISC stands in for the drive on a PC, watched every 2 s, so these run in real time.
+DISCB="$WORK/discbase"
+DISC="$WORK/disc"
+mkdir -p "$DISCB/games/alpha" "$DISC"
+cp -r "$DIST/lib" "$DIST/ui" "$DISCB/"
+touch "$DISCB/games/alpha/default.xex"
+$MAKE_XEX "$DISC/default.xex" 4D53DD01 "Disc Game"
+rundisc() { LUMEN_DISC="$DISC" HOST_BASE="$DISCB" runlib_base "$@"; }
+rundisc real:2500 screen x y screen
+check "a game disc is listed first" bash -c "grep -qF 'notify: Disc: Disc Game' '$WORK/out' && grep -qE '^\|> Disc Game +Disc · 4D53DD01' '$WORK/out'"
+check "it can't be a favorite" has "notify: A disc can't be a favorite"
+check "and shows with the favorites too" bash -c "awk '/^\|Favorites/,/^\+\$/' '$WORK/out' | grep -q 'Disc Game'"
+rundisc real:2500 a
+check "A starts the disc's game" has "launched: $DISC/default.xex"
+rundisc real:2500 start down down a screen
+check "System says what's in the drive" bash -c "grep -qE 'Disc drive +an Xbox 360 game, 4D53DD01' '$WORK/out'"
+check "the disc isn't kept in the cache" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(c.execute('select count(*) from games where kind = ?', ('disc',)).fetchone()[0] != 0)\" '$DISCB/lumen.db'"
+rundisc real:2500 wait:100 pixel:600,138
+check "it's highlighted in amber, not teal" has "pixel 600,138 = FFE8A33C"
+rundisc --lua "lumen.after(2500, function() os.remove('$DISC/default.xex') end)" real:5500 screen
+check "taking it out takes it off" bash -c "grep -qF 'notify: The disc in the drive isn' '$WORK/out' && ! awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'Disc Game'"
+rmdir "$DISC"
+mkdir -p "$DISC"
+rundisc --lua "lumen.after(2500, function() os.rename('$DISC', '$DISC.out') end)" real:5500
+check "with the drive empty, the disc is out" has "notify: The disc is out"
+mv "$DISC.out" "$DISC"
+# An original Xbox disc: default.xbe, whose certificate gives the title ID and name.
+python3 -c '
+import struct, sys
+xbe = bytearray(0x400)
+xbe[0:4] = b"XBEH"
+struct.pack_into("<I", xbe, 0x104, 0x10000)
+struct.pack_into("<I", xbe, 0x118, 0x10200)
+struct.pack_into("<I", xbe, 0x208, 0x4D530064)
+name = "Halo Test".encode("utf-16-le")
+xbe[0x20C:0x20C + len(name)] = name
+open(sys.argv[1], "wb").write(xbe)
+' "$DISC/default.xbe"
+rundisc real:2500 screen start down down a screen
+check "an original Xbox disc gives its name" bash -c "grep -qF 'notify: Disc: Halo Test' '$WORK/out' && grep -qE '^\|> Halo Test +Disc · 4D530064' '$WORK/out'"
+check "and System says so" bash -c "grep -qE 'Disc drive +an original Xbox game, 4D530064' '$WORK/out'"
+
 # lumen.resolve: name lookups on threads of Lumen's own, waited for inside a task.
 RES="$WORK/resolve"
 mkdir -p "$RES"

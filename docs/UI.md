@@ -60,6 +60,12 @@ are no favorites yet. Its title says which, and which kind of game when only one
 | LB, RB | the kinds of game in turn: every kind, then Games on Demand, Arcade, Xbox and folder games, those there are |
 | Start | Settings, the menu for everything else |
 
+A game disc in the drive comes first in every view, favorites and kinds alike, its row or cover highlighted amber
+rather than teal and its caption "Disc · 1 of N" (src/core/lm_disc.c). It's an Xbox 360 game (`default.xex`, its
+title ID from the headers, its name from `lumen.db` when the title's known), or an original Xbox game (`default.xbe`,
+whose certificate gives its name). A notification says when one goes in or comes out, the drive looked at every 2
+s on a thread of its own; it can't be a favorite. On a PC, `$LUMEN_DISC` names a folder to stand in for the drive.
+
 ## Controls elsewhere
 
 | Button | |

@@ -445,8 +445,7 @@ static void file_action(lm_app *app, lm_page *page, int action)
 	case FILE_START: {
 		lm_app_close_page(app, page_id);
 		char error[LM_LABEL_BYTES];
-		lm_log("launch: %s", target);
-		if (lm_launch(target, error, sizeof error) != 0)
+		if (lm_app_launch(app, target, error, sizeof error) != 0)
 			lm_app_notify(app, error);
 		break;
 	}
