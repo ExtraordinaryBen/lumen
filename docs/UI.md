@@ -72,7 +72,17 @@ name can't. A game without a cover gets a card with its name, and with its title
 one, as `lumen:icon/<title ID>.png`, which Lumen's file interface makes in memory. The log says where each game's
 cover came from. Cases' shape, about 5:7 (300x420, say), looks right. Only covers
 within six places of the selected game are loaded, and ones more than ten places away are released, so a big library
-doesn't fill memory. Fetching covers from the internet is for later, as a plugin.
+doesn't fill memory.
+
+`tools/fetch_covers.py` fills `covers/` on a PC from XboxUnity's community covers, as archived on archive.org in
+2023, taking the title IDs from a `lumen.db` (copied off the console after Lumen has run there) or the command line:
+
+```bash
+python3 tools/fetch_covers.py covers --db lumen.db
+```
+
+It saves each as `covers/<title ID>.jpg`, skipping titles that already have one. Fetching them on the console, as a
+plugin, waits for HTTPS (docs/ROADMAP.md, milestone 4).
 
 ## On a PC
 

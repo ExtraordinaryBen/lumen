@@ -90,4 +90,5 @@ Each step below gives what the log or the screen should show. Run 1 to 9 on the 
 
 - Retail games' `.xex` files are encrypted, so they show their title IDs but are named after their folders.
 - Launching a package hasn't been tried on a console yet (step 6).
-- Covers come only from local files (docs/UI.md, "Covers").
+- Covers come only from local files; `tools/fetch_covers.py` fetches them on a PC, from a `lumen.db` copied off
+  the console (docs/UI.md, "Covers").
