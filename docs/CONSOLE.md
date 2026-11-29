@@ -115,3 +115,14 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
 - Launching a package hasn't been tried on a console yet (step 6).
 - Fetching covers on the console (step 9) is untried there; `tools/fetch_covers.py` does the same on a PC
   (docs/UI.md, "Covers").
+
+## To do on the console later
+
+- **Temperatures and the console's model, on the System page.** They come from the SMC, through the kernel's
+  `HalSendSMCMessage`, which xsdk doesn't import yet, so for now System says "not available". To do:
+  1. In xsdk: add `HalSendSMCMessage` to `imports/imports.txt` (its ordinal from Xenia's `xboxkrnl_table.inc`) and
+     declare it in `include/xsdk/kernel.h`.
+  2. On the console: find which SMC messages give the CPU, GPU, memory and board temperatures, and the model
+     (Xenon, Zephyr, Falcon, Jasper, Trinity, Corona), and check the values against another dashboard's.
+  3. In Lumen: fill in `lm_temperatures` in `src/xbox/platform.c`; the System page already shows what it returns.
+     Add the model as a System row too.
