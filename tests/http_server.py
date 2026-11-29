@@ -4,16 +4,46 @@ free port and HTTPS on another with the certificate and key given, and writes "<
 file once both listen. Runs until killed.
   http_server.py <ports file> <cert.pem> <key.pem>
 Paths: /hello (a body and an X-Test header), /echo (the method, the X-Thing header and the body back), /missing
-(404), /redirect (302 to /hello), /big (64 KB), /slow (answers after 5 s), /file (a small binary file)."""
+(404), /redirect (302 to /hello), /big (64 KB), /slow (answers after 5 s), /file (a small binary file); /dump/, laid
+out as the archive of XboxUnity's covers is, for plugins/covers: 58410001 has two covers, the official one 76 a PNG;
+4C410099 has none; 584111F0's one cover isn't an image; any other title isn't there."""
 import http.server
 import os
 import ssl
 import sys
 import threading
 import time
+import struct
+import zlib
 
 BIG = b"x" * (64 * 1024)
 FILE = bytes(range(256)) * 4
+
+
+def png(width, height, rgb):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = (b"\0" + bytes(rgb) * width) * height
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def listing(title_id, covers):
+    return ("[" + ",".join(
+        f'{{"titleid":"{title_id}","official":{official},"rating":{rating},'
+        f'"url":"http:\\/\\/XboxUnity.net\\/api\\/boxart\\/{cover}","uploaddate":"{date}"}}'
+        for cover, official, rating, date in covers) + "]").encode()
+
+
+DUMP = {
+    "/dump/58410001.json": listing("58410001", [(9, "false", '"5"', "2020-01-01 00:00:00"),
+                                                (76, "true", "null", "2011-02-20 00:00:00")]),
+    "/dump/58410001/76/front.png": png(5, 7, (200, 30, 30)),
+    "/dump/58410001/9/front.png": png(5, 7, (30, 30, 200)),
+    "/dump/4C410099.json": b"[]",
+    "/dump/584111F0.json": listing("584111F0", [(5, "true", '"4"', "2015-01-01 00:00:00")]),
+    "/dump/584111F0/5/front.png": b"<html>not an image</html>",
+}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -48,6 +78,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send(200, b"late")
         elif self.path == "/file":
             self.send(200, FILE, [("Content-Type", "application/octet-stream")])
+        elif self.path in DUMP:
+            self.send(200, DUMP[self.path])
         else:
             self.send(404, b"nope")
 

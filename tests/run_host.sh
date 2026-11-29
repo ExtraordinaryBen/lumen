@@ -400,6 +400,22 @@ end)' real:1500
 	rm -f "$NET/cacert.pem"
 	HOST_BASE="$NET" runlib_base a
 	check "without cacert.pem, the log says HTTPS will fail" has "http: no $NET/cacert.pem"
+
+	# plugins/covers on $PKG's games, from the test server's copy of the dump's layout. 4D5309F3 has a cover already.
+	mkdir -p "$PKG/plugins/covers" "$PKG/covers"
+	cp "$DIST/plugins/covers/main.lua" "$PKG/plugins/covers/"
+	echo "$H/dump/" >"$PKG/plugins/covers/source.txt"
+	cp "$DIST/ui/images/logo.png" "$PKG/covers/4D5309F3.png"
+	runpkg down a real:3000 screen
+	check "Fetch covers takes the official cover" bash -c "grep -qF '[covers] 58410001 Alpha Demand fetched cover 76' '$WORK/out' && test -s '$PKG/covers/58410001.png'"
+	check "and names the file after what the image is" bash -c "head -c 4 '$PKG/covers/58410001.png' | grep -q PNG"
+	check "a title with no covers is said so" has "[covers] 4C410099 Original Box not fetched no covers"
+	check "a title the copy hasn't is said so" has "[covers] 4D5309F0 Two Discs not fetched no covers"
+	check "something that isn't an image is left out" bash -c "grep -qF '[covers] 584111F0 Café Arcade not fetched not an image' '$WORK/out' && ! ls '$PKG/covers/' | grep -q 584111F0"
+	check "a title with a cover already isn't fetched again" lacks "4D5309F3 Plain Xex"
+	check "the page and log sum it up" bash -c "grep -qF 'Done: 1 fetched, 3 without one' '$WORK/out' && grep -qF 'notify: Covers: 1 fetched, 3 without one' '$WORK/out'"
+	runpkg a y wait:400 pixel:640,326
+	check "and the cover shows on the games' covers" has "pixel 640,326 = FFC81E1E"
 else
 	echo "SKIP: lumen.http's tests need openssl"
 fi

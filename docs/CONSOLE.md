@@ -37,7 +37,7 @@ To go back, remove that line (over FTP if need be) and reboot.
 ## First run: what to check
 
 Lumen writes `lumen.log` beside `lumen.xex`. Send it back after a run, and `lumen.db` too if the library looks wrong.
-Each step below gives what the log or the screen should show. Run 1 to 9 on the first start, then 10 and 11.
+Each step below gives what the log or the screen should show. Run 1 to 10 on the first start, then 11 and 12.
 
 1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.2.0 on xbox360, from game:\`,
    `lua: Lua 5.4.7 ready`, the two `rml: font ui/fonts/LatoLatin-...` lines and `ui: RmlUi 6.3, 1280x720`.
@@ -45,8 +45,8 @@ Each step below gives what the log or the screen should show. Run 1 to 9 on the 
    - A message on screen saying RmlUi, the fonts or `ui\shell.rml` failed: the `ui\` folder didn't come across
      whole, or the log's `ui:` or `render:` lines say what did.
 2. **Drawing.** The home page as on a PC (docs/UI.md): "Lumen" and its logo at the top left, a clock at the top
-   right, the menu as cards (Games with its count, Hello, Network check, Plugins, System, Exit), and the button hints
-   at the bottom. Text is smooth, not blocky, and the selected card has a teal border. Say if anything is missing,
+   right, the menu as a list (Games with its count, Fetch covers, Hello, Network check, Plugins, System, Exit), and
+   the button hints at the bottom. Text is smooth, not blocky, and the selected row has a teal bar behind it. Say if anything is missing,
    misplaced, the wrong colour, or flickers, and take a photo of the screen.
    - The log should have no `rml: error` or `rml: warning` lines, and no `render:` lines.
 3. **The controller.** Up, down, left, right and A move and choose. B goes back. Holding a direction repeats. LB and
@@ -68,7 +68,8 @@ Each step below gives what the log or the screen should show. Run 1 to 9 on the 
    you have: a folder game, a Games on Demand one, an arcade one and an original Xbox one. Lumen hands a package's
    file to the system's loader as it is, which is untested: if one doesn't start, send the log's
    `launch:` and `exit:` lines and say what the screen did.
-7. **Plugins.** `plugin hello: loaded` and `plugin netcheck: loaded`. Hello shows a clock that ticks each second.
+7. **Plugins.** `plugin covers: loaded`, `plugin hello: loaded` and `plugin netcheck: loaded`. Hello shows a clock
+   that ticks each second.
 8. **Sockets.** netcheck logs `PASS:`/`FAIL:` lines a few seconds after start, then `checks: <n> passed, <m> failed`.
    "Network check" on the home menu shows the same. These say what XAM's sockets do for a title:
    - `UDP broadcast send`: broadcasts leave the console (Game Share's discovery needs this).
@@ -78,13 +79,17 @@ Each step below gives what the log or the screen should show. Run 1 to 9 on the 
    - `HTTPS example.com` and `HTTPS refuses an expired certificate`: `lumen.http`, curl and Mbed TLS, with
      `cacert.pem` beside `lumen.xex`. Certificates are checked against the console's clock: if the first fails
      naming a certificate's date, check the clock in the console's settings.
-9. **How it runs.** Every 30 s the log has a `frames:` line: frame and update times, memory, textures and draws.
+9. **Fetching covers.** Once step 8's HTTPS checks pass, choose "Fetch covers" on the home menu. It lists each game
+   without a cover as it goes, and the log has a `[covers] <title ID> <name> fetched cover <n>` or `not fetched <why>`
+   line for each, then `covers: <n> fetched, <m> without one`. Leave Games and open it again, and press Y: the covers
+   show. Retail games (title IDs from their `.xex`) and packages are both covered.
+10. **How it runs.** Every 30 s the log has a `frames:` line: frame and update times, memory, textures and draws.
    Leave Lumen on the home page for a minute, then on the covers for a minute, scrolling, so the log has both.
    A frame of about 16.7 ms is 60 frames a second; "draws skipped" should stay 0.
-10. **Starting again.** Start Lumen a second time. The log should say `library: <n> games from lumen.db` instead of
+11. **Starting again.** Start Lumen a second time. The log should say `library: <n> games from lumen.db` instead of
     scanning, and the games should look the same as before. Then X on Games scans again: the time in
     `games scanned in` should now be much shorter than the first scan's, as unchanged `.xex` files aren't read again.
-11. **Exit, and a hard power-off.** "Exit to the Xbox dashboard" ends Lumen. With DashLaunch's default set to Lumen,
+12. **Exit, and a hard power-off.** "Exit to the Xbox dashboard" ends Lumen. With DashLaunch's default set to Lumen,
     it may come straight back to Lumen; note what happens. Then, with Lumen on screen right after pressing X on
     Games, switch the console off at the power button, start Lumen again, and check the log has no `db:` lines
     (or, if it does, that it set `lumen.db` aside and scanned again).
@@ -93,5 +98,5 @@ Each step below gives what the log or the screen should show. Run 1 to 9 on the 
 
 - Retail games' `.xex` files are encrypted, so they show their title IDs but are named after their folders.
 - Launching a package hasn't been tried on a console yet (step 6).
-- Covers come only from local files; `tools/fetch_covers.py` fetches them on a PC, from a `lumen.db` copied off
-  the console (docs/UI.md, "Covers").
+- Fetching covers on the console (step 9) is untried there; `tools/fetch_covers.py` does the same on a PC
+  (docs/UI.md, "Covers").

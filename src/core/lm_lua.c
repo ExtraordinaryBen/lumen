@@ -307,6 +307,20 @@ static int c_menu_changed(lua_State *L)
 	return 0;
 }
 
+/* mkdir(path): makes a folder; true when it's there, as made or as it was, or nil and why. */
+static int c_mkdir(lua_State *L)
+{
+	const char *path = luaL_checkstring(L, 1);
+	struct stat info;
+	if (mkdir(path, 0755) != 0 && (stat(path, &info) != 0 || !S_ISDIR(info.st_mode))) {
+		lua_pushnil(L);
+		lua_pushfstring(L, "%s: can't make the folder", path);
+		return 2;
+	}
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
 /* http_start(url, options): a request's id, or nil and why. options: method, body, headers ({ name = value }),
  * to, timeout_ms, max_bytes, follow (true unless false). */
 static int c_http_start(lua_State *L)
@@ -448,6 +462,7 @@ static const luaL_Reg primitives[] = {
 	{ "title", c_title },
 	{ "set_title", c_set_title },
 	{ "list", c_list },
+	{ "mkdir", c_mkdir },
 	{ "error", c_error },
 	{ "page_push", c_page_push },
 	{ "page_set", c_page_set },

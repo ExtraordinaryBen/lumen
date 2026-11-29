@@ -51,5 +51,5 @@ end)
 ## Not Aurora
 
 Lumen is its own dashboard. It uses no code, skins or names from Aurora, Freestyle Dash or XboxUnity, and doesn't run
-Aurora's scripts or skins. The one exception is cover art: `tools/fetch_covers.py` fetches XboxUnity's community
-covers, from their archive.org mirror, into `covers/`. None of that art is in Lumen itself.
+Aurora's scripts or skins. The one exception is cover art: the bundled covers plugin and `tools/fetch_covers.py` fetch
+XboxUnity's community covers, from their archive.org mirror, into `covers/`. None of that art is in Lumen itself.

@@ -81,8 +81,9 @@ doesn't fill memory.
 python3 tools/fetch_covers.py covers --db lumen.db
 ```
 
-It saves each as `covers/<title ID>.jpg`, skipping titles that already have one. Fetching them on the console, as a
-plugin, waits for HTTPS (docs/ROADMAP.md, milestone 4).
+It saves each as `covers/<title ID>.jpg`, skipping titles that already have one. On the console, the bundled covers
+plugin does the same: "Fetch covers" on the home menu, through `lumen.http`. A `source.txt` in its folder can name
+another copy laid out the same way. The covers page shows what it fetched; leave Games and open it again to see them.
 
 ## On a PC
 

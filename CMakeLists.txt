@@ -142,7 +142,8 @@ endif()
 
 # dist/Lumen: the folder as it goes on the console: ui/ (the page, its fonts and images), lib/ with LuaSocket's Lua
 # modules, the bundled plugins, and cacert.pem, the roots HTTPS is checked against.
-add_custom_command(TARGET ${MAIN_TARGET} POST_BUILD
+# A target of its own, run at every build, so a change to a plugin or the page reaches dist without a relink.
+add_custom_target(dist ALL
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${DIST}/lib/socket
 	COMMAND ${CMAKE_COMMAND} -E copy ${LUASOCKET_DIR}/socket.lua ${LUASOCKET_DIR}/ltn12.lua ${LUASOCKET_DIR}/mime.lua
 		${DIST}/lib/
@@ -153,8 +154,9 @@ add_custom_command(TARGET ${MAIN_TARGET} POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/lumen.ini.example ${CMAKE_SOURCE_DIR}/LICENSE
 		${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md ${CMAKE_SOURCE_DIR}/third_party/cacert/cacert.pem ${DIST}/
 	VERBATIM)
+add_dependencies(dist ${MAIN_TARGET})
 if(MAIN_BINARY)
-	add_custom_command(TARGET ${MAIN_TARGET} POST_BUILD
+	add_custom_command(TARGET dist POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy ${MAIN_BINARY} ${DIST}/
 		VERBATIM)
 endif()

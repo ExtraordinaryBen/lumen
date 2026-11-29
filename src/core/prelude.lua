@@ -13,6 +13,7 @@ local lumen = {
 	title = C.title,
 	set_title = C.set_title,
 	list = C.list,
+	mkdir = C.mkdir,
 }
 
 -- The plugin whose code is running, so a callback's errors are put down to the plugin that registered it.
