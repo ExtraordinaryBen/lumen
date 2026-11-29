@@ -17,7 +17,7 @@ stylesheet. docs/ROADMAP.md has what comes next.
 | PC: without a window for tests, in a window for trying it | `src/host/` | [docs/BUILDING.md](docs/BUILDING.md) |
 | Bundled plugins | `plugins/` | [docs/PLUGINS.md](docs/PLUGINS.md) |
 | UI: the page, its look, the shell, font engine, renderers | `ui/`, `src/ui/`, `src/*/render_*` | [docs/UI.md](docs/UI.md) |
-| Lua 5.4.7, LuaSocket 3.1.0, RmlUi 6.3, SQLite 3.54.1, stb (unmodified) | `third_party/` | THIRD_PARTY_NOTICES.md |
+| Lua 5.4.7, LuaSocket 3.1.0, RmlUi 6.3, SQLite 3.54.1, stb (unmodified); curl and Mbed TLS (xenosworks' ports) | `third_party/` | THIRD_PARTY_NOTICES.md |
 | LuaSocket and Lua on xsdk | `port/` | [docs/BUILDING.md](docs/BUILDING.md) |
 
 ## Quick start

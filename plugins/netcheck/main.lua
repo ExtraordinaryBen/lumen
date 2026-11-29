@@ -1,5 +1,5 @@
--- netcheck: LuaSocket on the console. At start-up it runs each check in a task and logs PASS or FAIL lines, so the log
--- alone says what works; "Network check" on the home menu shows the results and runs them again.
+-- netcheck: LuaSocket and lumen.http on the console. At start-up it runs each check in a task and logs PASS or FAIL
+-- lines, so the log alone says what works; "Network check" on the home menu shows the results and runs them again.
 
 local socket = require("socket")
 
@@ -106,6 +106,15 @@ local function check_dns()
 	record("DNS example.com", ip ~= nil, ip or err)
 end
 
+-- HTTPS through lumen.http, its certificates checked against cacert.pem: a good one, and an expired one refused.
+local function check_https()
+	local response, err = lumen.http("https://example.com/", { timeout_ms = 15000 })
+	record("HTTPS example.com", response ~= nil and response.status == 200,
+		response and ("status " .. response.status) or err)
+	response, err = lumen.http("https://expired.badssl.com/", { timeout_ms = 15000 })
+	record("HTTPS refuses an expired certificate", response == nil, response and ("status " .. response.status) or err)
+end
+
 local run_all
 
 local function refresh()
@@ -136,6 +145,8 @@ function run_all()
 		check_tcp(address, "on the LAN address")
 		refresh()
 		check_dns()
+		refresh()
+		check_https()
 	end
 	local passed = 0
 	for _, result in ipairs(results) do

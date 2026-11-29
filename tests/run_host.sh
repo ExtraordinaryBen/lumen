@@ -6,7 +6,8 @@ set -uo pipefail
 HOST=${1:?lumen_host}
 DIST=${2:?dist/Lumen}
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+SERVER_PID=""
+trap '[ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; rm -rf "$WORK"' EXIT
 failures=0
 
 check() { # name, then a command that must succeed
@@ -311,6 +312,97 @@ HOST_BASE="$UP" runlib_base a screen
 check "a schema 1 lumen.db is scanned again" has "library: 1 games scanned"
 check "and keeps a plugin's name over the package's" last_screen_has "Named by a Plugin"
 check "and its titles from .xex files, as from a file" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict(c.execute('select title_id,source from titles')); sys.exit(not (r[0x4D530777]=='file' and r[0x58410001]=='plugin'))\" '$UP/lumen.db'"
+
+# lumen.http against tests/http_server.py: HTTP, and HTTPS under a test CA made here, which the base trusts as its
+# cacert.pem. real: steps run frames by the PC's clock, as the requests take real time.
+if command -v openssl >/dev/null; then
+	NET="$WORK/net"
+	mkdir -p "$NET/certs"
+	cp -r "$DIST/lib" "$NET/"
+	C="$NET/certs"
+	openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$C/ca.key" -out "$C/ca.pem" \
+		-days 2 -subj "/CN=Lumen test CA" 2>/dev/null
+	openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout "$C/server.key" -out "$C/server.csr" \
+		-subj "/CN=localhost" 2>/dev/null
+	printf 'subjectAltName=DNS:localhost\n' >"$C/ext"
+	openssl x509 -req -in "$C/server.csr" -CA "$C/ca.pem" -CAkey "$C/ca.key" -CAcreateserial -out "$C/server.pem" \
+		-days 2 -extfile "$C/ext" 2>/dev/null
+	cp "$C/ca.pem" "$NET/cacert.pem"
+	python3 "$(dirname "$0")/http_server.py" "$WORK/ports" "$C/server.pem" "$C/server.key" &
+	SERVER_PID=$!
+	for _ in $(seq 50); do [ -s "$WORK/ports" ] && break; sleep 0.1; done
+	read -r HTTP_PORT HTTPS_PORT <"$WORK/ports"
+	H="http://localhost:$HTTP_PORT"
+	S="https://localhost:$HTTPS_PORT"
+	DOWNLOAD="$NET/download.bin"
+	HTTP_LUA="local H, S, D = '$H', '$S', '$DOWNLOAD'"'
+local function show(name, r, err)
+	if not r then lumen.log(name, "error", err) return end
+	local headers = r.headers["x-test"] or "-"
+	lumen.log(name, r.status, r.body and ("[" .. r.body .. "]") or "nobody", headers, r.url)
+end
+lumen.spawn(function()
+	show("get", lumen.http(H .. "/hello"))
+	show("post", lumen.http(H .. "/echo", { method = "POST", body = "the body", headers = { ["X-Thing"] = "thing" } }))
+	show("missing", lumen.http(H .. "/missing"))
+	show("redirect", lumen.http(H .. "/redirect"))
+	show("nofollow", lumen.http(H .. "/redirect", { follow = false }))
+	show("head", lumen.http(H .. "/hello", { method = "HEAD" }))
+	show("big", lumen.http(H .. "/big", { max_bytes = 1000 }))
+	local r = lumen.http(H .. "/big")
+	lumen.log("bigok", r and #r.body)
+	show("file", lumen.http(H .. "/file", { to = D }))
+	local f = io.open(D, "rb")
+	lumen.log("written", f and #f:read("a"), io.open(D .. ".part") == nil)
+	if f then f:close() end
+	show("file404", lumen.http(H .. "/missing", { to = D .. ".404" }))
+	lumen.log("file404 written", io.open(D .. ".404") ~= nil)
+	show("slow", lumen.http(H .. "/slow", { timeout_ms = 300 }))
+	show("refused", lumen.http("http://localhost:1/"))
+	show("ftp", lumen.http("ftp://localhost/"))
+	show("https", lumen.http(S .. "/hello"))
+	show("wronghost", lumen.http("https://127.0.0.1:'"$HTTPS_PORT"'/hello"))
+	lumen.log("http done")
+end)
+lumen.log("outside", pcall(lumen.http, H .. "/hello"))'
+	HOST_BASE="$NET" runlib_base --lua "$HTTP_LUA" real:5000
+	check "lumen.http gets a page, with its headers" has "lua: get 200 [hello] yes $H/hello"
+	check "a POST sends its body and headers" has "lua: post 200 [POST thing the body]"
+	check "a 404 is a response, not an error" has "lua: missing 404 [nope]"
+	check "redirects are followed" has "lua: redirect 200 [hello] yes $H/hello"
+	check "or not, when follow is false" has "lua: nofollow 302 []"
+	check "HEAD gets the headers without a body" has "lua: head 200 [] yes"
+	check "a body over max_bytes is an error" has "lua: big error the body is over 1000 bytes"
+	check "a 64 KB body comes back whole" has "lua: bigok 65536"
+	check "to= writes the body to a file, through a .part file" bash -c "grep -qF 'lua: file 200 nobody' '$WORK/out' && grep -qF 'lua: written 1024 true' '$WORK/out'"
+	check "but not for a status other than 2xx" bash -c "grep -qF 'lua: file404 404 nobody' '$WORK/out' && grep -qF 'lua: file404 written false' '$WORK/out'"
+	check "timeout_ms ends a slow request" bash -c "grep -E 'lua: slow error' '$WORK/out' | grep -qi 'timeout\|timed out'"
+	check "a refused connection is an error" has "lua: refused error"
+	check "only HTTP and HTTPS are allowed" has "lua: ftp error"
+	check "HTTPS works under a CA in cacert.pem" has "lua: https 200 [hello] yes $S/hello"
+	check "a certificate for another name is refused" has "lua: wronghost error"
+	check "lumen.http needs a task" bash -c "grep -F 'lua: outside false' '$WORK/out' | grep -q 'only inside lumen.spawn'"
+	check "and every request finishes" has "lua: http done"
+
+	cp "$DIST/cacert.pem" "$NET/cacert.pem"
+	HOST_BASE="$NET" runlib_base --lua "local S = '$S'"'
+lumen.spawn(function()
+	local r, err = lumen.http(S .. "/hello")
+	lumen.log("mozilla", r and r.status, err)
+	local slow = lumen.spawn(function() lumen.http("'"$H"'/slow") lumen.log("not cancelled") end)
+	lumen.sleep(100)
+	slow:cancel()
+	lumen.sleep(100)
+	lumen.log("cancelled")
+end)' real:1500
+	check "under Mozilla's roots alone, the test CA isn't trusted" bash -c "grep -F 'lua: mozilla nil' '$WORK/out' | grep -qi 'certificate'"
+	check "a cancelled task's request is dropped" bash -c "grep -qF 'lua: cancelled' '$WORK/out' && ! grep -qF 'not cancelled' '$WORK/out'"
+	rm -f "$NET/cacert.pem"
+	HOST_BASE="$NET" runlib_base a
+	check "without cacert.pem, the log says HTTPS will fail" has "http: no $NET/cacert.pem"
+else
+	echo "SKIP: lumen.http's tests need openssl"
+fi
 
 # LuaSocket, through the bundled netcheck plugin.
 mkdir -p "$WORK/base/plugins/netcheck"

@@ -71,6 +71,8 @@ end
 -- Tasks: coroutines the dashboard resumes each frame once they're due, so a plugin can wait without stopping it.
 
 local tasks = {}
+-- The task being resumed, for calls that wait on its behalf.
+local running_task = nil
 local Task = {}
 Task.__index = Task
 
@@ -115,6 +117,32 @@ function lumen.wait_socket(sock, writing, timeout_ms)
 	end
 end
 
+-- HTTP and HTTPS: requests running in Lumen's C side (lm_http.c), waited for inside a task. Those whose task has
+-- ended are cancelled at the next tick.
+
+local http_waiting = {}
+
+function lumen.http(url, options)
+	local _, main = coroutine.running()
+	if main or not running_task then
+		error("lumen.http works only inside lumen.spawn", 2)
+	end
+	assert(type(url) == "string", "lumen.http needs a URL")
+	local id, err = C.http_start(url, options or {})
+	if not id then
+		return nil, err
+	end
+	http_waiting[id] = running_task
+	while true do
+		local done, response, why = C.http_result(id)
+		if done then
+			http_waiting[id] = nil
+			return response, why
+		end
+		lumen.sleep(0)
+	end
+end
+
 function lumen.every(ms, fn)
 	return lumen.spawn(function()
 		while true do
@@ -132,8 +160,8 @@ function lumen.after(ms, fn)
 end
 
 local function resume(task, now)
-	local previous = current
-	current = task.plugin
+	local previous, previous_task = current, running_task
+	current, running_task = task.plugin, task
 	local ok, wake
 	if task.args then
 		local args = task.args
@@ -142,7 +170,7 @@ local function resume(task, now)
 	else
 		ok, wake = coroutine.resume(task.co)
 	end
-	current = previous
+	current, running_task = previous, previous_task
 	if not ok then
 		report(task.plugin, debug.traceback(task.co, wake))
 		task.cancelled = true
@@ -168,6 +196,12 @@ function lumen._tick()
 		end
 	end
 	tasks = kept
+	for id, task in pairs(http_waiting) do
+		if not task:running() then
+			C.http_cancel(id)
+			http_waiting[id] = nil
+		end
+	end
 end
 
 -- Pages: lists on the dashboard's stack. Items are { label = , detail = , action = function(item, page) }, or strings.

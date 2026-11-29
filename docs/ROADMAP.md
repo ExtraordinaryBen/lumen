@@ -14,7 +14,8 @@ Each milestone is a build tested on a console before the next starts.
    (temperatures, free space), screenshots.
 4. **Plugin system, part 2.** Native plugins: `.xex` DLLs loaded with `XexLoadImage`, exporting one versioned table of
    C functions, for what Lua can't do fast. More Lua API: games' actions (Y on a game), settings pages,
-   images, HTTPS through curl-xenon, permissions per plugin.
+   images, permissions per plugin.
+   - Done on a PC, console run pending: HTTP and HTTPS for plugins, `lumen.http`, on curl-xenon and mbedtls-xenon.
 5. **Game Share** as a plugin: its node as a native plugin and a system DLL for sharing while a game runs, and its
    UI as a Lua page.
 6. **Later.** Themes as RCSS stylesheets and RML layouts, title updates, a web interface, a plugin catalogue.

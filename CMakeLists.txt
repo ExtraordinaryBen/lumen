@@ -46,6 +46,44 @@ target_compile_definitions(sqlite PRIVATE SQLITE_OS_OTHER=1 SQLITE_THREADSAFE=0 
 	SQLITE_LIKE_DOESNT_MATCH_BLOBS SQLITE_MAX_EXPR_DEPTH=0)
 target_compile_options(sqlite PRIVATE -w)
 
+# Mbed TLS 3.6 and curl 8.23 as xenosworks ports them (mbedtls-xenon, curl-xenon), for lumen.http
+# (src/core/lm_http.c): a static libcurl for HTTP and HTTPS only, on TLS 1.2. Both platforms build them, so the tests
+# run the console's curl. On the console curl's CMake/xsdk.cmake sets its options; on a PC the same are set here. curl
+# takes Mbed TLS's own targets, which carry the configuration it's built with.
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+# Python is only for a configuration check whose script isn't copied here.
+set(CMAKE_DISABLE_FIND_PACKAGE_Python3 ON)
+add_subdirectory(third_party/mbedtls EXCLUDE_FROM_ALL)
+unset(CMAKE_DISABLE_FIND_PACKAGE_Python3)
+set(MBEDTLS_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/third_party/mbedtls/include CACHE PATH "" FORCE)
+set(MBEDTLS_LIBRARY mbedtls CACHE STRING "" FORCE)
+set(MBEDX509_LIBRARY mbedx509 CACHE STRING "" FORCE)
+set(MBEDCRYPTO_LIBRARY mbedcrypto CACHE STRING "" FORCE)
+set(CURL_DISABLE_INSTALL ON CACHE BOOL "" FORCE)
+# curl builds its manual when it finds Perl; the manual isn't copied here.
+set(CMAKE_DISABLE_FIND_PACKAGE_Perl ON)
+if(NOT XSDK)
+	foreach(option BUILD_CURL_EXE BUILD_SHARED_LIBS BUILD_TESTING BUILD_EXAMPLES BUILD_LIBCURL_DOCS BUILD_MISC_DOCS
+			ENABLE_CURL_MANUAL CURL_USE_OPENSSL CURL_USE_LIBPSL CURL_USE_LIBSSH2 CURL_USE_GSSAPI USE_NGHTTP2 USE_LIBIDN2
+			ENABLE_IPV6 ENABLE_UNIX_SOCKETS CURL_USE_PKGCONFIG)
+		set(${option} OFF CACHE BOOL "" FORCE)
+	endforeach()
+	foreach(option CURL_ZLIB CURL_BROTLI CURL_ZSTD)
+		set(${option} OFF CACHE STRING "" FORCE)
+	endforeach()
+	set(BUILD_STATIC_LIBS ON CACHE BOOL "" FORCE)
+	set(CURL_USE_MBEDTLS ON CACHE BOOL "" FORCE)
+	set(CURL_CA_BUNDLE "none" CACHE STRING "" FORCE)
+	set(CURL_CA_PATH "none" CACHE STRING "" FORCE)
+	foreach(feature DICT FILE FTP GOPHER IMAP IPFS LDAP LDAPS MQTT POP3 RTSP SMTP TELNET TFTP WEBSOCKETS PROXY COOKIES
+			NETRC ALTSVC HSTS)
+		set(CURL_DISABLE_${feature} ON CACHE BOOL "" FORCE)
+	endforeach()
+endif()
+add_subdirectory(third_party/curl EXCLUDE_FROM_ALL)
+
 # RmlUi 6.3 as released, its core only: no FreeType, as src/ui/ui_font.cpp is its font engine, and no samples.
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(RMLUI_FONT_ENGINE none CACHE STRING "" FORCE)
@@ -60,15 +98,15 @@ target_link_libraries(lumen_ui PUBLIC rmlui_core)
 set_target_properties(lumen_ui PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 target_compile_options(lumen_ui PRIVATE -Wall -Wextra -Werror)
 
-set(CORE_SOURCES src/core/lm_app.c src/core/lm_db.c src/core/lm_library.c src/core/lm_lua.c src/core/lm_stfs.c
-	src/core/lm_vfs.c src/core/lm_xex.c)
+set(CORE_SOURCES src/core/lm_app.c src/core/lm_db.c src/core/lm_http.c src/core/lm_library.c src/core/lm_lua.c
+	src/core/lm_stfs.c src/core/lm_vfs.c src/core/lm_xex.c)
 # Truncating to fit is how labels and names are cut throughout, so that warning is off.
 set(WARNINGS -Wall -Wextra -Werror -Wno-format-truncation)
 
 if(XSDK)
 	add_executable(lumen ${CORE_SOURCES} src/xbox/main.cpp src/xbox/render_xsdk.cpp src/xbox/platform.c src/xbox/syscalls.c)
 	target_include_directories(lumen PRIVATE src/core src/xbox)
-	target_link_libraries(lumen PRIVATE lumen_ui luasocket lua sqlite)
+	target_link_libraries(lumen PRIVATE lumen_ui luasocket lua sqlite CURL::libcurl)
 	set_target_properties(lumen PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen PRIVATE ${WARNINGS})
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -81,7 +119,7 @@ if(XSDK)
 else()
 	add_executable(lumen_host ${CORE_SOURCES} src/host/platform.c src/host/main.cpp src/host/render_soft.cpp)
 	target_include_directories(lumen_host PRIVATE src/core src/host)
-	target_link_libraries(lumen_host PRIVATE lumen_ui luasocket lua sqlite m)
+	target_link_libraries(lumen_host PRIVATE lumen_ui luasocket lua sqlite CURL::libcurl m)
 	set_target_properties(lumen_host PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen_host PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -94,7 +132,7 @@ else()
 	if(SDL3_FOUND)
 		add_executable(lumen_sdl ${CORE_SOURCES} src/host/platform.c src/host/sdl_main.cpp src/host/render_sdl.cpp)
 		target_include_directories(lumen_sdl PRIVATE src/core src/host)
-		target_link_libraries(lumen_sdl PRIVATE lumen_ui luasocket lua sqlite SDL3::SDL3 m)
+		target_link_libraries(lumen_sdl PRIVATE lumen_ui luasocket lua sqlite CURL::libcurl SDL3::SDL3 m)
 		set_target_properties(lumen_sdl PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 		target_compile_options(lumen_sdl PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	else()
@@ -103,7 +141,7 @@ else()
 endif()
 
 # dist/Lumen: the folder as it goes on the console: ui/ (the page, its fonts and images), lib/ with LuaSocket's Lua
-# modules, and the bundled plugins.
+# modules, the bundled plugins, and cacert.pem, the roots HTTPS is checked against.
 add_custom_command(TARGET ${MAIN_TARGET} POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${DIST}/lib/socket
 	COMMAND ${CMAKE_COMMAND} -E copy ${LUASOCKET_DIR}/socket.lua ${LUASOCKET_DIR}/ltn12.lua ${LUASOCKET_DIR}/mime.lua
@@ -113,7 +151,7 @@ add_custom_command(TARGET ${MAIN_TARGET} POST_BUILD
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/plugins ${DIST}/plugins
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/ui ${DIST}/ui
 	COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/lumen.ini.example ${CMAKE_SOURCE_DIR}/LICENSE
-		${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md ${DIST}/
+		${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md ${CMAKE_SOURCE_DIR}/third_party/cacert/cacert.pem ${DIST}/
 	VERBATIM)
 if(MAIN_BINARY)
 	add_custom_command(TARGET ${MAIN_TARGET} POST_BUILD

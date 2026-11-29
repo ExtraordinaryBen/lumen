@@ -12,6 +12,7 @@
 
 #include "lm_app.h"
 #include "lm_db.h"
+#include "lm_http.h"
 #include "lm_platform.h"
 #include "lm_xex.h"
 
@@ -36,6 +37,8 @@ struct lm_lua {
 	/* The lumen table, in the registry. */
 	int lumen;
 	unsigned periods;
+	/* For lumen.http; NULL when curl couldn't start. */
+	lm_http *http;
 };
 
 static struct lm_lua *lua_of(lua_State *L)
@@ -304,6 +307,137 @@ static int c_menu_changed(lua_State *L)
 	return 0;
 }
 
+/* http_start(url, options): a request's id, or nil and why. options: method, body, headers ({ name = value }),
+ * to, timeout_ms, max_bytes, follow (true unless false). */
+static int c_http_start(lua_State *L)
+{
+	const char *url = luaL_checkstring(L, 1);
+	luaL_checktype(L, 2, LUA_TTABLE);
+	lm_http *http = lua_of(L)->http;
+	if (http == NULL) {
+		lua_pushnil(L);
+		lua_pushstring(L, "HTTP isn't available");
+		return 2;
+	}
+	lm_http_options options = { 0 };
+	lua_getfield(L, 2, "method");
+	options.method = luaL_optstring(L, -1, NULL);
+	lua_getfield(L, 2, "body");
+	options.body = luaL_optlstring(L, -1, NULL, &options.body_bytes);
+	lua_getfield(L, 2, "to");
+	options.to = luaL_optstring(L, -1, NULL);
+	lua_getfield(L, 2, "timeout_ms");
+	options.timeout_ms = (long)luaL_optinteger(L, -1, 0);
+	lua_getfield(L, 2, "max_bytes");
+	const lua_Integer max_bytes = luaL_optinteger(L, -1, 0);
+	luaL_argcheck(L, max_bytes >= 0, 2, "max_bytes below 0");
+	options.max_bytes = (size_t)max_bytes;
+	lua_getfield(L, 2, "follow");
+	options.follow = lua_isnil(L, -1) || lua_toboolean(L, -1);
+	/* The headers as "Name: value" strings, kept on the stack until the request has copied them. */
+	const char *lines[32];
+	lua_getfield(L, 2, "headers");
+	if (!lua_isnil(L, -1)) {
+		luaL_checktype(L, -1, LUA_TTABLE);
+		const int headers = lua_gettop(L);
+		luaL_checkstack(L, (int)(sizeof lines / sizeof lines[0]) + 8, "headers");
+		lua_pushnil(L);
+		while (lua_next(L, headers) != 0) {
+			luaL_argcheck(L, options.header_count < sizeof lines / sizeof lines[0], 2, "more than 32 headers");
+			luaL_argcheck(L, lua_type(L, -2) == LUA_TSTRING, 2, "a header's name isn't a string");
+			/* key, value -> key, line: the line stays on the stack, under the key lua_next takes. */
+			luaL_tolstring(L, -1, NULL);
+			lua_pushfstring(L, "%s: %s", lua_tostring(L, -3), lua_tostring(L, -1));
+			lua_replace(L, -3);
+			lua_pop(L, 1);
+			lines[options.header_count++] = lua_tostring(L, -1);
+			lua_insert(L, -2);
+		}
+	}
+	options.headers = lines;
+	char error[160];
+	const int id = lm_http_start(http, url, &options, error, sizeof error);
+	if (id < 0) {
+		lua_pushnil(L);
+		lua_pushstring(L, error);
+		return 2;
+	}
+	lua_pushinteger(L, id);
+	return 1;
+}
+
+/* http_result(id): false while the request runs; true and its response, or true, nil and why, once it's done, when
+ * it's forgotten. */
+static int c_http_result(lua_State *L)
+{
+	const int id = (int)luaL_checkinteger(L, 1);
+	lm_http *http = lua_of(L)->http;
+	lm_http_result result;
+	const int state = http ? lm_http_poll(http, id, &result) : -1;
+	if (state == 0) {
+		lua_pushboolean(L, 0);
+		return 1;
+	}
+	lua_pushboolean(L, 1);
+	if (state < 0) {
+		lua_pushnil(L);
+		lua_pushstring(L, "no such request");
+		return 3;
+	}
+	if (result.error) {
+		lua_pushnil(L);
+		lua_pushstring(L, result.error);
+		lm_http_forget(http, id);
+		return 3;
+	}
+	lua_createtable(L, 0, 4);
+	lua_pushinteger(L, result.status);
+	lua_setfield(L, -2, "status");
+	if (result.body) {
+		lua_pushlstring(L, result.body, result.body_bytes);
+		lua_setfield(L, -2, "body");
+	}
+	lua_pushstring(L, result.url);
+	lua_setfield(L, -2, "url");
+	/* The headers, names in lower case; a name given more than once keeps the last. */
+	lua_newtable(L);
+	for (const char *line = result.headers; *line;) {
+		const char *end = strpbrk(line, "\r\n");
+		const size_t length = end ? (size_t)(end - line) : strlen(line);
+		const char *colon = memchr(line, ':', length);
+		if (colon && colon > line) {
+			luaL_Buffer name;
+			luaL_buffinit(L, &name);
+			for (const char *c = line; c < colon; c++)
+				luaL_addchar(&name, (char)(*c >= 'A' && *c <= 'Z' ? *c - 'A' + 'a' : *c));
+			luaL_pushresult(&name);
+			const char *value = colon + 1;
+			const char *value_end = line + length;
+			while (value < value_end && (*value == ' ' || *value == '\t'))
+				value++;
+			while (value_end > value && (value_end[-1] == ' ' || value_end[-1] == '\t'))
+				value_end--;
+			lua_pushlstring(L, value, (size_t)(value_end - value));
+			lua_settable(L, -3);
+		}
+		line += length;
+		while (*line == '\r' || *line == '\n')
+			line++;
+	}
+	lua_setfield(L, -2, "headers");
+	lm_http_forget(http, id);
+	return 2;
+}
+
+/* http_cancel(id): ends a request nobody is waiting for. */
+static int c_http_cancel(lua_State *L)
+{
+	lm_http *http = lua_of(L)->http;
+	if (http)
+		lm_http_forget(http, (int)luaL_checkinteger(L, 1));
+	return 0;
+}
+
 static const luaL_Reg primitives[] = {
 	{ "log", c_log },
 	{ "notify", c_notify },
@@ -320,6 +454,9 @@ static const luaL_Reg primitives[] = {
 	{ "page_selected", c_page_selected },
 	{ "page_close", c_page_close },
 	{ "menu_changed", c_menu_changed },
+	{ "http_start", c_http_start },
+	{ "http_result", c_http_result },
+	{ "http_cancel", c_http_cancel },
 	{ NULL, NULL },
 };
 
@@ -397,6 +534,15 @@ struct lm_lua *lm_lua_open(lm_app *app)
 	lua_pop(L, 1);
 	set_package_path(L, app->base);
 	lua_sethook(L, budget_hook, LUA_MASKCOUNT, HOOK_EVERY);
+	char cainfo[LM_PATH_BYTES], error[160];
+	struct stat info;
+	if (lm_path_join(cainfo, sizeof cainfo, app->base, "cacert.pem") == 0) {
+		lua->http = lm_http_open(cainfo, "Lumen/" LM_VERSION, error, sizeof error);
+		if (lua->http == NULL)
+			lm_log("http: %s", error);
+		else if (stat(cainfo, &info) != 0)
+			lm_log("http: no %s, so HTTPS can't check certificates and fails", cainfo);
+	}
 
 	if (luaL_loadbuffer(L, prelude, sizeof prelude - 1, "=prelude") != LUA_OK) {
 		lm_log("lua: the prelude didn't load: %s", lua_tostring(L, -1));
@@ -431,6 +577,7 @@ void lm_lua_close(struct lm_lua *lua)
 		return;
 	if (lua->L)
 		lua_close(lua->L);
+	lm_http_close(lua->http);
 	free(lua);
 }
 
@@ -493,6 +640,8 @@ void lm_lua_load_plugins(struct lm_lua *lua)
 
 void lm_lua_tick(struct lm_lua *lua)
 {
+	if (lua->http)
+		lm_http_perform(lua->http);
 	call_lumen(lua, "_tick", 0, 0);
 }
 

@@ -8,7 +8,7 @@ An RGH or JTAG Xbox 360 with DashLaunch, and a way to copy files to it (FTP or a
 
 1. Build `build/xbox/dist/Lumen` (docs/BUILDING.md), or take a release.
 2. Copy the whole `Lumen` folder to the console, for example to `Hdd:\Lumen\`. It holds `lumen.xex`, `lib\`, `ui\`,
-   `plugins\` and `lumen.ini.example`.
+   `plugins\`, `cacert.pem` and `lumen.ini.example`.
 3. Optionally copy `lumen.ini.example` to `lumen.ini` and list your game folders. Without it, Lumen looks in
    `hdd:\Games`, `hdd:\Apps`, `hdd:\Content\0000000000000000`, `usb0:\Games` and `usb1:\Games`. In those, a folder
    holding a `default.xex` is a game, and so is a Games on Demand, arcade or original Xbox package laid out as
@@ -75,6 +75,9 @@ Each step below gives what the log or the screen should show. Run 1 to 9 on the 
    - `TCP loopback round trip`: 127.0.0.1 works inside the console.
    - `TCP on the LAN address round trip`: a title can listen and be connected to.
    - `DNS example.com`: name lookups work (needs internet).
+   - `HTTPS example.com` and `HTTPS refuses an expired certificate`: `lumen.http`, curl and Mbed TLS, with
+     `cacert.pem` beside `lumen.xex`. Certificates are checked against the console's clock: if the first fails
+     naming a certificate's date, check the clock in the console's settings.
 9. **How it runs.** Every 30 s the log has a `frames:` line: frame and update times, memory, textures and draws.
    Leave Lumen on the home page for a minute, then on the covers for a minute, scrolling, so the log has both.
    A frame of about 16.7 ms is 60 frames a second; "draws skipped" should stay 0.

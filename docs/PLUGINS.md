@@ -20,7 +20,7 @@ Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` r
 
 | Call | What it does |
 | --- | --- |
-| `lumen.version`, `lumen.platform` | `"0.1.0"`; `"xbox360"` or `"host"` |
+| `lumen.version`, `lumen.platform` | `"0.2.0"`; `"xbox360"` or `"host"` |
 | `lumen.sep`, `lumen.base` | the path separator (`\` on the console); Lumen's folder |
 | `lumen.join(a, b, ...)` | paths joined with `lumen.sep` |
 | `lumen.log(...)` | a line in the log (`game:\lumen.log`), marked with the plugin's name |
@@ -33,6 +33,39 @@ Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` r
 | `lumen.list(path)` | a folder: `{ { name, dir = true/false, size }, ... }`, or nil and why |
 | `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't |
 | `lumen.menu(label, fn)` | adds an entry to the home menu, under Games; `fn()` runs when it's chosen |
+
+### HTTP and HTTPS
+
+`lumen.http(url, options)`, inside a task, makes a request and waits for it, while the dashboard carries on. It returns
+the response, or nil and why when none came (no connection, a refused certificate, a timeout). A response with any
+status is a response: check `status`.
+
+```lua
+lumen.spawn(function()
+	local response, err = lumen.http("https://example.com/data.json")
+	if not response then
+		return lumen.log("failed: " .. err)
+	end
+	lumen.log(response.status, response.headers["content-type"], #response.body)
+end)
+```
+
+| Option | |
+| --- | --- |
+| `method` | `"GET"` (the default), `"POST"`, `"HEAD"`, `"PUT"`, ... |
+| `body` | a string sent as the request's body |
+| `headers` | `{ ["Name"] = "value", ... }` |
+| `to` | a file to write the body to instead of returning it. It's written as `<to>.part` and renamed into place once all of it has come, and only for a 2xx status, so a failed download leaves what was there |
+| `timeout_ms` | the whole request's limit, 30 s by default |
+| `max_bytes` | the most of a body returned in memory, 16 MB by default; past it the request fails. Use `to` for more |
+| `follow` | `false` to return a redirect rather than follow it (up to 10 are followed) |
+
+The response: `status`, `body` (missing with `to`), `headers` (names in lower case) and `url` (after redirects).
+
+- HTTP and HTTPS only; HTTPS is TLS 1.2. Certificates are checked against `cacert.pem` beside `lumen.xex`, Mozilla's
+  roots, and against the console's clock, which has to be right: a wrong date fails every HTTPS request.
+- At most 16 requests run at once, across all plugins. A request whose task ends or is cancelled is dropped.
+- Requests send `User-Agent: Lumen/<version>`.
 
 ### Pages
 

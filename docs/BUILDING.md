@@ -62,6 +62,15 @@ aren't Lumen's. `ASAN_OPTIONS=detect_leaks=0` quietens them.
   `0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52`) and sqlite3.h (sha256
   `d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c`), from sqlite.org. It's built with
   `SQLITE_OS_OTHER`, and `src/core/lm_vfs.c` is its file layer on the console and the PC alike.
+- curl 8.23 and Mbed TLS 3.6.7 as xenosworks ports them for xsdk: the `xenon` branches of
+  [curl-xenon](https://github.com/xenosworks/curl-xenon) at `a6b70bd06820e1c625f47fe0e592e08c5daaa6b4` and
+  [mbedtls-xenon](https://github.com/xenosworks/mbedtls-xenon) at `591b04adbec4bc5582649601f4407506a610162b`, with
+  mbedtls-framework at `dde0c4a0e448a0552f18817dcea633bb851fd288`. Only what builds the libraries is copied: for curl,
+  `CMakeLists.txt`, `CMake/`, `include/`, `lib/`, `scripts/CMakeLists.txt` and its licence files; for Mbed TLS,
+  `CMakeLists.txt`, `cmake/`, `configs/`, `include/`, `library/`, `3rdparty/`, `pkgconfig/`, `framework/CMakeLists.txt`
+  and its licence. Each `docs/README-xsdk.md` is copied too. Both platforms build them, HTTP and HTTPS only, so the PC's
+  tests run the console's curl. `third_party/cacert/cacert.pem` is mbedtls-xenon's `programs/xsdk/cacert.pem`,
+  Mozilla's roots as of 2026-09-25.
 - stb_truetype.h, stb_image.h and stb_image_write.h: stb's commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799`.
 
 What the console needs is added from outside, in `port/`, so they can be updated by replacing the folders:
