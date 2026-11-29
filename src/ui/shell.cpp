@@ -143,6 +143,18 @@ struct Shell::State {
 			hint("a", "A", "open");
 			hint("b", "B", "up");
 			hint("x", "X", "mark");
+		} else if (page.kind == LM_PAGE_FILES) {
+			hint("a", "A", "open");
+			hint("b", "B", "up");
+			hint("x", "X", "mark");
+			hint("y", "Y", "actions");
+		} else if (page.kind == LM_PAGE_PROGRESS) {
+			hint("b", "B", "cancel");
+		} else if (page.kind == LM_PAGE_EDITOR) {
+			hint("a", "A", "edit line");
+			hint("b", "B", "close");
+			hint("x", "X", "save");
+			hint("y", "Y", "line");
 		} else {
 			hint("a", "A", "select");
 			if (page.kind != LM_PAGE_HOME)

@@ -3,7 +3,8 @@
 //   lumen_host --base <folder> [--lua <code>] <step>...
 // Steps: up, down, left, right, a, b, x, y, lb, rb, start, back (a press, then a frame); wait:<ms> (frames of 16 ms
 // until that much time has passed); real:<ms> (frames for that long by the PC's clock, a frame each 16 ms of it, for
-// what waits on the network); screen (prints the top page as text: the open pages' titles, its rows with '>'
+// what waits on the network); type:<text> and type-cancel (answer the question Lumen is asking for text, as the
+// console's keyboard would); screen (prints the top page as text: the open pages' titles, its rows with '>'
 // at the selected one, and the notifications showing); shot:<file.png> (the UI drawn in software, saved); and
 // pixel:<x>,<y> (what the UI drew there, as AARRGGBB). The UI starts only for a script with shot: or pixel: steps.
 #include <chrono>
@@ -139,6 +140,14 @@ int main(int argc, char** argv)
 			const uint64_t until = host_now_ms + strtoull(step + 5, nullptr, 10);
 			while (host_now_ms < until)
 				frame(0);
+		} else if (strncmp(step, "type:", 5) == 0 || strcmp(step, "type-cancel") == 0) {
+			if (!host_text_pending)
+				fprintf(stderr, "lumen_host: %s, but nothing asks for text\n", step);
+			if (step[4] == ':')
+				host_text_reply(step + 5);
+			else
+				host_text_cancel();
+			frame(0);
 		} else if (strncmp(step, "real:", 5) == 0) {
 			const auto start = std::chrono::steady_clock::now();
 			const auto length = std::chrono::milliseconds(strtoull(step + 5, nullptr, 10));

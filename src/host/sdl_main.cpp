@@ -4,7 +4,9 @@
 // The base, Lumen's folder (ui/, lib/, plugins/, lumen.ini, games/), defaults to dist/Lumen beside the program.
 // --shot saves the window after that many milliseconds and ends, to check it runs; F12 saves one at any time.
 // Keys: arrows or WASD move, Enter or Space is A, Backspace is B, X is X (scan again), V is Y (list or covers), Q and
-// E or Page Up and Page Down are LB and RB, Escape ends it. A gamepad works as on the console.
+// E or Page Up and Page Down are LB and RB, Escape ends it. A gamepad works as on the console. When Lumen asks for text,
+// as the console's on-screen keyboard would, the keyboard types it, shown in the window's title: Enter gives it, and
+// Escape cancels.
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -172,10 +174,48 @@ int main(int argc, char** argv)
 			lumen::FrameLog frames(10000);
 			uint64_t last = now_us();
 			bool running = true;
+			// Text being typed for lm_text_ask, as the title shows it.
+			bool typing = false;
+			// After typing, the keys are ignored until all are up, so the Enter that gave the text isn't an A too.
+			bool keys_quiet = false;
+			std::string typed;
+			auto show_typed = [&] {
+				SDL_SetWindowTitle(window, ("Lumen \xE2\x80\x94 " + std::string(host_text_title) + ": " + typed + "|").c_str());
+			};
+			auto stop_typing = [&] {
+				typing = false;
+				keys_quiet = true;
+				SDL_StopTextInput(window);
+				SDL_SetWindowTitle(window, "Lumen");
+			};
 			while (running && !host_exited && !host_launched[0]) {
+				if (host_text_pending && !typing) {
+					typing = true;
+					typed = host_text_initial;
+					SDL_StartTextInput(window);
+					show_typed();
+				}
 				SDL_Event event;
 				while (SDL_PollEvent(&event)) {
-					if (event.type == SDL_EVENT_QUIT) {
+					if (typing && event.type == SDL_EVENT_TEXT_INPUT) {
+						typed += event.text.text;
+						show_typed();
+					} else if (typing && event.type == SDL_EVENT_KEY_DOWN) {
+						if (event.key.scancode == SDL_SCANCODE_BACKSPACE && !typed.empty()) {
+							// A whole UTF-8 character.
+							size_t cut = typed.size() - 1;
+							while (cut > 0 && (typed[cut] & 0xC0) == 0x80)
+								cut--;
+							typed.erase(cut);
+							show_typed();
+						} else if (event.key.scancode == SDL_SCANCODE_RETURN || event.key.scancode == SDL_SCANCODE_KP_ENTER) {
+							host_text_reply(typed.c_str());
+							stop_typing();
+						} else if (event.key.scancode == SDL_SCANCODE_ESCAPE) {
+							host_text_cancel();
+							stop_typing();
+						}
+					} else if (event.type == SDL_EVENT_QUIT) {
 						running = false;
 					} else if (event.type == SDL_EVENT_GAMEPAD_ADDED && !pad) {
 						pad = SDL_OpenGamepad(event.gdevice.which);
@@ -193,7 +233,13 @@ int main(int argc, char** argv)
 				}
 				const uint64_t start = now_us();
 				host_now_ms = SDL_GetTicks();
-				lm_app_frame(&app, host_now_ms, read_keyboard() | read_gamepad(pad));
+				// While typing, the keys are text, not buttons.
+				uint32_t keys = typing ? 0 : read_keyboard();
+				if (keys_quiet) {
+					keys_quiet = keys != 0;
+					keys = 0;
+				}
+				lm_app_frame(&app, host_now_ms, keys | read_gamepad(pad));
 				shell.Update(host_now_ms);
 				const uint64_t updated = now_us();
 				SDL_SetRenderClipRect(renderer, nullptr);

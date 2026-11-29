@@ -169,7 +169,7 @@ check "a damaged covers.db is made again" bash -c "grep -q 'covers.db: .*made ag
 run down a a wait:300 shot:"$WORK/plugin.png"
 check "a plugin page with a notification draws without errors" bash -c "test -s '$WORK/plugin.png' && ! grep -qE 'rml: (error|warning)' '$WORK/out'"
 
-run up up up up a screen
+run up up up up up a screen
 check "the plugins page shows each plugin's state" bash -c "grep -q 'd_syntax' '$WORK/out' && grep -q 'loaded' '$WORK/out'"
 
 # The library from .xex headers, and lumen.db: a base of its own with games made by tests/make_xex.py.
@@ -334,18 +334,19 @@ check "and keeps a plugin's name over the package's" last_screen_has "Named by a
 check "and its titles from .xex files, as from a file" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict(c.execute('select title_id,source from titles')); sys.exit(not (r[0x4D530777]=='file' and r[0x58410001]=='plugin'))\" '$UP/lumen.db'"
 
 # System > Game folders: the scan folders on screen, a browser that adds several at once, and lumen.ini rewritten.
-# Home is Games, Plugins, System, Exit here, so "down down a" opens System, and "up a" its last item, Game folders.
+# Home is Games, Plugins, Files, System, Settings, Exit here, so "down down down a" opens System, and "up a" its last
+# item, Game folders.
 FOLD="$WORK/folders"
 mkdir -p "$FOLD/games/alpha" "$FOLD/more/one/g1" "$FOLD/more/two/g2"
 cp -r "$DIST/lib" "$FOLD/"
 touch "$FOLD/games/alpha/default.xex" "$FOLD/more/one/g1/default.xex" "$FOLD/more/two/g2/default.xex"
 printf '# my settings\nscan = %s/games\n# scan = usb0:\\Games\n' "$FOLD" >"$FOLD/lumen.ini"
 runfold() { HOST_BASE="$FOLD" runlib_base "$@"; }
-runfold down down a screen up a screen
+runfold down down down a screen up a screen
 check "System shows how many game folders there are" has "Game folders                             1 folder"
 check "Game folders lists each, with its games" bash -c "grep -qF 'Add folders...' '$WORK/out' && grep -qE '$FOLD/games +1 game' '$WORK/out'"
 # The browser: the drives (/ and Lumen's folder on a PC), then Lumen's folder, then more/, where X marks one and two.
-runfold down down a up a a screen down a screen down down a x down x screen lb a screen b screen
+runfold down down down a up a a screen down a screen down down a x down x screen lb a screen b screen
 check "the browser starts at the drives" bash -c "grep -qE '^\|> /\$' '$WORK/out' || grep -qE '^\|> / +\$' '$WORK/out'"
 check "a folder lists its folders, with Add this folder first" bash -c "grep -qE 'Add this folder +$FOLD\$' '$WORK/out' && grep -qE '^\|> games' '$WORK/out'"
 check "X marks folders, and an item adds those marked" bash -c "grep -qE '^\|  one +marked' '$WORK/out' && grep -qE '^\|> two +marked' '$WORK/out' && grep -qF 'Add 2 marked folders' '$WORK/out'"
@@ -356,23 +357,23 @@ check "lumen.ini gets the scan lines, the rest as it was" bash -c "[ \"\$(grep -
 runfold a screen
 check "the next start has the folders' games" has "library: 3 games from lumen.db"
 # B goes up a folder, selecting the one it came from, then to the drives, then closes the browser.
-runfold down down a up a a down a down down a b screen b screen b screen
+runfold down down down a up a a down a down down a b screen b screen b screen
 check "B goes up, the folder it came from selected" bash -c "grep -qE '^\|> more' '$WORK/out'"
 check "then to the drives, Lumen's folder selected" bash -c "grep -qE '^\|> $FOLD +\$' '$WORK/out' || grep -qE '^\|> $FOLD\$' '$WORK/out'"
 check "and at the drives B closes the browser" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'Home > System > Game folders\$'"
-runfold down down a up a a down a a up a
+runfold down down down a up a a down a a up a
 check "a folder scanned already isn't added again" has "notify: Those folders are scanned already"
 # Removing: A on a folder asks, Keep it selected; up and A removes it.
-runfold down down a up a down down down a screen up a screen
+runfold down down down a up a down down down a screen up a screen
 check "removing a folder asks first" bash -c "grep -qF 'Stop scanning $FOLD/more/two' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
 check "and removes it, saved" bash -c "grep -qF 'notify: No longer scanning $FOLD/more/two' '$WORK/out' && ! grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
-runfold down down a up a down a up a a up a screen
+runfold down down down a up a down a up a a up a screen
 check "with every folder removed, lumen.ini says so" bash -c "grep -qxF 'scan =' '$FOLD/lumen.ini' && ! grep -q '^scan = ' '$FOLD/lumen.ini'"
-runfold down down a screen
+runfold down down down a screen
 check "and the defaults don't come back at the next start" bash -c "grep -qF 'Game folders                             0 folders' '$WORK/out' && ! grep -qF 'library: $FOLD/games:' '$WORK/out'"
 
 # Settings: each a choice A moves on, saved to lumen.ini at once, and in effect then or at the next start. Home is
-# Games, Plugins, System, Settings, Exit here, so "up up a" opens Settings.
+# Games, Plugins, Files, System, Settings, Exit here, so "up up a" opens Settings.
 SET="$WORK/settings"
 mkdir -p "$SET/games/alpha"
 cp -r "$DIST/lib" "$SET/"
@@ -396,6 +397,74 @@ check "Game folders opens from Settings too" last_screen_has "Home > Settings > 
 printf 'clock = sundial\n' >>"$SET/lumen.ini"
 runset up up a screen
 check "a value it doesn't know is logged, and the default used" bash -c "grep -qF 'config: clock = sundial' '$WORK/out' && grep -qE 'Clock +24-hour' '$WORK/out'"
+
+# Files: the file manager and the text editor. Each group starts from a fresh folder. Home is Games, Plugins, Files,
+# ... here, so "down down a" opens Files and "down a" Lumen's folder, where games is selected and below it come stuff,
+# tool, big.txt, data.bin, empty.txt, lumen.db, notes.txt and plain.txt. Text is typed with type: steps.
+FM="$WORK/files"
+mkfm() {
+	rm -rf "$FM"
+	mkdir -p "$FM/games" "$FM/stuff/sub" "$FM/tool"
+	printf 'first line\r\n\tindented\r\nthird\r\n' >"$FM/notes.txt"
+	printf 'one\ntwo' >"$FM/plain.txt"
+	head -c 100 /dev/zero >"$FM/data.bin"
+	yes "a line of text to make this file too big to edit" | head -c 300000 >"$FM/big.txt"
+	: >"$FM/empty.txt"
+	echo hi >"$FM/stuff/sub/a.txt"
+	echo bee >"$FM/stuff/b.txt"
+	touch "$FM/tool/default.xex"
+}
+runfm() { HOST_BASE="$FM" runlib_base "$@"; }
+mkfm
+runfm down down a screen down a screen
+check "Files starts at the drives" bash -c "grep -qE '^\|> / +folder' '$WORK/out'"
+check "a folder lists its folders, then its files with their sizes" bash -c "grep -qE '^\|> games +folder' '$WORK/out' && grep -qE '^\|  notes.txt +30 bytes' '$WORK/out' && grep -qE '^\|  big.txt +293 KB' '$WORK/out' && grep -qF 'New folder' '$WORK/out'"
+runfm down down a down a down down down down a screen
+check "a file that isn't text isn't offered as text" bash -c "grep -qE '^\|> Copy' '$WORK/out' && ! grep -qF 'Open as text' '$WORK/out'"
+runfm down down a down a down down down a screen
+check "nor is one too big to edit" lacks "Open as text"
+# The editor: plain.txt's first line edited and saved, then its second deleted and saved.
+runfm down down a down a down down down down down down down down a screen a screen a type:uno x down y down down a x screen
+check "a text file opens as its lines" bash -c "grep -qE '^\|> one +1' '$WORK/out' && grep -qE '^\|  two +2' '$WORK/out'"
+check "A edits a line through the keyboard" has "asked: Line 1 [one]"
+check "X saves, keeping the file's endings" bash -c "[ \"\$(cat '$FM/plain.txt')\" = uno ] && ! grep -q \$'\r' '$FM/plain.txt'"
+check "Y deletes a line" bash -c "[ \"\$(wc -l <'$FM/plain.txt')\" = 0 ]"
+runfm down down a down a down down down down down down down a a a type:changed x
+printf 'changed\r\n\tindented\r\nthird\r\n' >"$WORK/expected"
+check "a CRLF file stays CRLF, its last newline kept" cmp -s "$FM/notes.txt" "$WORK/expected"
+mkfm
+runfm down down a down a down down down down down down down a a a type:changed b screen down a
+check "B with changes asks first" bash -c "grep -qF 'Unsaved changes' '$WORK/out' && grep -qF 'Close without saving' '$WORK/out'"
+check "closing without saving leaves the file" bash -c "head -1 '$FM/notes.txt' | grep -q '^first line'"
+runfm down down a down a down down down down down a a y a type:hello x
+check "Y adds a line to an empty file" bash -c "[ \"\$(cat '$FM/empty.txt')\" = hello ]"
+# Rename, cancelled then done; a new folder.
+runfm down down a down a down down down down down down down a down down down a type-cancel a down down down a type:renamed.txt screen
+check "a cancelled rename changes nothing, a done one renames" bash -c "grep -qE '^\|> renamed.txt' '$WORK/out' && test -f '$FM/renamed.txt' && ! test -e '$FM/notes.txt'"
+runfm down down a down a up a type:made screen
+check "New folder makes one and selects it" bash -c "grep -qE '^\|> made +folder' '$WORK/out' && test -d '$FM/made'"
+# Copy into the same folder: a name taken gets " (2)"; then that moved into games; then tool deleted.
+mkfm
+runfm down down a down a down x y a lb a real:800 screen
+check "X marks, Y offers its actions, Copy and Paste here copy it" bash -c "grep -qF 'notify: Copied 2 files' '$WORK/out' && cmp -s '$FM/stuff/b.txt' '$FM/stuff (2)/b.txt' && test -f '$FM/stuff (2)/sub/a.txt'"
+check "a name that's taken gets (2)" bash -c "grep -qE '^\|  stuff \(2\) +folder' '$WORK/out'"
+runfm down down a down a down down x y down a up up a lb a real:800
+check "Move and Paste here move it" bash -c "grep -qF 'notify: Moved 2 files' '$WORK/out' && test -f '$FM/games/stuff (2)/b.txt' && ! test -e '$FM/stuff (2)'"
+runfm down down a down a down down y down down down down a screen up a real:800
+check "deleting asks first, Keep it selected" bash -c "grep -qF 'it can'\''t be undone' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
+check "and then deletes" bash -c "grep -qF 'notify: Deleted 1 file' '$WORK/out' && ! test -e '$FM/tool'"
+mkfm
+runfm down down a down a down x y a a lb a real:800
+check "a folder can't be copied into itself" has "notify: Stopped: can't put $FM/stuff inside itself"
+runfm down down a down a down down a a down a
+check "a .xex can be started from its actions" has "launched: $FM/tool/default.xex"
+# On a PC, deleting a link to a folder deletes the link, never what it points to. It lists after games, as a folder.
+ln -s "$FM/stuff" "$FM/linkdir"
+runfm down down a down a down y down down down down a up a real:800
+check "deleting a link to a folder leaves the folder" bash -c "! test -e '$FM/linkdir' && test -f '$FM/stuff/b.txt'"
+rm -f "$FM/linkdir"
+runfm down down a down a down a b screen b screen b screen
+check "B goes up, the folder it came from selected, then to the drives, then closes" bash -c "grep -qE '^\|> stuff +folder' '$WORK/out' && last_screen() { awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out'; }; last_screen | grep -qx '|Home' "
 
 # lumen.resolve: name lookups on threads of Lumen's own, waited for inside a task.
 RES="$WORK/resolve"

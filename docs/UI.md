@@ -64,6 +64,36 @@ temperatures when the platform can read them, the IP address, each drive plugged
 and the drive Lumen's folder is on), Lumen's folder, the database, and Game folders (below). Sizes are in binary
 units: a GB is 1024 MB.
 
+## Files
+
+Files, on the home menu, is a file manager (src/core/lm_files.c). It starts at the drives (`hdd:\` and the rest; `/`
+and Lumen's folder on a PC) and lists a folder's folders, then its files with their sizes.
+
+| Button | |
+| --- | --- |
+| A | opens a folder; on a file, its actions |
+| Y | the actions for what's selected, or for every marked entry |
+| X | marks or unmarks an entry |
+| B | up a folder, the one left selected; at the drives, closes Files |
+
+The actions are Open (a folder), Open as text (a file of 256 KB at most with no zero bytes), Start it (a `.xex`), Copy,
+Move, Rename and Delete. Copy and Move put what they're given on a clipboard: open another folder and choose "Paste
+here" at the top of its list. A name taken there gets " (2)", and a folder can't go inside itself. Copying, moving
+and deleting run on a thread of their own (src/core/lm_fileops.c) behind a page showing the files and bytes done, B
+cancelling; a move within a drive is a rename, done at once. Delete asks first, with "Keep it" selected. Rename and
+"New folder" ask for the name with the on-screen keyboard; names follow FATX's rules: 42 characters at most, none of
+`\ / : * ? " < > |`.
+
+### The text editor
+
+Open as text shows a file as its lines (src/core/lm_editor.c). A edits the selected line with the on-screen keyboard,
+Y offers inserting a line above or below it or deleting it, X saves, and B closes, asking first when there are
+unsaved changes (the title has a `*`): save, close without saving, or keep editing. The file's line endings, LF or
+CRLF, and whether it ends in one, are kept. Lines over 1000 bytes are shown but can't be edited.
+
+On a PC, `lumen_sdl` takes the text from the PC's keyboard, shown in the window's title (Enter gives it, Escape
+cancels), and `lumen_host` from `type:<text>` and `type-cancel` steps.
+
 ## Settings
 
 Settings, on the home menu, lists Lumen's settings with their values; A moves one on to its next value, saved to

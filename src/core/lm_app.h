@@ -64,6 +64,20 @@ typedef enum lm_action {
 	/* The Settings page (lm_settings.c), and a setting on it, arg its lm_setting_id, moved on to its next value. */
 	LM_ACT_SETTINGS,
 	LM_ACT_SETTING,
+	/* The file manager (lm_files.c): its page; an entry, arg its index; pasting the clipboard; a new folder; one of a
+	 * file's actions, arg its lm_file_action; deleting, once confirmed. */
+	LM_ACT_FILES,
+	LM_ACT_FILE,
+	LM_ACT_FILE_PASTE,
+	LM_ACT_FILE_NEW_FOLDER,
+	LM_ACT_FILE_DO,
+	LM_ACT_FILE_DELETE,
+	/* The text editor (lm_editor.c): a line, arg its index; one of a line's actions, arg its lm_edit_action; saving
+	 * and closing; closing without saving. */
+	LM_ACT_EDIT_LINE,
+	LM_ACT_EDIT_DO,
+	LM_ACT_EDIT_SAVE_CLOSE,
+	LM_ACT_EDIT_DISCARD,
 } lm_action;
 
 typedef struct lm_item {
@@ -80,6 +94,12 @@ typedef enum lm_page_kind {
 	LM_PAGE_GAMES,
 	/* The folder browser: X marks a folder, B goes up. */
 	LM_PAGE_BROWSE,
+	/* The file manager: X marks, Y offers actions, B goes up. */
+	LM_PAGE_FILES,
+	/* A copy, move or delete running: B cancels it. */
+	LM_PAGE_PROGRESS,
+	/* The text editor: A edits a line, Y offers a line's actions, X saves, B closes. */
+	LM_PAGE_EDITOR,
 } lm_page_kind;
 
 typedef struct lm_page {
@@ -116,6 +136,12 @@ typedef struct lm_menu_entry {
 struct lm_lua;
 struct lm_db;
 struct lm_browse;
+struct lm_files;
+struct lm_editor;
+struct lm_app;
+
+/* What to do with text asked for (lm_app_ask_text): text is NULL when it was cancelled; arg and path as given. */
+typedef void (*lm_text_done)(struct lm_app *app, const char *text, int arg, const char *path);
 
 typedef struct lm_app {
 	/* Where Lumen's own files are: lib\, plugins\ and lumen.ini. */
@@ -144,6 +170,16 @@ typedef struct lm_app {
 	int settings[LM_SETTING_COUNT];
 	/* The folder browser's state while it's open (lm_folders.c). */
 	struct lm_browse *browse;
+	/* The file manager's (lm_files.c) and the text editor's (lm_editor.c). */
+	struct lm_files *files;
+	struct lm_editor *editor;
+	/* Text being asked for: until it's given, the buttons do nothing. */
+	struct {
+		int active;
+		lm_text_done done;
+		int arg;
+		char path[LM_PATH_BYTES];
+	} ask;
 } lm_app;
 
 /* Reads lumen.ini under base, scans the library, starts Lua and loads the plugins. 0 on success; the app runs even
@@ -166,6 +202,10 @@ void lm_page_changed(lm_page *page);
 lm_page *lm_app_top(lm_app *app);
 /* Names a title, as a plugin does: stored in the database, and the library renamed and sorted again. 0 on success. */
 int lm_app_set_title(lm_app *app, uint32_t title_id, const char *name);
+/* Asks for a line of text through the platform (the on-screen keyboard on the console), then calls done with it, or
+ * with NULL when it's cancelled or can't be asked; arg and path are passed through. */
+void lm_app_ask_text(lm_app *app, const char *title, const char *initial, size_t max_bytes, lm_text_done done, int arg,
+	const char *path);
 /* The library scanned again, with a notification of how many games were found. */
 void lm_app_rescan(lm_app *app);
 /* As if the buttons were pressed this frame, for tests. */

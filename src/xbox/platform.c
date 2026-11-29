@@ -92,6 +92,102 @@ int lm_temperatures(float celsius[4])
 	return -1;
 }
 
+/* Text from XAM's on-screen keyboard: asked once, then polled once a frame, as XAM shows its dialogs only while the
+ * title keeps presenting. */
+
+enum { TEXT_CHARS = 512 };
+
+static XAM_OVERLAPPED text_overlapped;
+static int text_asking;
+static uint16_t text_title[128], text_initial[TEXT_CHARS], text_typed[TEXT_CHARS + 1];
+static size_t text_max_bytes;
+
+/* UTF-8 as UTF-16, cut to fit out_chars with its terminating zero. */
+static void utf16_of(const char *in, uint16_t *out, size_t out_chars)
+{
+	size_t n = 0;
+	const unsigned char *p = (const unsigned char *)in;
+	while (*p && n + 2 < out_chars) {
+		uint32_t c = *p++;
+		int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+		c &= more == 3 ? 0x07 : more == 2 ? 0x0F : more == 1 ? 0x1F : 0x7F;
+		while (more-- > 0 && (*p & 0xC0) == 0x80)
+			c = c << 6 | (*p++ & 0x3F);
+		if (c >= 0x10000) {
+			c -= 0x10000;
+			out[n++] = (uint16_t)(0xD800 | c >> 10);
+			out[n++] = (uint16_t)(0xDC00 | (c & 0x3FF));
+		} else {
+			out[n++] = (uint16_t)c;
+		}
+	}
+	out[n] = 0;
+}
+
+/* UTF-16 as UTF-8, cut at a whole character to fit out_bytes. */
+static void utf8_of(const uint16_t *in, char *out, size_t out_bytes)
+{
+	size_t n = 0;
+	for (size_t i = 0; in[i]; i++) {
+		uint32_t c = in[i];
+		if (c >= 0xD800 && c < 0xDC00 && in[i + 1] >= 0xDC00 && in[i + 1] < 0xE000)
+			c = 0x10000 + ((c - 0xD800) << 10) + (in[++i] - 0xDC00);
+		char bytes[4];
+		size_t length;
+		if (c < 0x80) {
+			bytes[0] = (char)c, length = 1;
+		} else if (c < 0x800) {
+			bytes[0] = (char)(0xC0 | c >> 6), bytes[1] = (char)(0x80 | (c & 0x3F)), length = 2;
+		} else if (c < 0x10000) {
+			bytes[0] = (char)(0xE0 | c >> 12), bytes[1] = (char)(0x80 | (c >> 6 & 0x3F));
+			bytes[2] = (char)(0x80 | (c & 0x3F)), length = 3;
+		} else {
+			bytes[0] = (char)(0xF0 | c >> 18), bytes[1] = (char)(0x80 | (c >> 12 & 0x3F));
+			bytes[2] = (char)(0x80 | (c >> 6 & 0x3F)), bytes[3] = (char)(0x80 | (c & 0x3F)), length = 4;
+		}
+		if (n + length >= out_bytes)
+			break;
+		memcpy(out + n, bytes, length);
+		n += length;
+	}
+	out[n] = '\0';
+}
+
+int lm_text_ask(const char *title, const char *initial, size_t max_bytes)
+{
+	if (text_asking)
+		return -1;
+	uint32_t user = XSDK_XAM_USER_NONE;
+	char gamertag[XSDK_XAM_GAMERTAG_BYTES];
+	xsdk_xam_signed_in_user(&user, gamertag);
+	utf16_of(title, text_title, sizeof text_title / sizeof text_title[0]);
+	utf16_of(initial ? initial : "", text_initial, TEXT_CHARS);
+	memset(text_typed, 0, sizeof text_typed);
+	text_max_bytes = max_bytes;
+	const uint32_t returned = xsdk_xam_keyboard(user == XSDK_XAM_USER_NONE ? 0 : user, text_title, text_title,
+		text_initial, text_typed, TEXT_CHARS, &text_overlapped);
+	if (returned != ERROR_IO_PENDING) {
+		lm_log("text: XAM's keyboard didn't open: 0x%08X", (unsigned)returned);
+		return -1;
+	}
+	text_asking = 1;
+	return 0;
+}
+
+int lm_text_answer(char *text, size_t text_bytes)
+{
+	if (!text_asking)
+		return 0;
+	const uint32_t result = xsdk_xam_wait(&text_overlapped, 0, NULL);
+	if (result == ERROR_IO_INCOMPLETE)
+		return 0;
+	text_asking = 0;
+	if (result != ERROR_SUCCESS)
+		return -1;
+	utf8_of(text_typed, text, text_bytes < text_max_bytes ? text_bytes : text_max_bytes);
+	return 1;
+}
+
 /* Controllers: every one connected counts, the d-pad and the left stick both move. */
 
 uint32_t xbox_read_buttons(void)

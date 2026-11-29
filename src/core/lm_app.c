@@ -8,6 +8,8 @@
 #include <time.h>
 
 #include "lm_db.h"
+#include "lm_editor.h"
+#include "lm_files.h"
 #include "lm_folders.h"
 #include "lm_lua.h"
 #include "lm_settings.h"
@@ -138,6 +140,7 @@ static void fill_home(lm_app *app, lm_page *home)
 		lm_page_add(home, app->menu[i].label, "", LM_ACT_MENU, (int)i);
 	snprintf(detail, sizeof detail, "%u", (unsigned)app->plugin_count);
 	lm_page_add(home, "Plugins", detail, LM_ACT_PLUGINS, 0);
+	lm_page_add(home, "Files", "", LM_ACT_FILES, 0);
 	lm_page_add(home, "System", "", LM_ACT_SYSTEM, 0);
 	lm_page_add(home, "Settings", "", LM_ACT_SETTINGS, 0);
 	lm_page_add(home, "Exit to the Xbox dashboard", "", LM_ACT_EXIT, 0);
@@ -402,7 +405,8 @@ static void activate(lm_app *app, lm_page *page)
 		lm_exit();
 		break;
 	default:
-		if (!lm_settings_activate(app, page, &item))
+		if (!lm_settings_activate(app, page, &item) && !lm_files_activate(app, page, &item) &&
+			!lm_editor_activate(app, page, &item))
 			lm_folders_activate(app, page, &item);
 		break;
 	}
@@ -458,7 +462,7 @@ static void handle(lm_app *app, uint32_t pressed)
 	if (pressed & LM_IN_A)
 		activate(app, page);
 	else if (pressed & LM_IN_B) {
-		if (!lm_folders_back(app, page))
+		if (!lm_folders_back(app, page) && !lm_files_back(app, page) && !lm_editor_back(app, page))
 			go_back(app);
 	}
 	else if ((pressed & LM_IN_Y) && games) {
@@ -468,6 +472,13 @@ static void handle(lm_app *app, uint32_t pressed)
 		lm_app_rescan(app);
 	else if ((pressed & LM_IN_X) && page->kind == LM_PAGE_BROWSE)
 		lm_folders_mark(app, page);
+	else if (pressed & LM_IN_X) {
+		if (!lm_files_mark(app, page))
+			lm_editor_save_key(app, page);
+	} else if (pressed & LM_IN_Y) {
+		if (!lm_files_actions(app, page))
+			lm_editor_line_actions(app, page);
+	}
 }
 
 void lm_app_press(lm_app *app, uint32_t buttons)
@@ -564,9 +575,46 @@ int lm_app_init(lm_app *app, const char *base)
 	return 0;
 }
 
+void lm_app_ask_text(lm_app *app, const char *title, const char *initial, size_t max_bytes, lm_text_done done, int arg,
+	const char *path)
+{
+	if (app->ask.active || lm_text_ask(title, initial, max_bytes) != 0) {
+		lm_app_notify(app, "Can't ask for text now");
+		done(app, NULL, arg, path);
+		return;
+	}
+	app->ask.active = 1;
+	app->ask.done = done;
+	app->ask.arg = arg;
+	snprintf(app->ask.path, sizeof app->ask.path, "%s", path ? path : "");
+}
+
+/* The text asked for, once given; 1 while it's still being typed. */
+static int poll_ask(lm_app *app)
+{
+	if (!app->ask.active)
+		return 0;
+	char text[1024];
+	const int answer = lm_text_answer(text, sizeof text);
+	if (answer == 0)
+		return 1;
+	app->ask.active = 0;
+	char path[LM_PATH_BYTES];
+	snprintf(path, sizeof path, "%s", app->ask.path);
+	app->ask.done(app, answer == 1 ? text : NULL, app->ask.arg, path);
+	return 0;
+}
+
 void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 {
 	app->now_ms = now_ms;
+	/* While text is asked for, the platform's keyboard has the controller; buttons held then don't press after. */
+	if (poll_ask(app)) {
+		app->held = buttons;
+		if (app->lua)
+			lm_lua_tick(app->lua);
+		return;
+	}
 	uint32_t pressed = buttons & ~app->held;
 	const uint32_t repeating = buttons & REPEATING;
 	if (pressed & REPEATING)
@@ -577,6 +625,7 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 	}
 	app->held = buttons;
 	handle(app, pressed);
+	lm_files_frame(app);
 	if (app->lua)
 		lm_lua_tick(app->lua);
 	if (app->menu_dirty) {
@@ -596,6 +645,8 @@ void lm_app_free(lm_app *app)
 		free_page(app->stack[--app->depth]);
 	free(app->menu);
 	lm_folders_free(app);
+	lm_files_free(app);
+	lm_editor_free(app);
 	lm_library_free(&app->library);
 	lm_db_close(app->db);
 	app->db = NULL;

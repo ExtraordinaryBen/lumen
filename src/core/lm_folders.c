@@ -342,24 +342,12 @@ int lm_folders_back(lm_app *app, lm_page *page)
 	}
 	/* Up a folder: the name left, to select it there. A drive's root, or a starting folder on a PC, goes back to the
 	 * drives. */
-	char came_from[LM_PATH_BYTES] = "";
-	size_t length = strlen(b->path);
-	const char *start = strchr(b->path, ':');
-	const size_t root = start ? (size_t)(start - b->path) + 2 : 1;
-	if (length <= root || same_path(b->path, app->base)) {
+	char came_from[LM_PATH_BYTES] = "", parent[LM_PATH_BYTES];
+	if (same_path(b->path, app->base) || lm_path_parent(b->path, parent, sizeof parent, came_from, sizeof came_from) != 0) {
 		snprintf(came_from, sizeof came_from, "%s", b->path);
 		b->path[0] = '\0';
 	} else {
-		while (length > root && b->path[length - 1] == lm_sep)
-			b->path[--length] = '\0';
-		char *last = strrchr(b->path, lm_sep);
-		snprintf(came_from, sizeof came_from, "%s", last ? last + 1 : b->path);
-		if (last == NULL)
-			b->path[0] = '\0';
-		else if ((size_t)(last - b->path) + 1 <= root)
-			last[1] = '\0';
-		else
-			*last = '\0';
+		snprintf(b->path, sizeof b->path, "%s", parent);
 	}
 	list_entries(app, b);
 	fill_browse(app, page, came_from);

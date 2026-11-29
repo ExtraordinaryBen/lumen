@@ -112,3 +112,50 @@ int lm_temperatures(float celsius[4])
 	(void)celsius;
 	return -1;
 }
+
+int host_text_pending;
+char host_text_title[128];
+char host_text_initial[1024];
+/* 1 answered, -1 cancelled, 0 not yet. */
+static int text_state;
+static char text_reply[1024];
+static size_t text_max;
+
+int lm_text_ask(const char *title, const char *initial, size_t max_bytes)
+{
+	if (host_text_pending)
+		return -1;
+	snprintf(host_text_title, sizeof host_text_title, "%s", title);
+	snprintf(host_text_initial, sizeof host_text_initial, "%s", initial ? initial : "");
+	text_max = max_bytes < sizeof text_reply ? max_bytes : sizeof text_reply;
+	text_state = 0;
+	host_text_pending = 1;
+	printf("asked: %s [%s]\n", host_text_title, host_text_initial);
+	return 0;
+}
+
+void host_text_reply(const char *text)
+{
+	if (!host_text_pending)
+		return;
+	snprintf(text_reply, text_max ? text_max : sizeof text_reply, "%s", text);
+	text_state = 1;
+}
+
+void host_text_cancel(void)
+{
+	if (host_text_pending)
+		text_state = -1;
+}
+
+int lm_text_answer(char *text, size_t text_bytes)
+{
+	if (!host_text_pending || text_state == 0)
+		return 0;
+	const int state = text_state;
+	if (state == 1)
+		snprintf(text, text_bytes, "%s", text_reply);
+	host_text_pending = 0;
+	text_state = 0;
+	return state;
+}

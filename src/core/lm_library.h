@@ -76,5 +76,9 @@ lm_game_kind lm_game_kind_from_name(const char *name);
 
 /* dir and name joined with the platform's separator, as snprintf truncates; 0 when it fit. */
 int lm_path_join(char *out, size_t out_bytes, const char *dir, const char *name);
+/* path's folder into parent and its last name into name (either NULL when not wanted): "hdd:\\Games\\x" gives
+ * "hdd:\\Games" and "x", "hdd:\\Games" gives "hdd:\\" and "Games", "/x" gives "/" and "x". -1 for a drive's root,
+ * which has none. */
+int lm_path_parent(const char *path, char *parent, size_t parent_bytes, char *name, size_t name_bytes);
 
 #endif

@@ -31,6 +31,10 @@ extern const size_t lm_drive_count;
 void lm_kernel_version(char *text, size_t text_bytes);
 /* The memory free for Lumen, and the machine's; 0 when known. */
 int lm_memory(uint64_t *free_bytes, uint64_t *total_bytes);
+/* Asks for a line of text, up to max_bytes of UTF-8: the on-screen keyboard on the console. One question at a time;
+ * 0 when asked. lm_text_answer then gives 0 while it's being typed, 1 with the text, and -1 when it was cancelled. */
+int lm_text_ask(const char *title, const char *initial, size_t max_bytes);
+int lm_text_answer(char *text, size_t text_bytes);
 /* Temperatures in degrees Celsius: the CPU, the GPU, the memory and the board; 0 when read, -1 when this platform
  * can't yet. */
 int lm_temperatures(float celsius[4]);

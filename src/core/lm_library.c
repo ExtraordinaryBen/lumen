@@ -22,6 +22,31 @@ int lm_path_join(char *out, size_t out_bytes, const char *dir, const char *name)
 	return written >= 0 && (size_t)written < out_bytes ? 0 : -1;
 }
 
+int lm_path_parent(const char *path, char *parent, size_t parent_bytes, char *name, size_t name_bytes)
+{
+	/* The root: a drive's "hdd:\\", or "/". */
+	const char *colon = strchr(path, ':');
+	const size_t root = colon ? (size_t)(colon - path) + 2 : 1;
+	size_t length = strlen(path);
+	while (length > root && path[length - 1] == lm_sep)
+		length--;
+	if (length <= root)
+		return -1;
+	size_t last = length;
+	while (last > 0 && path[last - 1] != lm_sep)
+		last--;
+	if (last == 0)
+		return -1;
+	if (name)
+		snprintf(name, name_bytes, "%.*s", (int)(length - last), path + last);
+	if (parent) {
+		/* The separator kept when it's the root's. */
+		const size_t keep = last - 1 < root ? last : last - 1;
+		snprintf(parent, parent_bytes, "%.*s", (int)keep, path);
+	}
+	return 0;
+}
+
 int lm_library_add_root(lm_library *library, const char *root)
 {
 	if (library->root_count >= LM_MAX_ROOTS || strlen(root) >= LM_PATH_BYTES)

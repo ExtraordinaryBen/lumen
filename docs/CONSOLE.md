@@ -35,6 +35,8 @@ To go back, remove that line (over FTP if need be) and reboot.
 | X (on Games) | scan the game folders again |
 | Y (on Games) | the games as a list or as covers |
 | X, B (adding folders) | mark a folder, to add several at once; go up a folder |
+| X, Y, B (Files) | mark; the actions for what's selected or marked; go up a folder |
+| A, X, Y, B (editing text) | edit the line with the on-screen keyboard; save; a line's actions; close |
 
 ## First run: what to check
 
@@ -47,7 +49,8 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    - A message on screen saying RmlUi, the fonts or `ui\shell.rml` failed: the `ui\` folder didn't come across
      whole, or the log's `ui:` or `render:` lines say what did.
 2. **Drawing.** The home page as on a PC (docs/UI.md): "Lumen" and its logo at the top left, a clock at the top
-   right, the menu as a list (Games with its count, Fetch covers, Hello, Network check, Plugins, System, Settings, Exit), and
+   right, the menu as a list (Games with its count, Fetch covers, Hello, Network check, Plugins, Files, System, Settings,
+   Exit), and
    the button hints at the bottom. Text is smooth, not blocky, and the selected row has a teal bar behind it. Say if anything is missing,
    misplaced, the wrong colour, or flickers, and take a photo of the screen.
    - The log should have no `rml: error` or `rml: warning` lines, and no `render:` lines.
@@ -69,6 +72,10 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
      free of 512 MB, and Drives each plugged-in drive's free space, which should match the Xbox dashboard's (it
      counts in decimal GB, Lumen in binary, so Lumen's figures look about 7% smaller). Temperatures say "not
      available" for now.
+   - Files: open `hdd:\`, then Lumen's folder. Open `lumen.ini` as text, edit a line with the on-screen keyboard
+     (it should open with the line in it), and save with X. Make a folder with "New folder", copy a game's folder
+     into it (Y, Copy, open the new folder, Paste here) and watch the progress page, then delete the copy. Send the
+     log's `files:` and `editor:` lines, and say how fast the copy went.
    - Settings: change each setting once. The clock at the top right turns to "9:05 PM" style; the log has
      `config: <key> = <value>` for each; on the next start Games opens as you set it.
 5. **Covers.** On Games, Y shows the games as covers and moves with left and right; Y again goes back to the list.
