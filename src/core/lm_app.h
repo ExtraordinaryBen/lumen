@@ -49,6 +49,17 @@ typedef enum lm_action {
 	LM_ACT_PLUGINS,
 	LM_ACT_SYSTEM,
 	LM_ACT_EXIT,
+	/* The scan folders (lm_folders.c): their page; one of them, arg its index, asked whether to remove it; removing
+	 * it; the browser; a folder in the browser, arg its index; adding the browser's folder, or its marked ones. */
+	LM_ACT_FOLDERS,
+	LM_ACT_FOLDER,
+	LM_ACT_FOLDER_REMOVE,
+	LM_ACT_FOLDER_ADD,
+	LM_ACT_BROWSE_ENTER,
+	LM_ACT_BROWSE_ADD_HERE,
+	LM_ACT_BROWSE_ADD_MARKED,
+	/* Closes the page it's on. */
+	LM_ACT_CLOSE,
 } lm_action;
 
 typedef struct lm_item {
@@ -63,6 +74,8 @@ typedef enum lm_page_kind {
 	LM_PAGE_HOME,
 	/* The library: each item's arg is its game's index, and it can show as covers. */
 	LM_PAGE_GAMES,
+	/* The folder browser: X marks a folder, B goes up. */
+	LM_PAGE_BROWSE,
 } lm_page_kind;
 
 typedef struct lm_page {
@@ -98,6 +111,7 @@ typedef struct lm_menu_entry {
 
 struct lm_lua;
 struct lm_db;
+struct lm_browse;
 
 typedef struct lm_app {
 	/* Where Lumen's own files are: lib\, plugins\ and lumen.ini. */
@@ -120,6 +134,10 @@ typedef struct lm_app {
 	uint64_t repeat_at_ms;
 	/* The games page shows covers rather than a list (Y switches). */
 	int covers;
+	/* lumen.ini has scan lines, even an empty one: then its folders are used, not the defaults. */
+	int scan_set;
+	/* The folder browser's state while it's open (lm_folders.c). */
+	struct lm_browse *browse;
 } lm_app;
 
 /* Reads lumen.ini under base, scans the library, starts Lua and loads the plugins. 0 on success; the app runs even
@@ -142,6 +160,8 @@ void lm_page_changed(lm_page *page);
 lm_page *lm_app_top(lm_app *app);
 /* Names a title, as a plugin does: stored in the database, and the library renamed and sorted again. 0 on success. */
 int lm_app_set_title(lm_app *app, uint32_t title_id, const char *name);
+/* The library scanned again, with a notification of how many games were found. */
+void lm_app_rescan(lm_app *app);
 /* As if the buttons were pressed this frame, for tests. */
 void lm_app_press(lm_app *app, uint32_t buttons);
 

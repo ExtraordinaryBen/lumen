@@ -54,8 +54,17 @@ The cover row's overflow must stay hidden: the shell scrolls it itself, easing t
 | LB, RB | eight up or down |
 | A | choose |
 | B | back |
-| X | on the games: scan the folders again |
+| X | on the games: scan the folders again; adding folders: mark one |
 | Y | on the games: the list or the covers |
+
+## Game folders
+
+System > Game folders lists the folders the games are looked for in, each with how many games it has, and
+"Add folders...", a browser of the drives (`hdd:\`, `usb0:\` and the rest; `/` and Lumen's folder on a PC) that shows
+only folders. A opens a folder and B goes up. "Add this folder" adds the one open; X marks folders, here or anywhere
+else, and "Add N marked folders" adds them all. A on a listed folder asks whether to stop scanning it. Each change is
+saved to `lumen.ini`, its other lines left as they were, and the games are scanned again (src/core/lm_folders.c).
+With every folder removed, `lumen.ini` has `scan =`, so the defaults don't come back.
 
 ## Covers
 

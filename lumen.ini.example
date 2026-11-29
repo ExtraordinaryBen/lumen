@@ -2,7 +2,8 @@
 
 # Folders to look for games in, one per line. In each, a folder holding a default.xex is a game, and so is a Games on
 # Demand, arcade or original Xbox package laid out as <title ID>\<type>\<file>, there or in a folder in it. With no
-# scan lines, Lumen looks in hdd:\Games, hdd:\Apps, hdd:\Content\0000000000000000, usb0:\Games and usb1:\Games.
+# scan lines, Lumen looks in hdd:\Games, hdd:\Apps, hdd:\Content\0000000000000000, usb0:\Games and usb1:\Games;
+# "scan =" alone means none. System > Game folders changes these lines on screen, leaving the rest of the file.
 scan = hdd:\Games
 scan = hdd:\Apps
 scan = hdd:\Content\0000000000000000

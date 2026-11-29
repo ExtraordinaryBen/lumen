@@ -138,6 +138,10 @@ struct Shell::State {
 			hint("b", "B", "back");
 			hint("x", "X", "scan again");
 			hint("y", "Y", covers ? "list" : "covers");
+		} else if (page.kind == LM_PAGE_BROWSE) {
+			hint("a", "A", "open");
+			hint("b", "B", "up");
+			hint("x", "X", "mark");
 		} else {
 			hint("a", "A", "select");
 			if (page.kind != LM_PAGE_HOME)

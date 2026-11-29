@@ -9,7 +9,8 @@ An RGH or JTAG Xbox 360 with DashLaunch, and a way to copy files to it (FTP or a
 1. Build `build/xbox/dist/Lumen` (docs/BUILDING.md), or take a release.
 2. Copy the whole `Lumen` folder to the console, for example to `Hdd:\Lumen\`. It holds `lumen.xex`, `lib\`, `ui\`,
    `plugins\`, `cacert.pem` and `lumen.ini.example`.
-3. Optionally copy `lumen.ini.example` to `lumen.ini` and list your game folders. Without it, Lumen looks in
+3. Optionally choose your game folders: on screen in System > Game folders, or by copying `lumen.ini.example` to
+   `lumen.ini` and listing them. Without either, Lumen looks in
    `hdd:\Games`, `hdd:\Apps`, `hdd:\Content\0000000000000000`, `usb0:\Games` and `usb1:\Games`. In those, a folder
    holding a `default.xex` is a game, and so is a Games on Demand, arcade or original Xbox package laid out as
    `<title ID>\<type>\<file>` (with its `.data` folder beside it), there or in a folder in them.
@@ -33,6 +34,7 @@ To go back, remove that line (over FTP if need be) and reboot.
 | B | back |
 | X (on Games) | scan the game folders again |
 | Y (on Games) | the games as a list or as covers |
+| X, B (adding folders) | mark a folder, to add several at once; go up a folder |
 
 ## First run: what to check
 
@@ -60,6 +62,9 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
      `.xex`.
    - A line `library: <path>: <reason>` for a `.xex` Lumen couldn't read: send these, with what the game is.
    - `db:` lines mean `lumen.db` couldn't be written or read; say what they say.
+   - System > Game folders lists the folders with their games. "Add folders..." should list the drives the console
+     has (`hdd:\`, and `usb0:\` and the rest when plugged in). Open one, mark a folder or two with X, and add them:
+     the log says `config: ...lumen.ini saved with <n> scan folders`, and the games are scanned again.
 5. **Covers.** On Games, Y shows the games as covers and moves with left and right; Y again goes back to the list.
    A game with `cover.png` in its folder, or `covers\<title ID>.png` in Lumen's folder, shows it; the others show a
    card with their name (and their icon, for homebrew whose `.xex` has one). The log has a `ui: <folder>: ...` line

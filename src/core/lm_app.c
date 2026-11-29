@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include "lm_db.h"
+#include "lm_folders.h"
 #include "lm_lua.h"
 #include "lm_platform.h"
 
@@ -207,8 +208,25 @@ static void open_system(lm_app *app)
 	else
 		snprintf(text, sizeof text, "not open: games are scanned at each start");
 	lm_page_add(page, "Database", text, LM_ACT_NONE, 0);
-	for (size_t i = 0; i < app->library.root_count; i++)
-		lm_page_add(page, i == 0 ? "Game folders" : "", app->library.roots[i], LM_ACT_NONE, 0);
+	snprintf(text, sizeof text, "%u folder%s", (unsigned)app->library.root_count, app->library.root_count == 1 ? "" : "s");
+	lm_page_add(page, "Game folders", text, LM_ACT_FOLDERS, 0);
+}
+
+/* The System page's count of game folders, after they change. */
+static void refresh_system(lm_app *app)
+{
+	for (size_t i = 0; i < app->depth; i++) {
+		lm_page *page = app->stack[i];
+		if (page->lua || strcmp(page->title, "System") != 0)
+			continue;
+		for (size_t j = 0; j < page->count; j++) {
+			if (page->items[j].action != LM_ACT_FOLDERS)
+				continue;
+			snprintf(page->items[j].detail, sizeof page->items[j].detail, "%u folder%s",
+				(unsigned)app->library.root_count, app->library.root_count == 1 ? "" : "s");
+			lm_page_changed(page);
+		}
+	}
 }
 
 /* The library changed: the games pages filled again, and the home page's count. */
@@ -229,13 +247,14 @@ static void scan(lm_app *app)
 	lm_log("library: %u games scanned in %u ms", (unsigned)app->library.count, (unsigned)(lm_now_ms() - start));
 }
 
-static void rescan(lm_app *app)
+void lm_app_rescan(lm_app *app)
 {
 	scan(app);
 	char text[64];
-	snprintf(text, sizeof text, "%u games found", (unsigned)app->library.count);
+	snprintf(text, sizeof text, "%u game%s found", (unsigned)app->library.count, app->library.count == 1 ? "" : "s");
 	lm_app_notify(app, text);
 	library_changed(app);
+	refresh_system(app);
 }
 
 int lm_app_set_title(lm_app *app, uint32_t title_id, const char *name)
@@ -321,6 +340,9 @@ static void activate(lm_app *app, lm_page *page)
 		lm_log("exit: to the Xbox dashboard");
 		lm_exit();
 		break;
+	default:
+		lm_folders_activate(app, page, &item);
+		break;
 	}
 }
 
@@ -373,13 +395,17 @@ static void handle(lm_app *app, uint32_t pressed)
 		move(page, LM_PAGE_STEP);
 	if (pressed & LM_IN_A)
 		activate(app, page);
-	else if (pressed & LM_IN_B)
-		go_back(app);
+	else if (pressed & LM_IN_B) {
+		if (!lm_folders_back(app, page))
+			go_back(app);
+	}
 	else if ((pressed & LM_IN_Y) && games) {
 		app->covers = !app->covers;
 		lm_log("games: shown as %s", app->covers ? "covers" : "a list");
 	} else if ((pressed & LM_IN_X) && games)
-		rescan(app);
+		lm_app_rescan(app);
+	else if ((pressed & LM_IN_X) && page->kind == LM_PAGE_BROWSE)
+		lm_folders_mark(app, page);
 }
 
 void lm_app_press(lm_app *app, uint32_t buttons)
@@ -399,7 +425,8 @@ static char *trim(char *text)
 	return text;
 }
 
-/* lumen.ini: "scan = <folder>" lines, one per game folder; '#' or ';' starts a comment. */
+/* lumen.ini: "scan = <folder>" lines, one per game folder, "scan =" alone for none; '#' or ';' starts a comment.
+ * System > Game folders writes the scan lines (lm_folders.c). */
 static void read_config(lm_app *app)
 {
 	char path[LM_PATH_BYTES];
@@ -421,8 +448,9 @@ static void read_config(lm_app *app)
 		*equals = '\0';
 		const char *key = trim(text);
 		const char *value = trim(equals + 1);
-		if (strcmp(key, "scan") == 0 && *value) {
-			if (lm_library_add_root(&app->library, value) != 0)
+		if (strcmp(key, "scan") == 0) {
+			app->scan_set = 1;
+			if (*value && lm_library_add_root(&app->library, value) != 0)
 				lm_log("config: too many scan folders, %s left out", value);
 		} else {
 			lm_log("config: unknown setting %s", key);
@@ -453,7 +481,7 @@ int lm_app_init(lm_app *app, const char *base)
 	app->now_ms = lm_now_ms();
 	lm_log("lumen %s on %s, from %s", LM_VERSION, lm_platform_name, app->base);
 	read_config(app);
-	if (app->library.root_count == 0)
+	if (!app->scan_set)
 		default_roots(app);
 	open_db(app);
 	load_library(app);
@@ -503,6 +531,7 @@ void lm_app_free(lm_app *app)
 	while (app->depth)
 		free_page(app->stack[--app->depth]);
 	free(app->menu);
+	lm_folders_free(app);
 	lm_library_free(&app->library);
 	lm_db_close(app->db);
 	app->db = NULL;

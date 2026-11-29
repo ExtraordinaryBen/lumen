@@ -12,6 +12,10 @@ Each milestone is a build tested on a console before the next starts.
      icons. `lumen.db` (SQLite) caches the scan, so start-up doesn't rescan, and keeps titles' names and icons.
 3. **Basics.** Settings saved to `lumen.ini` and editable on screen, a file manager, system information
    (temperatures, free space), screenshots.
+   - Done on a PC, console run pending: the game folders chosen on screen (System > Game folders), through a folder
+     browser that adds several at once, saved to `lumen.ini`.
+   - Later: categories of folders, such as emulators, each with folders of its own, as `[<category>]` sections of
+     `lumen.ini`.
 4. **Plugin system, part 2.** Native plugins: `.xex` DLLs loaded with `XexLoadImage`, exporting one versioned table of
    C functions, for what Lua can't do fast. More Lua API: games' actions (Y on a game), settings pages,
    images, permissions per plugin.

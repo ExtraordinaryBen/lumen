@@ -328,6 +328,44 @@ check "a schema 1 lumen.db is scanned again" has "library: 1 games scanned"
 check "and keeps a plugin's name over the package's" last_screen_has "Named by a Plugin"
 check "and its titles from .xex files, as from a file" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict(c.execute('select title_id,source from titles')); sys.exit(not (r[0x4D530777]=='file' and r[0x58410001]=='plugin'))\" '$UP/lumen.db'"
 
+# System > Game folders: the scan folders on screen, a browser that adds several at once, and lumen.ini rewritten.
+# Home is Games, Plugins, System, Exit here, so "down down a" opens System, and "up a" its last item, Game folders.
+FOLD="$WORK/folders"
+mkdir -p "$FOLD/games/alpha" "$FOLD/more/one/g1" "$FOLD/more/two/g2"
+cp -r "$DIST/lib" "$FOLD/"
+touch "$FOLD/games/alpha/default.xex" "$FOLD/more/one/g1/default.xex" "$FOLD/more/two/g2/default.xex"
+printf '# my settings\nscan = %s/games\n# scan = usb0:\\Games\n' "$FOLD" >"$FOLD/lumen.ini"
+runfold() { HOST_BASE="$FOLD" runlib_base "$@"; }
+runfold down down a screen up a screen
+check "System shows how many game folders there are" has "Game folders                             1 folder"
+check "Game folders lists each, with its games" bash -c "grep -qF 'Add folders...' '$WORK/out' && grep -qE '$FOLD/games +1 game' '$WORK/out'"
+# The browser: the drives (/ and Lumen's folder on a PC), then Lumen's folder, then more/, where X marks one and two.
+runfold down down a up a a screen down a screen down down a x down x screen lb a screen b screen
+check "the browser starts at the drives" bash -c "grep -qE '^\|> /\$' '$WORK/out' || grep -qE '^\|> / +\$' '$WORK/out'"
+check "a folder lists its folders, with Add this folder first" bash -c "grep -qE 'Add this folder +$FOLD\$' '$WORK/out' && grep -qE '^\|> games' '$WORK/out'"
+check "X marks folders, and an item adds those marked" bash -c "grep -qE '^\|  one +marked' '$WORK/out' && grep -qE '^\|> two +marked' '$WORK/out' && grep -qF 'Add 2 marked folders' '$WORK/out'"
+check "they're added and the games scanned" bash -c "grep -qF 'notify: Added 2 folders' '$WORK/out' && grep -qF 'library: 3 games scanned' '$WORK/out'"
+check "Game folders shows them" bash -c "grep -qE '$FOLD/more/one +1 game' '$WORK/out' && grep -qE '$FOLD/more/two +1 game' '$WORK/out'"
+check "and System's count follows" has "Game folders                             3 folders"
+check "lumen.ini gets the scan lines, the rest as it was" bash -c "[ \"\$(grep -c '^scan = ' '$FOLD/lumen.ini')\" = 3 ] && grep -qF '# my settings' '$FOLD/lumen.ini' && grep -qF '# scan = usb0:' '$FOLD/lumen.ini' && grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
+runfold a screen
+check "the next start has the folders' games" has "library: 3 games from lumen.db"
+# B goes up a folder, selecting the one it came from, then to the drives, then closes the browser.
+runfold down down a up a a down a down down a b screen b screen b screen
+check "B goes up, the folder it came from selected" bash -c "grep -qE '^\|> more' '$WORK/out'"
+check "then to the drives, Lumen's folder selected" bash -c "grep -qE '^\|> $FOLD +\$' '$WORK/out' || grep -qE '^\|> $FOLD\$' '$WORK/out'"
+check "and at the drives B closes the browser" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'Home > System > Game folders\$'"
+runfold down down a up a a down a a up a
+check "a folder scanned already isn't added again" has "notify: Those folders are scanned already"
+# Removing: A on a folder asks, Keep it selected; up and A removes it.
+runfold down down a up a down down down a screen up a screen
+check "removing a folder asks first" bash -c "grep -qF 'Stop scanning $FOLD/more/two' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
+check "and removes it, saved" bash -c "grep -qF 'notify: No longer scanning $FOLD/more/two' '$WORK/out' && ! grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
+runfold down down a up a down a up a a up a screen
+check "with every folder removed, lumen.ini says so" bash -c "grep -qxF 'scan =' '$FOLD/lumen.ini' && ! grep -q '^scan = ' '$FOLD/lumen.ini'"
+runfold down down a screen
+check "and the defaults don't come back at the next start" bash -c "grep -qF 'Game folders                             0 folders' '$WORK/out' && ! grep -qF 'library: $FOLD/games:' '$WORK/out'"
+
 # lumen.resolve: name lookups on threads of Lumen's own, waited for inside a task.
 RES="$WORK/resolve"
 mkdir -p "$RES"
