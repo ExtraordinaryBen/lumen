@@ -57,6 +57,13 @@ The cover row's overflow must stay hidden: the shell scrolls it itself, easing t
 | X | on the games: scan the folders again; adding folders: mark one |
 | Y | on the games: the list or the covers |
 
+## System
+
+System shows Lumen's version, the platform, the kernel's version, memory free (for Lumen, of the machine's), the
+temperatures when the platform can read them, the IP address, each drive plugged in with its free space (on a PC, `/`
+and the drive Lumen's folder is on), Lumen's folder, the database, and Game folders (below). Sizes are in binary
+units: a GB is 1024 MB.
+
 ## Settings
 
 Settings, on the home menu, lists Lumen's settings with their values; A moves one on to its next value, saved to

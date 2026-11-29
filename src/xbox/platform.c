@@ -25,6 +25,8 @@ enum {
 
 const char lm_platform_name[] = "xbox360";
 const char lm_sep = '\\';
+const char *const lm_drives[] = { "hdd:\\", "usb0:\\", "usb1:\\", "usb2:\\", "dvd:\\" };
+const size_t lm_drive_count = sizeof lm_drives / sizeof lm_drives[0];
 
 void lm_log(const char *format, ...)
 {
@@ -63,6 +65,31 @@ int lm_address(char *text, size_t text_bytes)
 void lm_exit(void)
 {
 	exit(0);
+}
+
+void lm_kernel_version(char *text, size_t text_bytes)
+{
+	snprintf(text, text_bytes, "%u.%u.%u.%u", (unsigned)XboxKrnlVersion->major, (unsigned)XboxKrnlVersion->minor,
+		(unsigned)XboxKrnlVersion->build, (unsigned)XboxKrnlVersion->qfe);
+}
+
+/* The pages free for the title, of the console's physical memory, 4 KB each. */
+int lm_memory(uint64_t *free_bytes, uint64_t *total_bytes)
+{
+	MM_QUERY_STATISTICS_RESULT mm = { 0 };
+	mm.size = sizeof mm;
+	if (!NT_SUCCESS(MmQueryStatistics(&mm)))
+		return -1;
+	*free_bytes = (uint64_t)mm.title.available_pages * 4096;
+	*total_bytes = (uint64_t)mm.total_physical_pages * 4096;
+	return 0;
+}
+
+/* The SMC has them, through HalSendSMCMessage, which xsdk doesn't import yet. */
+int lm_temperatures(float celsius[4])
+{
+	(void)celsius;
+	return -1;
 }
 
 /* Controllers: every one connected counts, the d-pad and the left stick both move. */

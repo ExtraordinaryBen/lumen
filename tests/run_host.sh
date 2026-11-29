@@ -210,6 +210,11 @@ check "so a game added since isn't listed yet" lacks "Added Later"
 runlib a x screen
 check "X scans again and finds it" last_screen_has "Added Later"
 check "the System page counts the titles known" bash -c "'$HOST' --base '$LIB' up up up a screen 2>/dev/null | grep -qE 'Database +lumen.db, 3 titles known'"
+"$HOST" --base "$LIB" up up up a screen >"$WORK/out" 2>&1
+check "System shows the kernel" bash -c "grep -qE '^\|  Kernel +Linux ' '$WORK/out'"
+check "and memory free of the machine's" bash -c "grep -qE '^\|  Memory +[0-9.]+ [MG]B free of [0-9.]+ [MG]B' '$WORK/out'"
+check "and says when temperatures can't be read" bash -c "grep -qE '^\|  Temperatures +not available' '$WORK/out'"
+check "and each drive's free space" bash -c "grep -qE '^\|  Drives: / +[0-9.]+ [MG]B free of [0-9.]+ [MG]B' '$WORK/out'"
 
 # A changed .xex is read again on the next scan; one unchanged isn't.
 sleep 1

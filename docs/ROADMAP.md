@@ -13,6 +13,9 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
      icons. `lumen.db` (SQLite) caches the scan, so start-up doesn't rescan, and keeps titles' names and icons.
 3. **Basics** (this one). Settings saved to `lumen.ini` and editable on screen, a file manager, system information
    (temperatures, free space), screenshots.
+   - Done on a PC, console run pending: system information on the System page: the kernel's version, memory free,
+     and each drive's free space. Temperatures (and the console's model) need the SMC, through `HalSendSMCMessage`,
+     which xsdk doesn't import yet.
    - Done on a PC, console run pending: the Settings page (how the games page starts, the clock's format, scanning
      at each start), each saved to `lumen.ini` as it's changed, its other lines left as they were.
    - Done on a PC, console run pending: the game folders chosen on screen (System > Game folders), through a folder

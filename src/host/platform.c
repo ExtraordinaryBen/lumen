@@ -9,9 +9,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/utsname.h>
+#include <unistd.h>
 
 const char lm_platform_name[] = "host";
 const char lm_sep = '/';
+const char *const lm_drives[] = { "/" };
+const size_t lm_drive_count = 1;
 
 uint64_t host_now_ms = 1000;
 char host_launched[512];
@@ -69,4 +73,42 @@ void lm_exit(void)
 {
 	host_exited = 1;
 	printf("exited\n");
+}
+
+void lm_kernel_version(char *text, size_t text_bytes)
+{
+	struct utsname name;
+	if (uname(&name) == 0)
+		snprintf(text, text_bytes, "%s %s", name.sysname, name.release);
+	else
+		snprintf(text, text_bytes, "unknown");
+}
+
+/* Linux's MemAvailable, which counts the cache it would give back, when /proc/meminfo has it; else what sysconf
+ * calls free. */
+int lm_memory(uint64_t *free_bytes, uint64_t *total_bytes)
+{
+	const long page = sysconf(_SC_PAGESIZE), total = sysconf(_SC_PHYS_PAGES), available = sysconf(_SC_AVPHYS_PAGES);
+	if (page <= 0 || total <= 0 || available < 0)
+		return -1;
+	*free_bytes = (uint64_t)available * (uint64_t)page;
+	*total_bytes = (uint64_t)total * (uint64_t)page;
+	FILE *meminfo = fopen("/proc/meminfo", "r");
+	char line[128];
+	unsigned long long kb;
+	while (meminfo && fgets(line, sizeof line, meminfo)) {
+		if (sscanf(line, "MemAvailable: %llu kB", &kb) == 1) {
+			*free_bytes = (uint64_t)kb * 1024;
+			break;
+		}
+	}
+	if (meminfo)
+		fclose(meminfo);
+	return 0;
+}
+
+int lm_temperatures(float celsius[4])
+{
+	(void)celsius;
+	return -1;
 }

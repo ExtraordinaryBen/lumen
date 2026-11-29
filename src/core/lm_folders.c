@@ -161,19 +161,17 @@ static void list_entries(lm_app *app, lm_browse *b)
 	b->entry_count = 0;
 	size_t capacity = 0;
 	if (b->path[0] == '\0') {
-		/* The drives there are, and on a PC the root and Lumen's folder. */
-		static const char *const console[] = { "hdd:\\", "usb0:\\", "usb1:\\", "usb2:\\", "dvd:\\" };
-		const char *pc[] = { "/", app->base };
+		/* The drives there are, and on a PC Lumen's folder after them. */
 		const int on_console = strcmp(lm_platform_name, "xbox360") == 0;
-		const char *const *drives = on_console ? console : pc;
-		const size_t count = on_console ? sizeof console / sizeof console[0] : sizeof pc / sizeof pc[0];
+		const size_t count = lm_drive_count + (on_console ? 0 : 1);
 		b->entries = calloc(count, sizeof *b->entries);
 		for (size_t i = 0; b->entries && i < count; i++) {
-			DIR *dir = opendir(drives[i]);
+			const char *drive = i < lm_drive_count ? lm_drives[i] : app->base;
+			DIR *dir = opendir(drive);
 			if (dir == NULL)
 				continue;
 			closedir(dir);
-			snprintf(b->entries[b->entry_count++], LM_PATH_BYTES, "%s", drives[i]);
+			snprintf(b->entries[b->entry_count++], LM_PATH_BYTES, "%s", drive);
 		}
 		return;
 	}

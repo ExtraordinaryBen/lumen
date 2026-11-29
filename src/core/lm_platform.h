@@ -23,4 +23,16 @@ int lm_address(char *text, size_t text_bytes);
 /* Ends Lumen, back to the system's dashboard. */
 void lm_exit(void);
 
+/* The drives to offer, as their roots: "hdd:\\", the USB drives and the DVD on the console; "/" on a PC. Those not
+ * plugged in are offered too: callers check. */
+extern const char *const lm_drives[];
+extern const size_t lm_drive_count;
+/* The system's kernel version, as text. */
+void lm_kernel_version(char *text, size_t text_bytes);
+/* The memory free for Lumen, and the machine's; 0 when known. */
+int lm_memory(uint64_t *free_bytes, uint64_t *total_bytes);
+/* Temperatures in degrees Celsius: the CPU, the GPU, the memory and the board; 0 when read, -1 when this platform
+ * can't yet. */
+int lm_temperatures(float celsius[4]);
+
 #endif

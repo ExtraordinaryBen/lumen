@@ -65,6 +65,10 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    - System > Game folders lists the folders with their games. "Add folders..." should list the drives the console
      has (`hdd:\`, and `usb0:\` and the rest when plugged in). Open one, mark a folder or two with X, and add them:
      the log says `config: lumen.ini saved with <n> scan folders`, and the games are scanned again.
+   - System: Kernel should read 2.0.17559.0 (or whatever your console's kernel is), Memory a few hundred MB
+     free of 512 MB, and Drives each plugged-in drive's free space, which should match the Xbox dashboard's (it
+     counts in decimal GB, Lumen in binary, so Lumen's figures look about 7% smaller). Temperatures say "not
+     available" for now.
    - Settings: change each setting once. The clock at the top right turns to "9:05 PM" style; the log has
      `config: <key> = <value>` for each; on the next start Games opens as you set it.
 5. **Covers.** On Games, Y shows the games as covers and moves with left and right; Y again goes back to the list.

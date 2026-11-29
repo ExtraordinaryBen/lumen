@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <stdio.h>
+#include <sys/statvfs.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -192,6 +193,30 @@ static void open_plugins(lm_app *app)
 	snprintf(page->empty, sizeof page->empty, "No plugins. Put them in plugins\\<name>\\main.lua.");
 }
 
+/* A size as people read it: "812 MB", "12.3 GB". */
+static void size_text(uint64_t bytes, char *out, size_t out_bytes)
+{
+	const uint64_t mb = 1024 * 1024, gb = mb * 1024;
+	if (bytes >= gb)
+		snprintf(out, out_bytes, "%.1f GB", (double)bytes / (double)gb);
+	else
+		snprintf(out, out_bytes, "%u MB", (unsigned)((bytes + mb / 2) / mb));
+}
+
+/* "<free> free of <total>" for a drive, or -1 when it isn't there. */
+static int drive_text(const char *path, char *out, size_t out_bytes)
+{
+	struct statvfs info;
+	if (statvfs(path, &info) != 0 || info.f_blocks == 0)
+		return -1;
+	const uint64_t unit = info.f_frsize ? info.f_frsize : info.f_bsize;
+	char free_text[32], total_text[32];
+	size_text((uint64_t)info.f_bavail * unit, free_text, sizeof free_text);
+	size_text((uint64_t)info.f_blocks * unit, total_text, sizeof total_text);
+	snprintf(out, out_bytes, "%s free of %s", free_text, total_text);
+	return 0;
+}
+
 static void open_system(lm_app *app)
 {
 	lm_page *page = lm_app_push_page(app, "System", 0);
@@ -200,9 +225,41 @@ static void open_system(lm_app *app)
 	char text[LM_LABEL_BYTES];
 	lm_page_add(page, "Lumen", LM_VERSION, LM_ACT_NONE, 0);
 	lm_page_add(page, "Platform", lm_platform_name, LM_ACT_NONE, 0);
+	lm_kernel_version(text, sizeof text);
+	lm_page_add(page, "Kernel", text, LM_ACT_NONE, 0);
+	uint64_t free_bytes = 0, total_bytes = 0;
+	if (lm_memory(&free_bytes, &total_bytes) == 0) {
+		char free_text[32], total_text[32];
+		size_text(free_bytes, free_text, sizeof free_text);
+		size_text(total_bytes, total_text, sizeof total_text);
+		snprintf(text, sizeof text, "%s free of %s", free_text, total_text);
+	} else {
+		snprintf(text, sizeof text, "unknown");
+	}
+	lm_page_add(page, "Memory", text, LM_ACT_NONE, 0);
+	float celsius[4];
+	if (lm_temperatures(celsius) == 0)
+		snprintf(text, sizeof text, "CPU %.0f \xC2\xB0" "C \xC2\xB7 GPU %.0f \xC2\xB0" "C \xC2\xB7 memory %.0f \xC2\xB0" "C \xC2\xB7 board %.0f \xC2\xB0" "C",
+			(double)celsius[0], (double)celsius[1], (double)celsius[2], (double)celsius[3]);
+	else
+		snprintf(text, sizeof text, "not available");
+	lm_page_add(page, "Temperatures", text, LM_ACT_NONE, 0);
 	if (lm_address(text, sizeof text) != 0)
 		snprintf(text, sizeof text, "no network");
 	lm_page_add(page, "IP address", text, LM_ACT_NONE, 0);
+	/* Each drive plugged in, and on a PC the one Lumen's folder is on. */
+	int first = 1;
+	for (size_t i = 0; i <= lm_drive_count; i++) {
+		const char *drive = i < lm_drive_count ? lm_drives[i] : app->base;
+		if (i == lm_drive_count && strcmp(lm_platform_name, "xbox360") == 0)
+			break;
+		if (drive_text(drive, text, sizeof text) != 0)
+			continue;
+		char label[LM_LABEL_BYTES];
+		snprintf(label, sizeof label, "%s%s", first ? "Drives: " : "", drive);
+		lm_page_add(page, label, text, LM_ACT_NONE, 0);
+		first = 0;
+	}
 	lm_page_add(page, "Lumen's folder", app->base, LM_ACT_NONE, 0);
 	const long titles = app->db ? lm_db_title_count(app->db) : 0;
 	if (app->db)
