@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dlfcn.h>
 #include <sys/utsname.h>
 #include <unistd.h>
 
@@ -171,4 +172,27 @@ const char *lm_disc_root(void)
 {
 	const char *root = getenv("LUMEN_DISC");
 	return root && root[0] ? root : NULL;
+}
+
+const char lm_native_suffix[] = ".so";
+
+void *lm_native_open(const char *path, char *error, size_t error_bytes)
+{
+	void *module = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+	if (module == NULL)
+		snprintf(error, error_bytes, "%s", dlerror());
+	return module;
+}
+
+void *lm_native_entry(void *module, char *error, size_t error_bytes)
+{
+	void *entry = dlsym(module, "lumen_native_get");
+	if (entry == NULL)
+		snprintf(error, error_bytes, "no lumen_native_get in it");
+	return entry;
+}
+
+void lm_native_close(void *module)
+{
+	dlclose(module);
 }

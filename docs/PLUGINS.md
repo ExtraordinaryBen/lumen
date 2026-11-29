@@ -90,6 +90,34 @@ end)
 At most 4 lookups run at once, those given up on included.
 - Requests send `User-Agent: Lumen/<version>`.
 
+### Native plugins
+
+C for what Lua can't do fast. A native plugin is a file beside `main.lua`: a shared library (`.so`) on a PC, and on
+the console a system DLL (`.xex`, an xsdk plugin), which waits on an xsdk milestone (docs/xsdk-plugin-exports.md):
+until then `lumen.native` says native plugins aren't on the console yet.
+
+```lua
+local fast = lumen.native("fast")   -- plugins\<name>\fast.xex on the console, fast.so on a PC
+if fast then
+	lumen.log(fast.name, fast.version, fast.add(2, 40))
+end
+```
+
+`lumen.native(name)` loads the file (once: a second call gives the same plugin) and returns a table with the plugin's
+`name`, `version` and its functions, or nil and why: not there, built for another version of the header, or its
+`load` failed. A path with a separator is taken as it is. A function's error is a Lua error naming the plugin and the
+function.
+
+The C side is `include/lumen_native.h`; `tests/native/example.c` uses all of it. The plugin provides
+`lumen_native_get`, returning its table (`LUMEN_NATIVE_VERSION`, its size, name, version, `load`, `unload`, functions);
+each function is called with Lumen's host table, through which it reads its arguments (nil, booleans, 64-bit integers
+and strings) and pushes its results.
+
+- **No floating point:** xsdk plugins can't use it, so numbers are integers, and one with a fraction is `LUMEN_OTHER`.
+- **No malloc of its own:** an xsdk plugin hasn't one, so the host lends Lumen's (`alloc`, `free`).
+- **On Lumen's thread, outside the instruction budget:** a function that doesn't return holds the dashboard up.
+- **Unloaded as Lumen ends,** each plugin's `unload` run first.
+
 ### Pages
 
 `lumen.page{ title =, items =, empty =, on_back = }` opens a list on top of the current page and returns it.

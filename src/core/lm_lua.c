@@ -13,6 +13,7 @@
 #include "lm_app.h"
 #include "lm_db.h"
 #include "lm_http.h"
+#include "lm_native.h"
 #include "lm_platform.h"
 #include "lm_resolve.h"
 #include "lm_xex.h"
@@ -42,6 +43,8 @@ struct lm_lua {
 	lm_http *http;
 	/* For lumen.resolve. */
 	lm_resolver *resolver;
+	/* For lumen.native. */
+	lm_natives *natives;
 };
 
 static struct lm_lua *lua_of(lua_State *L)
@@ -324,6 +327,18 @@ static int c_mkdir(lua_State *L)
 	return 1;
 }
 
+/* native_load(path): a native plugin's table of functions, or nil and why. */
+static int c_native_load(lua_State *L)
+{
+	lm_natives *natives = lua_of(L)->natives;
+	if (natives == NULL) {
+		lua_pushnil(L);
+		lua_pushstring(L, "native plugins aren't available");
+		return 2;
+	}
+	return lm_natives_load(L, natives);
+}
+
 /* resolve_start(name): a lookup's id, or nil and why. */
 static int c_resolve_start(lua_State *L)
 {
@@ -528,6 +543,7 @@ static const luaL_Reg primitives[] = {
 	{ "http_start", c_http_start },
 	{ "http_result", c_http_result },
 	{ "http_cancel", c_http_cancel },
+	{ "native_load", c_native_load },
 	{ "resolve_start", c_resolve_start },
 	{ "resolve_result", c_resolve_result },
 	{ "resolve_cancel", c_resolve_cancel },
@@ -609,6 +625,7 @@ struct lm_lua *lm_lua_open(lm_app *app)
 	set_package_path(L, app->base);
 	lua_sethook(L, budget_hook, LUA_MASKCOUNT, HOOK_EVERY);
 	lua->resolver = lm_resolver_open();
+	lua->natives = lm_natives_open();
 	char cainfo[LM_PATH_BYTES], error[160];
 	struct stat info;
 	if (lm_path_join(cainfo, sizeof cainfo, app->base, "cacert.pem") == 0) {
@@ -633,6 +650,8 @@ struct lm_lua *lm_lua_open(lm_app *app)
 	lua_setfield(L, -2, "sep");
 	lua_pushstring(L, app->base);
 	lua_setfield(L, -2, "base");
+	lua_pushstring(L, lm_native_suffix);
+	lua_setfield(L, -2, "native_suffix");
 	lua->periods = 0;
 	if (lua_pcall(L, 1, 1, 0) != LUA_OK || !lua_istable(L, -1)) {
 		lm_log("lua: the prelude failed: %s", lua_tostring(L, -1));
@@ -652,6 +671,8 @@ void lm_lua_close(struct lm_lua *lua)
 		return;
 	if (lua->L)
 		lua_close(lua->L);
+	/* After Lua, which holds closures into them. */
+	lm_natives_close(lua->natives);
 	lm_http_close(lua->http);
 	lm_resolver_close(lua->resolver);
 	free(lua);

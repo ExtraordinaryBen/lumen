@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Lumen on a PC (lumen_host): navigation, launching, the library, the plugin API (including a plugin that fails, one
 # stuck in a loop, and one that won't parse), and the UI drawn in software. Run by ctest, or:
-#   tests/run_host.sh <lumen_host> <dist/Lumen>
+#   tests/run_host.sh <lumen_host> <dist/Lumen> [<native plugins built for the tests>]
 set -uo pipefail
 HOST=${1:?lumen_host}
 DIST=${2:?dist/Lumen}
+NATIVE=${3:-}
 WORK=$(mktemp -d)
 SERVER_PID=""
 trap '[ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; rm -rf "$WORK"' EXIT
@@ -548,6 +549,41 @@ open(sys.argv[1], "wb").write(xbe)
 rundisc real:2500 screen start down down a screen
 check "an original Xbox disc gives its name" bash -c "grep -qF 'notify: Disc: Halo Test' '$WORK/out' && grep -qE '^\|> Halo Test +Disc · 4D530064' '$WORK/out'"
 check "and System says so" bash -c "grep -qE 'Disc drive +an original Xbox game, 4D530064' '$WORK/out'"
+
+# Native plugins: tests/native/example.c as a shared library, called through lumen.native.
+if [ -n "$NATIVE" ] && [ -f "$NATIVE/example.so" ]; then
+	NAT="$WORK/native"
+	mkdir -p "$NAT/plugins/nat" "$NAT/games"
+	cp -r "$DIST/lib" "$NAT/"
+	cp "$NATIVE/example.so" "$NATIVE/old.so" "$NAT/plugins/nat/"
+	cat >"$NAT/plugins/nat/main.lua" <<'LUA'
+local ex, err = lumen.native("example")
+lumen.log("load", ex ~= nil, err, ex and ex.name, ex and ex.version)
+lumen.log("add", ex.add(2, 40))
+lumen.log("reverse", ex.reverse("Lumen"))
+lumen.log("types", ex.types(true, 1, 2.5, "s", {}, nil))
+lumen.log("count", ex.count(), ex.count())
+lumen.log("fail", pcall(ex.fail))
+lumen.log("bad add", pcall(ex.add, "x", 1))
+lumen.log("again", lumen.native("example").count())
+lumen.log("old", lumen.native("old"))
+lumen.log("missing", lumen.native("nothing"))
+LUA
+	HOST_BASE="$NAT" runlib_base
+	check "lumen.native loads a native plugin, its load run" bash -c "grep -qF 'native example: loaded' '$WORK/out' && grep -qF 'lua: [nat] load true nil example 1.0' '$WORK/out'"
+	check "its functions take and give integers" has "lua: [nat] add 42"
+	check "and strings, through Lumen's memory" has "lua: [nat] reverse nemuL"
+	check "arguments' types are told apart, fractions as other" has "lua: [nat] types bioson 6 true nil"
+	check "a plugin keeps its state between calls" has "lua: [nat] count 101 102"
+	check "an error is Lua's, with the plugin's and function's names" has "lua: [nat] fail false example.fail: failed on purpose"
+	check "a function's own checks fail the call" has "lua: [nat] bad add false example.add: add needs two whole numbers"
+	check "loaded once: a second lumen.native is the same plugin" has "lua: [nat] again 103"
+	check "a plugin built for another version isn't loaded" has "old.so: it was built for another version of lumen_native.h"
+	check "a missing file is nil and why" bash -c "grep -qF 'lua: [nat] missing nil can' '$WORK/out' && grep -qF 'nothing.so' '$WORK/out'"
+	check "its unload runs as Lumen ends" has "native example: unloaded"
+else
+	echo "SKIP: native plugins' tests need the plugins tests/native builds"
+fi
 
 # lumen.resolve: name lookups on threads of Lumen's own, waited for inside a task.
 RES="$WORK/resolve"

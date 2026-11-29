@@ -92,7 +92,7 @@ add_subdirectory(third_party/rmlui EXCLUDE_FROM_ALL)
 
 # Lumen's UI on RmlUi (docs/UI.md), for every platform: the shell, the cover cache, the font engine, files and log.
 add_library(lumen_ui STATIC src/ui/shell.cpp src/ui/ui_covers.cpp src/ui/ui_font.cpp src/ui/ui_system.cpp)
-target_include_directories(lumen_ui PUBLIC src/ui src/core)
+target_include_directories(lumen_ui PUBLIC src/ui src/core include)
 target_include_directories(lumen_ui SYSTEM PUBLIC third_party/stb)
 # The cover cache's thread (src/ui/ui_covers.cpp); xsdk's pthreads on the console.
 find_package(Threads REQUIRED)
@@ -100,7 +100,8 @@ target_link_libraries(lumen_ui PUBLIC rmlui_core sqlite Threads::Threads)
 set_target_properties(lumen_ui PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 target_compile_options(lumen_ui PRIVATE -Wall -Wextra -Werror)
 
-set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/core/lm_disc.c src/core/lm_editor.c src/core/lm_fileops.c
+set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/core/lm_disc.c src/core/lm_editor.c
+	src/core/lm_native.c src/core/lm_fileops.c
 	src/core/lm_files.c src/core/lm_folders.c src/core/lm_http.c src/core/lm_library.c src/core/lm_lua.c
 	src/core/lm_resolve.c src/core/lm_settings.c src/core/lm_stfs.c src/core/lm_vfs.c src/core/lm_xex.c)
 # Truncating to fit is how labels and names are cut throughout, so that warning is off.
@@ -122,7 +123,7 @@ if(XSDK)
 else()
 	add_executable(lumen_host ${CORE_SOURCES} src/host/platform.c src/host/main.cpp src/host/render_soft.cpp)
 	target_include_directories(lumen_host PRIVATE src/core src/host)
-	target_link_libraries(lumen_host PRIVATE lumen_ui luasocket lua sqlite CURL::libcurl m)
+	target_link_libraries(lumen_host PRIVATE lumen_ui luasocket lua sqlite CURL::libcurl m ${CMAKE_DL_LIBS})
 	set_target_properties(lumen_host PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen_host PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -135,7 +136,7 @@ else()
 	if(SDL3_FOUND)
 		add_executable(lumen_sdl ${CORE_SOURCES} src/host/platform.c src/host/sdl_main.cpp src/host/render_sdl.cpp)
 		target_include_directories(lumen_sdl PRIVATE src/core src/host)
-		target_link_libraries(lumen_sdl PRIVATE lumen_ui luasocket lua sqlite CURL::libcurl SDL3::SDL3 m)
+		target_link_libraries(lumen_sdl PRIVATE lumen_ui luasocket lua sqlite CURL::libcurl SDL3::SDL3 m ${CMAKE_DL_LIBS})
 		set_target_properties(lumen_sdl PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 		target_compile_options(lumen_sdl PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	else()
@@ -164,6 +165,16 @@ if(MAIN_BINARY)
 		VERBATIM)
 endif()
 if(NOT XSDK)
+	# Native plugins for the tests: the example, and one built for another version of lumen_native.h.
+	add_library(native_example SHARED tests/native/example.c)
+	target_include_directories(native_example PRIVATE include)
+	set_target_properties(native_example PROPERTIES PREFIX "" OUTPUT_NAME example LIBRARY_OUTPUT_DIRECTORY
+		${CMAKE_BINARY_DIR}/native)
+	add_library(native_old SHARED tests/native/example.c)
+	target_include_directories(native_old PRIVATE include)
+	target_compile_definitions(native_old PRIVATE LUMEN_NATIVE_VERSION=0)
+	set_target_properties(native_old PROPERTIES PREFIX "" OUTPUT_NAME old LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/native)
 	enable_testing()
-	add_test(NAME host COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST})
+	add_test(NAME host COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST}
+		${CMAKE_BINARY_DIR}/native)
 endif()

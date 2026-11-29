@@ -35,6 +35,9 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
    C functions, for what Lua can't do fast. More Lua API: games' actions (Y on a game), settings pages,
    images, permissions per plugin.
    - Done on a PC, console run pending: HTTP and HTTPS for plugins, `lumen.http`, on curl-xenon and mbedtls-xenon.
+   - Done on a PC: native plugins, `lumen.native` and `include/lumen_native.h`, as shared libraries. On the console
+     they're system DLLs, which wait on an xsdk milestone for plugins' exports and loading one from a title
+     (docs/xsdk-plugin-exports.md, a draft for xsdk).
 5. **Game Share** as a plugin: its node as a native plugin and a system DLL for sharing while a game runs, and its
    UI as a Lua page.
 6. **Later.** Themes as RCSS stylesheets and RML layouts, title updates, a web interface, a plugin catalogue.

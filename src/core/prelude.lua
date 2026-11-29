@@ -18,6 +18,8 @@ local lumen = {
 
 -- The plugin whose code is running, so a callback's errors are put down to the plugin that registered it.
 local current = nil
+-- Each plugin's folder, by its name, for lumen.native.
+local plugin_dirs = {}
 
 local function report(plugin, err)
 	C.error(plugin or "?", tostring(err))
@@ -174,6 +176,22 @@ function lumen.resolve(name, timeout_ms)
 		end
 		lumen.sleep(0)
 	end
+end
+
+-- Native plugins (include/lumen_native.h): name is a file in the plugin's own folder, without its ending, which is the
+-- platform's (".so" on a PC, ".xex" on the console); a path with a separator is taken as it is.
+
+function lumen.native(name)
+	assert(type(name) == "string" and name ~= "", "lumen.native needs a file's name")
+	local path = name
+	if not name:find(lumen.sep, 1, true) and not name:find(":", 1, true) then
+		local dir = current and plugin_dirs[current]
+		if not dir then
+			return nil, "lumen.native: no plugin folder to look in"
+		end
+		path = lumen.join(dir, name .. C.native_suffix)
+	end
+	return C.native_load(path)
 end
 
 function lumen.every(ms, fn)
@@ -343,6 +361,7 @@ end
 -- clash with another's.
 
 function lumen._load(name, dir, main)
+	plugin_dirs[name] = dir
 	local env = setmetatable({ PLUGIN = { name = name, dir = dir } }, { __index = _G })
 	local file, err = io.open(main, "rb")
 	if not file then

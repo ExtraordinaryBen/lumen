@@ -92,6 +92,29 @@ int lm_temperatures(float celsius[4])
 	return -1;
 }
 
+/* Native plugins are system DLLs, loaded with XexLoadImage and their table found as export 1, which waits on xsdk:
+ * loading a plugin from a title and plugins' exports are an xsdk milestone yet to come (docs/xsdk-plugin-exports.md). */
+const char lm_native_suffix[] = ".xex";
+
+void *lm_native_open(const char *path, char *error, size_t error_bytes)
+{
+	(void)path;
+	snprintf(error, error_bytes, "native plugins aren't on the console yet: they wait on xsdk's plugin loading");
+	return NULL;
+}
+
+void *lm_native_entry(void *module, char *error, size_t error_bytes)
+{
+	(void)module;
+	snprintf(error, error_bytes, "native plugins aren't on the console yet");
+	return NULL;
+}
+
+void lm_native_close(void *module)
+{
+	(void)module;
+}
+
 int lm_system_ui_open(void)
 {
 	return xsdk_system_ui_open();
