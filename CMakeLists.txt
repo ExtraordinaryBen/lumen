@@ -101,7 +101,7 @@ set_target_properties(lumen_ui PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 target_compile_options(lumen_ui PRIVATE -Wall -Wextra -Werror)
 
 set(CORE_SOURCES src/core/lm_app.c src/core/lm_db.c src/core/lm_http.c src/core/lm_library.c src/core/lm_lua.c
-	src/core/lm_stfs.c src/core/lm_vfs.c src/core/lm_xex.c)
+	src/core/lm_resolve.c src/core/lm_stfs.c src/core/lm_vfs.c src/core/lm_xex.c)
 # Truncating to fit is how labels and names are cut throughout, so that warning is off.
 set(WARNINGS -Wall -Wextra -Werror -Wno-format-truncation)
 

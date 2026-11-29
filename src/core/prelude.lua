@@ -122,6 +122,7 @@ end
 -- ended are cancelled at the next tick.
 
 local http_waiting = {}
+local resolve_waiting = {}
 
 function lumen.http(url, options)
 	local _, main = coroutine.running()
@@ -139,6 +140,37 @@ function lumen.http(url, options)
 		if done then
 			http_waiting[id] = nil
 			return response, why
+		end
+		lumen.sleep(0)
+	end
+end
+
+-- Name lookups, each on a thread of Lumen's own (lm_resolve.c), waited for inside a task: LuaSocket's block.
+
+local RESOLVE_TIMEOUT_MS = 10000
+
+function lumen.resolve(name, timeout_ms)
+	local _, main = coroutine.running()
+	if main or not running_task then
+		error("lumen.resolve works only inside lumen.spawn", 2)
+	end
+	assert(type(name) == "string", "lumen.resolve needs a name")
+	local id, err = C.resolve_start(name)
+	if not id then
+		return nil, err
+	end
+	resolve_waiting[id] = running_task
+	local deadline = C.now() + (timeout_ms or RESOLVE_TIMEOUT_MS)
+	while true do
+		local done, address, why = C.resolve_result(id)
+		if done then
+			resolve_waiting[id] = nil
+			return address, why
+		end
+		if C.now() >= deadline then
+			C.resolve_cancel(id)
+			resolve_waiting[id] = nil
+			return nil, "timed out"
 		end
 		lumen.sleep(0)
 	end
@@ -201,6 +233,12 @@ function lumen._tick()
 		if not task:running() then
 			C.http_cancel(id)
 			http_waiting[id] = nil
+		end
+	end
+	for id, task in pairs(resolve_waiting) do
+		if not task:running() then
+			C.resolve_cancel(id)
+			resolve_waiting[id] = nil
 		end
 	end
 end

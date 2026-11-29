@@ -328,6 +328,25 @@ check "a schema 1 lumen.db is scanned again" has "library: 1 games scanned"
 check "and keeps a plugin's name over the package's" last_screen_has "Named by a Plugin"
 check "and its titles from .xex files, as from a file" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict(c.execute('select title_id,source from titles')); sys.exit(not (r[0x4D530777]=='file' and r[0x58410001]=='plugin'))\" '$UP/lumen.db'"
 
+# lumen.resolve: name lookups on threads of Lumen's own, waited for inside a task.
+RES="$WORK/resolve"
+mkdir -p "$RES"
+cp -r "$DIST/lib" "$RES/"
+HOST_BASE="$RES" runlib_base --lua 'lumen.spawn(function()
+	lumen.log("localhost", lumen.resolve("localhost"))
+	local ip, err = lumen.resolve("no-such-host.invalid")
+	lumen.log("invalid", ip, err ~= nil)
+	local gone = lumen.spawn(function() lumen.resolve("localhost") lumen.log("not cancelled") end)
+	gone:cancel()
+	lumen.sleep(50)
+	lumen.log("resolve done")
+end)
+lumen.log("outside", pcall(lumen.resolve, "localhost"))' real:1500
+check "lumen.resolve looks a name up" has "lua: localhost 127.0.0.1"
+check "a name that isn't there is nil and why" has "lua: invalid nil true"
+check "a cancelled task's lookup is dropped" bash -c "grep -qF 'lua: resolve done' '$WORK/out' && ! grep -qF 'not cancelled' '$WORK/out'"
+check "lumen.resolve needs a task" bash -c "grep -F 'lua: outside false' '$WORK/out' | grep -q 'only inside lumen.spawn'"
+
 # lumen.http against tests/http_server.py: HTTP, and HTTPS under a test CA made here, which the base trusts as its
 # cacert.pem. real: steps run frames by the PC's clock, as the requests take real time.
 if command -v openssl >/dev/null; then

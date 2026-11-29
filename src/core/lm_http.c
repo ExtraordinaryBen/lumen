@@ -1,16 +1,24 @@
 #include "lm_http.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <curl/curl.h>
 
+/* Every curl call is on the requests' thread: it makes each request's handle, runs them, and cleans each up once it's
+ * done or given up on. The caller's thread only queues requests, reads those done, and frees those curl has let go
+ * of. A request is the caller's while queued or done, and the thread's while running. */
+
 enum {
 	DEFAULT_TIMEOUT_MS = 30000,
 	CONNECT_TIMEOUT_MS = 15000,
 	DEFAULT_MAX_BYTES = 16 * 1024 * 1024,
 	MAX_REDIRECTS = 10,
+	/* How long the thread waits on its sockets before looking for new requests: curl for xsdk has no socket pair, so
+	 * curl_multi_wakeup isn't there to cut a wait short. */
+	POLL_MS = 20,
 };
 
 typedef struct buffer {
@@ -19,29 +27,54 @@ typedef struct buffer {
 	size_t capacity;
 } buffer;
 
+typedef enum stage {
+	QUEUED,
+	RUNNING,
+	DONE,
+} stage;
+
 typedef struct request {
 	int id;
-	CURL *easy;
-	struct curl_slist *headers;
+	stage stage;
+	/* Given up on while running: the thread frees it. */
+	int forgotten;
+	/* What to ask, copied at the start. */
+	char *url;
+	char *method;
+	char **headers;
+	size_t header_count;
 	char *post;
+	size_t post_bytes;
+	int has_post;
+	long timeout_ms;
+	int follow;
+	size_t max_bytes;
+	/* The thread's while running. */
+	CURL *easy;
+	struct curl_slist *header_list;
 	buffer body;
 	buffer head;
-	size_t max_bytes;
 	int too_big;
-	/* A body going to a file: to, written as part until it's all there. */
+	/* A body going to a file: to, written as part until it's all there. Opened at the start, so a file that can't be
+	 * written fails then. */
 	FILE *file;
 	char *to;
 	char *part;
-	int done;
+	/* Once done. */
 	char error[CURL_ERROR_SIZE];
 	long status;
+	char *final_url;
 	struct request *next;
 } request;
 
 struct lm_http {
-	CURLM *multi;
 	char *cainfo;
 	char *user_agent;
+	pthread_t thread;
+	int thread_started;
+	pthread_mutex_t lock;
+	pthread_cond_t wake;
+	int stopping;
 	request *requests;
 	size_t count;
 	int next_id;
@@ -89,101 +122,41 @@ static size_t on_header(char *data, size_t size, size_t count, void *user)
 	return append(&r->head, data, bytes) == 0 ? bytes : 0;
 }
 
-static void free_request(lm_http *http, request *r)
+/* Frees what isn't curl's; the thread has cleaned up r's handle and header list. */
+static void free_request(request *r)
 {
-	if (r->easy) {
-		curl_multi_remove_handle(http->multi, r->easy);
-		curl_easy_cleanup(r->easy);
-	}
 	if (r->file) {
 		fclose(r->file);
 		remove(r->part);
 	}
-	curl_slist_free_all(r->headers);
+	for (size_t i = 0; i < r->header_count; i++)
+		free(r->headers[i]);
+	free(r->headers);
+	free(r->url);
+	free(r->method);
 	free(r->post);
 	free(r->body.data);
 	free(r->head.data);
 	free(r->to);
 	free(r->part);
+	free(r->final_url);
 	free(r);
 }
 
-lm_http *lm_http_open(const char *cainfo, const char *user_agent, char *error, size_t error_bytes)
+/* On the thread: r's handle made and set up from what it asks; 0 when it was. */
+static int make_handle(lm_http *http, request *r)
 {
-	if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
-		snprintf(error, error_bytes, "curl_global_init failed");
-		return NULL;
-	}
-	lm_http *http = calloc(1, sizeof *http);
-	if (http)
-		http->multi = curl_multi_init();
-	if (http)
-		http->cainfo = strdup(cainfo);
-	if (http)
-		http->user_agent = strdup(user_agent);
-	if (http == NULL || http->multi == NULL || http->cainfo == NULL || http->user_agent == NULL) {
-		snprintf(error, error_bytes, "out of memory");
-		lm_http_close(http);
-		return NULL;
-	}
-	http->next_id = 1;
-	return http;
-}
-
-void lm_http_close(lm_http *http)
-{
-	if (http) {
-		while (http->requests) {
-			request *r = http->requests;
-			http->requests = r->next;
-			free_request(http, r);
-		}
-		if (http->multi)
-			curl_multi_cleanup(http->multi);
-		free(http->cainfo);
-		free(http->user_agent);
-		free(http);
-	}
-	curl_global_cleanup();
-}
-
-int lm_http_start(lm_http *http, const char *url, const lm_http_options *options, char *error, size_t error_bytes)
-{
-	if (http->count >= LM_HTTP_MAX_REQUESTS) {
-		snprintf(error, error_bytes, "too many requests at once (%d)", LM_HTTP_MAX_REQUESTS);
+	r->easy = curl_easy_init();
+	if (r->easy == NULL)
 		return -1;
-	}
-	request *r = calloc(1, sizeof *r);
-	if (r == NULL || (r->easy = curl_easy_init()) == NULL) {
-		snprintf(error, error_bytes, "out of memory");
-		free(r);
-		return -1;
-	}
-	r->max_bytes = options->max_bytes ? options->max_bytes : DEFAULT_MAX_BYTES;
-	for (size_t i = 0; i < options->header_count; i++) {
-		struct curl_slist *more = curl_slist_append(r->headers, options->headers[i]);
+	for (size_t i = 0; i < r->header_count; i++) {
+		struct curl_slist *more = curl_slist_append(r->header_list, r->headers[i]);
 		if (more == NULL)
-			goto out_of_memory;
-		r->headers = more;
-	}
-	if (options->to) {
-		const size_t length = strlen(options->to);
-		r->to = strdup(options->to);
-		r->part = malloc(length + sizeof ".part");
-		if (r->to == NULL || r->part == NULL)
-			goto out_of_memory;
-		memcpy(r->part, options->to, length);
-		memcpy(r->part + length, ".part", sizeof ".part");
-		r->file = fopen(r->part, "wb");
-		if (r->file == NULL) {
-			snprintf(error, error_bytes, "can't write %s", r->part);
-			free_request(http, r);
 			return -1;
-		}
+		r->header_list = more;
 	}
-
 	CURL *easy = r->easy;
-	curl_easy_setopt(easy, CURLOPT_URL, url);
+	curl_easy_setopt(easy, CURLOPT_URL, r->url);
 	curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, "http,https");
 	curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
 	curl_easy_setopt(easy, CURLOPT_CAINFO, http->cainfo);
@@ -194,58 +167,39 @@ int lm_http_start(lm_http *http, const char *url, const lm_http_options *options
 	curl_easy_setopt(easy, CURLOPT_WRITEDATA, r);
 	curl_easy_setopt(easy, CURLOPT_HEADERFUNCTION, on_header);
 	curl_easy_setopt(easy, CURLOPT_HEADERDATA, r);
-	curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, options->timeout_ms > 0 ? options->timeout_ms : (long)DEFAULT_TIMEOUT_MS);
+	curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, r->timeout_ms > 0 ? r->timeout_ms : (long)DEFAULT_TIMEOUT_MS);
 	curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT_MS, (long)CONNECT_TIMEOUT_MS);
-	curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, options->follow ? 1L : 0L);
+	curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, r->follow ? 1L : 0L);
 	curl_easy_setopt(easy, CURLOPT_MAXREDIRS, (long)MAX_REDIRECTS);
-	if (r->headers)
-		curl_easy_setopt(easy, CURLOPT_HTTPHEADER, r->headers);
-	const char *method = options->method ? options->method : "GET";
-	if (strcmp(method, "HEAD") == 0) {
+	if (r->header_list)
+		curl_easy_setopt(easy, CURLOPT_HTTPHEADER, r->header_list);
+	const char *method = r->method ? r->method : "GET";
+	if (strcmp(method, "HEAD") == 0)
 		curl_easy_setopt(easy, CURLOPT_NOBODY, 1L);
-	} else if (strcmp(method, "GET") != 0) {
+	else if (strcmp(method, "GET") != 0)
 		curl_easy_setopt(easy, CURLOPT_CUSTOMREQUEST, method);
-	}
-	if (options->body) {
-		r->post = malloc(options->body_bytes ? options->body_bytes : 1);
-		if (r->post == NULL)
-			goto out_of_memory;
-		memcpy(r->post, options->body, options->body_bytes);
+	if (r->has_post) {
 		curl_easy_setopt(easy, CURLOPT_POSTFIELDS, r->post);
-		curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)options->body_bytes);
+		curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)r->post_bytes);
 	}
-	if (curl_multi_add_handle(http->multi, easy) != CURLM_OK) {
-		snprintf(error, error_bytes, "curl wouldn't take the request");
-		free_request(http, r);
-		return -1;
-	}
-	r->id = http->next_id++;
-	if (http->next_id <= 0)
-		http->next_id = 1;
-	r->next = http->requests;
-	http->requests = r;
-	http->count++;
-	return r->id;
-
-out_of_memory:
-	snprintf(error, error_bytes, "out of memory");
-	free_request(http, r);
-	return -1;
+	return 0;
 }
 
-static request *find(lm_http *http, int id)
+/* On the thread: what curl says about r once it's finished, its file renamed into place when all of it came, and its
+ * handle cleaned up. */
+static void finish(CURLM *multi, request *r, CURLcode code)
 {
-	for (request *r = http->requests; r; r = r->next)
-		if (r->id == id)
-			return r;
-	return NULL;
-}
-
-/* A request curl has finished: its status, and its file renamed into place when all of it came. */
-static void finish(request *r, CURLcode code)
-{
-	r->done = 1;
-	curl_easy_getinfo(r->easy, CURLINFO_RESPONSE_CODE, &r->status);
+	if (r->easy) {
+		curl_easy_getinfo(r->easy, CURLINFO_RESPONSE_CODE, &r->status);
+		char *url = NULL;
+		curl_easy_getinfo(r->easy, CURLINFO_EFFECTIVE_URL, &url);
+		r->final_url = strdup(url ? url : "");
+		curl_multi_remove_handle(multi, r->easy);
+		curl_easy_cleanup(r->easy);
+		r->easy = NULL;
+	}
+	curl_slist_free_all(r->header_list);
+	r->header_list = NULL;
 	if (code == CURLE_OK)
 		r->error[0] = '\0';
 	else if (r->too_big)
@@ -271,53 +225,224 @@ static void finish(request *r, CURLcode code)
 	}
 }
 
-void lm_http_perform(lm_http *http)
+static void *run(void *arg)
 {
-	if (http->count == 0)
-		return;
-	int running = 0;
-	curl_multi_perform(http->multi, &running);
-	CURLMsg *message;
-	int left;
-	while ((message = curl_multi_info_read(http->multi, &left)) != NULL) {
-		if (message->msg != CURLMSG_DONE)
+	lm_http *http = arg;
+	CURLM *multi = curl_multi_init();
+	pthread_mutex_lock(&http->lock);
+	for (;;) {
+		/* Queued requests started, and those given up on dropped. */
+		int running = 0;
+		for (request **link = &http->requests; *link;) {
+			request *r = *link;
+			if (r->stage == QUEUED) {
+				if (multi && make_handle(http, r) == 0 && curl_multi_add_handle(multi, r->easy) == CURLM_OK) {
+					r->stage = RUNNING;
+				} else {
+					snprintf(r->error, sizeof r->error, "curl wouldn't take the request");
+					finish(multi, r, CURLE_FAILED_INIT);
+					r->stage = DONE;
+				}
+			}
+			if (r->stage == RUNNING && r->forgotten) {
+				*link = r->next;
+				finish(multi, r, CURLE_ABORTED_BY_CALLBACK);
+				free_request(r);
+				continue;
+			}
+			running += r->stage == RUNNING;
+			link = &r->next;
+		}
+		if (http->stopping)
+			break;
+		if (running == 0) {
+			pthread_cond_wait(&http->wake, &http->lock);
 			continue;
-		for (request *r = http->requests; r; r = r->next)
-			if (r->easy == message->easy_handle && !r->done)
-				finish(r, message->data.result);
+		}
+		pthread_mutex_unlock(&http->lock);
+		/* Off the lock: the caller only touches requests that are queued or done. */
+		curl_multi_poll(multi, NULL, 0, POLL_MS, NULL);
+		int still = 0;
+		curl_multi_perform(multi, &still);
+		pthread_mutex_lock(&http->lock);
+		CURLMsg *message;
+		int left;
+		while ((message = curl_multi_info_read(multi, &left)) != NULL) {
+			if (message->msg != CURLMSG_DONE)
+				continue;
+			for (request *r = http->requests; r; r = r->next) {
+				if (r->easy == message->easy_handle && r->stage == RUNNING) {
+					finish(multi, r, message->data.result);
+					r->stage = DONE;
+					break;
+				}
+			}
+		}
 	}
+	/* Stopping: every request still running ended here, as only this thread may clean up their handles. */
+	for (request *r = http->requests; r; r = r->next) {
+		if (r->stage == RUNNING) {
+			finish(multi, r, CURLE_ABORTED_BY_CALLBACK);
+			r->stage = DONE;
+		}
+	}
+	pthread_mutex_unlock(&http->lock);
+	if (multi)
+		curl_multi_cleanup(multi);
+	return NULL;
+}
+
+lm_http *lm_http_open(const char *cainfo, const char *user_agent, char *error, size_t error_bytes)
+{
+	if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
+		snprintf(error, error_bytes, "curl_global_init failed");
+		return NULL;
+	}
+	lm_http *http = calloc(1, sizeof *http);
+	if (http == NULL || (http->cainfo = strdup(cainfo)) == NULL || (http->user_agent = strdup(user_agent)) == NULL) {
+		snprintf(error, error_bytes, "out of memory");
+		lm_http_close(http);
+		return NULL;
+	}
+	http->next_id = 1;
+	pthread_mutex_init(&http->lock, NULL);
+	pthread_cond_init(&http->wake, NULL);
+	if (pthread_create(&http->thread, NULL, run, http) != 0) {
+		snprintf(error, error_bytes, "can't start the requests' thread");
+		lm_http_close(http);
+		return NULL;
+	}
+	http->thread_started = 1;
+	return http;
+}
+
+void lm_http_close(lm_http *http)
+{
+	if (http) {
+		if (http->thread_started) {
+			pthread_mutex_lock(&http->lock);
+			http->stopping = 1;
+			pthread_cond_signal(&http->wake);
+			pthread_mutex_unlock(&http->lock);
+			pthread_join(http->thread, NULL);
+			pthread_cond_destroy(&http->wake);
+			pthread_mutex_destroy(&http->lock);
+		}
+		while (http->requests) {
+			request *r = http->requests;
+			http->requests = r->next;
+			free_request(r);
+		}
+		free(http->cainfo);
+		free(http->user_agent);
+		free(http);
+	}
+	curl_global_cleanup();
+}
+
+int lm_http_start(lm_http *http, const char *url, const lm_http_options *options, char *error, size_t error_bytes)
+{
+	if (http->count >= LM_HTTP_MAX_REQUESTS) {
+		snprintf(error, error_bytes, "too many requests at once (%d)", LM_HTTP_MAX_REQUESTS);
+		return -1;
+	}
+	request *r = calloc(1, sizeof *r);
+	if (r == NULL)
+		goto out_of_memory;
+	r->max_bytes = options->max_bytes ? options->max_bytes : DEFAULT_MAX_BYTES;
+	r->timeout_ms = options->timeout_ms;
+	r->follow = options->follow;
+	if ((r->url = strdup(url)) == NULL || (options->method && (r->method = strdup(options->method)) == NULL))
+		goto out_of_memory;
+	if (options->header_count) {
+		r->headers = calloc(options->header_count, sizeof *r->headers);
+		if (r->headers == NULL)
+			goto out_of_memory;
+		for (; r->header_count < options->header_count; r->header_count++)
+			if ((r->headers[r->header_count] = strdup(options->headers[r->header_count])) == NULL)
+				goto out_of_memory;
+	}
+	if (options->body) {
+		r->has_post = 1;
+		r->post_bytes = options->body_bytes;
+		r->post = malloc(options->body_bytes ? options->body_bytes : 1);
+		if (r->post == NULL)
+			goto out_of_memory;
+		memcpy(r->post, options->body, options->body_bytes);
+	}
+	if (options->to) {
+		const size_t length = strlen(options->to);
+		r->to = strdup(options->to);
+		r->part = malloc(length + sizeof ".part");
+		if (r->to == NULL || r->part == NULL)
+			goto out_of_memory;
+		memcpy(r->part, options->to, length);
+		memcpy(r->part + length, ".part", sizeof ".part");
+		r->file = fopen(r->part, "wb");
+		if (r->file == NULL) {
+			snprintf(error, error_bytes, "can't write %s", r->part);
+			free_request(r);
+			return -1;
+		}
+	}
+	pthread_mutex_lock(&http->lock);
+	r->id = http->next_id++;
+	if (http->next_id <= 0)
+		http->next_id = 1;
+	r->stage = QUEUED;
+	r->next = http->requests;
+	http->requests = r;
+	http->count++;
+	pthread_cond_signal(&http->wake);
+	pthread_mutex_unlock(&http->lock);
+	return r->id;
+
+out_of_memory:
+	snprintf(error, error_bytes, "out of memory");
+	if (r)
+		free_request(r);
+	return -1;
 }
 
 int lm_http_poll(lm_http *http, int id, lm_http_result *result)
 {
-	request *r = find(http, id);
-	if (r == NULL)
-		return -1;
-	if (!r->done)
-		return 0;
-	memset(result, 0, sizeof *result);
-	result->error = r->error[0] ? r->error : NULL;
-	result->status = r->status;
-	if (r->to == NULL) {
-		result->body = r->body.data ? r->body.data : "";
-		result->body_bytes = r->body.bytes;
+	pthread_mutex_lock(&http->lock);
+	request *r = http->requests;
+	while (r && r->id != id)
+		r = r->next;
+	int state = r == NULL ? -1 : r->stage == DONE ? 1 : 0;
+	if (state == 1) {
+		memset(result, 0, sizeof *result);
+		result->error = r->error[0] ? r->error : NULL;
+		result->status = r->status;
+		if (r->to == NULL) {
+			result->body = r->body.data ? r->body.data : "";
+			result->body_bytes = r->body.bytes;
+		}
+		result->headers = r->head.data ? r->head.data : "";
+		result->url = r->final_url ? r->final_url : "";
 	}
-	result->headers = r->head.data ? r->head.data : "";
-	char *url = NULL;
-	curl_easy_getinfo(r->easy, CURLINFO_EFFECTIVE_URL, &url);
-	result->url = url ? url : "";
-	return 1;
+	pthread_mutex_unlock(&http->lock);
+	return state;
 }
 
 void lm_http_forget(lm_http *http, int id)
 {
+	pthread_mutex_lock(&http->lock);
 	for (request **link = &http->requests; *link; link = &(*link)->next) {
 		request *r = *link;
 		if (r->id != id)
 			continue;
-		*link = r->next;
 		http->count--;
-		free_request(http, r);
-		return;
+		if (r->stage == RUNNING) {
+			/* The thread's: it ends and frees it. */
+			r->forgotten = 1;
+			r->id = 0;
+		} else {
+			*link = r->next;
+			free_request(r);
+		}
+		break;
 	}
+	pthread_mutex_unlock(&http->lock);
 }

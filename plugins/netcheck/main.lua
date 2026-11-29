@@ -101,8 +101,9 @@ local function check_tcp(host, label)
 end
 
 local function check_dns()
-	-- One blocking lookup: XAM's DNS, through getaddrinfo.
-	local ip, err = socket.dns.toip("example.com")
+	-- XAM's DNS through lumen.resolve, which looks up on a thread of its own: LuaSocket's socket.dns.toip would hold
+	-- the dashboard up for as long as the lookup takes.
+	local ip, err = lumen.resolve("example.com")
 	record("DNS example.com", ip ~= nil, ip or err)
 end
 

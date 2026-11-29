@@ -66,6 +66,28 @@ The response: `status`, `body` (missing with `to`), `headers` (names in lower ca
 - HTTP and HTTPS only; HTTPS is TLS 1.2. Certificates are checked against `cacert.pem` beside `lumen.xex`, Mozilla's
   roots, and against the console's clock, which has to be right: a wrong date fails every HTTPS request.
 - At most 16 requests run at once, across all plugins. A request whose task ends or is cancelled is dropped.
+- Requests, TLS handshakes included, run on a thread of Lumen's own, so none holds up a frame.
+
+### Name lookups
+
+`lumen.resolve(name, timeout_ms)`, inside a task, looks a name up through the console's DNS on a thread of its own,
+and returns its IPv4 address as text, or nil and why. It gives up after `timeout_ms`, 10 s by default. Use it rather
+than LuaSocket's lookups, which hold up the whole dashboard while they run, for up to 30 s on the console: look the
+name up, then connect to the address.
+
+```lua
+local socket = require("socket")
+lumen.spawn(function()
+	local ip, err = lumen.resolve("example.com")
+	if ip then
+		local tcp = socket.tcp()
+		tcp:settimeout(0)
+		tcp:connect(ip, 80)
+	end
+end)
+```
+
+At most 4 lookups run at once, those given up on included.
 - Requests send `User-Agent: Lumen/<version>`.
 
 ### Pages
@@ -121,9 +143,11 @@ and the Lua modules (`socket.http`, `socket.url`, `ltn12`, `mime`). On the conso
 
 - **IPv4 only.** `socket.tcp6()` and `socket.udp6()` fail when used.
 - **Use `settimeout(0)` and wait in a task.** A blocking call stops the whole dashboard until it returns.
-  `socket.http.request` blocks; set `socket.http.TIMEOUT` low if you use it.
+  `socket.http.request` blocks; use `lumen.http` instead.
+- **Names block.** `socket.dns.toip`, and `connect`, `bind` or `sendto` given a name rather than an address, look it up
+  there and then, holding up the dashboard. Look names up with `lumen.resolve` first.
 - **No reverse DNS.** `socket.dns.tohostname` gives back the address.
-- **No HTTPS** in LuaSocket. That will come with a curl-based module (docs/ROADMAP.md).
+- **No HTTPS** in LuaSocket: `lumen.http` has it.
 
 ## Bundled plugins
 

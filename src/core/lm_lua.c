@@ -14,6 +14,7 @@
 #include "lm_db.h"
 #include "lm_http.h"
 #include "lm_platform.h"
+#include "lm_resolve.h"
 #include "lm_xex.h"
 
 int luaopen_socket_core(lua_State *L);
@@ -39,6 +40,8 @@ struct lm_lua {
 	unsigned periods;
 	/* For lumen.http; NULL when curl couldn't start. */
 	lm_http *http;
+	/* For lumen.resolve. */
+	lm_resolver *resolver;
 };
 
 static struct lm_lua *lua_of(lua_State *L)
@@ -321,6 +324,59 @@ static int c_mkdir(lua_State *L)
 	return 1;
 }
 
+/* resolve_start(name): a lookup's id, or nil and why. */
+static int c_resolve_start(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	lm_resolver *resolver = lua_of(L)->resolver;
+	char error[96];
+	const int id = resolver ? lm_resolve_start(resolver, name, error, sizeof error) : -1;
+	if (id < 0) {
+		lua_pushnil(L);
+		lua_pushstring(L, resolver ? error : "lookups aren't available");
+		return 2;
+	}
+	lua_pushinteger(L, id);
+	return 1;
+}
+
+/* resolve_result(id): false while the lookup runs; true and the address, or true, nil and why, once it's done, when
+ * it's forgotten. */
+static int c_resolve_result(lua_State *L)
+{
+	const int id = (int)luaL_checkinteger(L, 1);
+	lm_resolver *resolver = lua_of(L)->resolver;
+	char address[LM_RESOLVE_ADDRESS_BYTES], error[128];
+	const int state = resolver ? lm_resolve_poll(resolver, id, address, sizeof address, error, sizeof error) : -1;
+	if (state == 0) {
+		lua_pushboolean(L, 0);
+		return 1;
+	}
+	lua_pushboolean(L, 1);
+	if (state < 0) {
+		lua_pushnil(L);
+		lua_pushstring(L, "no such lookup");
+		return 3;
+	}
+	lm_resolve_forget(resolver, id);
+	if (address[0] == '\0') {
+		lua_pushnil(L);
+		lua_pushstring(L, error);
+		return 3;
+	}
+	lua_pushstring(L, address);
+	return 2;
+}
+
+/* resolve_cancel(id): gives up on a lookup. */
+static int c_resolve_cancel(lua_State *L)
+{
+	lm_resolver *resolver = lua_of(L)->resolver;
+	if (resolver)
+		lm_resolve_forget(resolver, (int)luaL_checkinteger(L, 1));
+	return 0;
+}
+
 /* http_start(url, options): a request's id, or nil and why. options: method, body, headers ({ name = value }),
  * to, timeout_ms, max_bytes, follow (true unless false). */
 static int c_http_start(lua_State *L)
@@ -472,6 +528,9 @@ static const luaL_Reg primitives[] = {
 	{ "http_start", c_http_start },
 	{ "http_result", c_http_result },
 	{ "http_cancel", c_http_cancel },
+	{ "resolve_start", c_resolve_start },
+	{ "resolve_result", c_resolve_result },
+	{ "resolve_cancel", c_resolve_cancel },
 	{ NULL, NULL },
 };
 
@@ -549,6 +608,7 @@ struct lm_lua *lm_lua_open(lm_app *app)
 	lua_pop(L, 1);
 	set_package_path(L, app->base);
 	lua_sethook(L, budget_hook, LUA_MASKCOUNT, HOOK_EVERY);
+	lua->resolver = lm_resolver_open();
 	char cainfo[LM_PATH_BYTES], error[160];
 	struct stat info;
 	if (lm_path_join(cainfo, sizeof cainfo, app->base, "cacert.pem") == 0) {
@@ -593,6 +653,7 @@ void lm_lua_close(struct lm_lua *lua)
 	if (lua->L)
 		lua_close(lua->L);
 	lm_http_close(lua->http);
+	lm_resolver_close(lua->resolver);
 	free(lua);
 }
 
@@ -655,8 +716,6 @@ void lm_lua_load_plugins(struct lm_lua *lua)
 
 void lm_lua_tick(struct lm_lua *lua)
 {
-	if (lua->http)
-		lm_http_perform(lua->http);
 	call_lumen(lua, "_tick", 0, 0);
 }
 

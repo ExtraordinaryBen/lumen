@@ -3,8 +3,8 @@
 
 #include <stddef.h>
 
-/* HTTP and HTTPS for plugins (lumen.http), on libcurl's multi interface: requests run alongside the dashboard,
- * stepped once a frame by lm_http_perform, so none blocks it. Certificates are checked against cacert.pem in Lumen's
+/* HTTP and HTTPS for plugins (lumen.http), on libcurl's multi interface on a thread of its own, so neither a request
+ * nor a TLS handshake ever holds up a frame. Certificates are checked against cacert.pem in Lumen's
  * folder. A response's body comes back in memory, or goes to a file through <file>.part, renamed into place once all
  * of it has come. */
 
@@ -52,8 +52,6 @@ lm_http *lm_http_open(const char *cainfo, const char *user_agent, char *error, s
 void lm_http_close(lm_http *http);
 /* Starts a request: its id, above 0, or -1 with why in error. */
 int lm_http_start(lm_http *http, const char *url, const lm_http_options *options, char *error, size_t error_bytes);
-/* Moves every request on as far as it can without waiting. */
-void lm_http_perform(lm_http *http);
 /* 1 when the request is done, with result filled until lm_http_forget; 0 while it runs; -1 for an id it doesn't
  * know. */
 int lm_http_poll(lm_http *http, int id, lm_http_result *result);
