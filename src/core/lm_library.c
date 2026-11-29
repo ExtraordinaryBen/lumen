@@ -262,6 +262,7 @@ void lm_library_resolve(lm_library *library)
 		lm_game *game = &library->games[i];
 		if (!game->title_id || !library->db || lm_db_title_name(library->db, game->title_id, game->name, sizeof game->name) != 0)
 			snprintf(game->name, sizeof game->name, "%s", game->given_name[0] ? game->given_name : game->folder);
+		game->favorite = library->db && lm_db_is_favorite(library->db, game->path);
 	}
 	if (library->count > 1)
 		qsort(library->games, library->count, sizeof *library->games, by_name);

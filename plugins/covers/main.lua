@@ -1,6 +1,6 @@
 -- covers: fetches covers for the games that have none, from XboxUnity's community covers as archived on archive.org
 -- in November 2023, into covers\<title ID>.jpg (or .png) beside lumen.xex, where Lumen looks for them. "Fetch covers"
--- on the home menu runs it. tools/fetch_covers.py does the same on a PC.
+-- in Settings runs it. tools/fetch_covers.py does the same on a PC.
 --
 -- source.txt in this folder, when it's there, names another copy laid out the same way: <title ID>.json listing a
 -- title's covers, and <title ID>/<cover ID>/front.png.

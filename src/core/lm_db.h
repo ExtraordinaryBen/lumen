@@ -39,4 +39,9 @@ int lm_db_set_title(lm_db *db, uint32_t title_id, const char *name, lm_title_sou
 unsigned char *lm_db_title_icon(lm_db *db, uint32_t title_id, size_t *icon_bytes);
 long lm_db_title_count(lm_db *db);
 
+/* The player's favorite games, by the path of the file each launches. */
+int lm_db_is_favorite(lm_db *db, const char *path);
+/* Makes path a favorite, or not; 0 on success. */
+int lm_db_set_favorite(lm_db *db, const char *path, int favorite);
+
 #endif

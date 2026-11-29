@@ -33,7 +33,7 @@ Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` r
 | `lumen.list(path)` | a folder: `{ { name, dir = true/false, size }, ... }`, or nil and why |
 | `lumen.mkdir(path)` | makes a folder (its parent must be there); true when it's there, made or as it was, or nil and why |
 | `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't |
-| `lumen.menu(label, fn)` | adds an entry to the home menu, under Games; `fn()` runs when it's chosen |
+| `lumen.menu(label, fn)` | adds an entry to Settings (Start on the games), above Lumen's own; `fn()` runs when it's chosen |
 
 ### HTTP and HTTPS
 
@@ -151,12 +151,12 @@ and the Lua modules (`socket.http`, `socket.url`, `ltn12`, `mime`). On the conso
 
 ## Bundled plugins
 
-- **covers**: "Fetch covers" on the home menu fetches a cover for each game without one, through `lumen.http`, from
+- **covers**: "Fetch covers" in Settings fetches a cover for each game without one, through `lumen.http`, from
   the archive.org copy of XboxUnity's covers (docs/UI.md, "Covers").
 - **hello**: the API in one page: a ticking clock, a notification, a counting task.
 - **netcheck**: tests LuaSocket and `lumen.http` on the console at start-up and logs `PASS`/`FAIL` for each step: UDP
   broadcast, TCP over loopback and over the LAN address, DNS, and HTTPS (a good certificate, and an expired one
-  refused). "Network check" on the home menu shows the results.
+  refused). "Network check" in Settings shows the results.
 
 ## Trying a plugin on a PC
 

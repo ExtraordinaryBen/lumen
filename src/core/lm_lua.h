@@ -21,7 +21,7 @@ void lm_lua_select(struct lm_lua *lua, int page_id, size_t index);
 int lm_lua_back(struct lm_lua *lua, int page_id);
 /* The page left the stack. */
 void lm_lua_closed(struct lm_lua *lua, int page_id);
-/* The plugins' home menu into app->menu. */
+/* The plugins' menu entries, for the Settings page, into app->menu. */
 void lm_lua_read_menu(struct lm_lua *lua);
 void lm_lua_menu_select(struct lm_lua *lua, size_t index);
 /* Runs a chunk of Lua in the plugins' state, as tests do; 0 when it ran without error. */

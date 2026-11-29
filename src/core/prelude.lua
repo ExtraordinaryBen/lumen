@@ -314,7 +314,7 @@ function lumen._closed(id)
 	pages[id] = nil
 end
 
--- The home menu: entries plugins add under Games.
+-- The menu: entries plugins add to the Settings page, above Lumen's own.
 
 local menu = {}
 

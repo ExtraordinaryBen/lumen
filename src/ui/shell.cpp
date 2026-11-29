@@ -136,9 +136,15 @@ struct Shell::State {
 		};
 		if (page.kind == LM_PAGE_GAMES) {
 			hint("a", "A", "start");
-			hint("b", "B", "back");
-			hint("x", "X", "scan again");
-			hint("y", "Y", covers ? "list" : "covers");
+			hint("x", "X", "favorite");
+			hint("y", "Y", app->show_all ? "favorites" : "all games");
+			// LB and RB only when there's more than one kind of game to go through.
+			bool kinds = false;
+			for (size_t i = 1; i < app->library.count && !kinds; i++)
+				kinds = app->library.games[i].kind != app->library.games[0].kind;
+			if (kinds)
+				hint("bumper", "LB RB", "category");
+			hint("start", "Start", "menu");
 		} else if (page.kind == LM_PAGE_BROWSE) {
 			hint("a", "A", "open");
 			hint("b", "B", "up");
@@ -157,7 +163,7 @@ struct Shell::State {
 			hint("y", "Y", "line");
 		} else {
 			hint("a", "A", "select");
-			if (page.kind != LM_PAGE_HOME)
+			if (app->depth > 1)
 				hint("b", "B", "back");
 		}
 		SetText("hints", rml);
@@ -489,6 +495,8 @@ struct Shell::State {
 				settle = true;
 			}
 			version = page.version;
+			// What Y does on the games changes with the page, without its rows being remade.
+			ShowHints(page);
 			if (Rml::Element* content = Get("content"))
 				content->SetClass("empty", page.count == 0);
 			SetText("empty", escape(page.empty));

@@ -13,6 +13,9 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
      icons. `lumen.db` (SQLite) caches the scan, so start-up doesn't rescan, and keeps titles' names and icons.
 3. **Basics** (this one). Settings saved to `lumen.ini` and editable on screen, a file manager, system information
    (temperatures, free space), screenshots.
+   - Done on a PC, console run pending: the main screen is the games, the favorites (X makes one, Y shows every
+     game) as covers or a list, LB and RB going through the kinds of game; Start opens Settings, the menu for the
+     rest (the plugins' entries, Files, Plugins, System, scanning, the settings, Exit).
    - Done on a PC, console run pending: a file manager (Files): copy, move, rename, delete and new folders, several
      at once, the copying on a thread of its own with its progress shown; and a text editor, line by line through
      the on-screen keyboard.

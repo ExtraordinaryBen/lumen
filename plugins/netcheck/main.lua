@@ -1,5 +1,5 @@
 -- netcheck: LuaSocket and lumen.http on the console. At start-up it runs each check in a task and logs PASS or FAIL
--- lines, so the log alone says what works; "Network check" on the home menu shows the results and runs them again.
+-- lines, so the log alone says what works; "Network check" in Settings shows the results and runs them again.
 
 local socket = require("socket")
 

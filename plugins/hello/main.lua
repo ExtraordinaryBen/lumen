@@ -1,4 +1,4 @@
--- hello: the smallest tour of Lumen's plugin API (docs/PLUGINS.md). Adds "Hello" to the home menu: a page with a
+-- hello: the smallest tour of Lumen's plugin API (docs/PLUGINS.md). Adds "Hello" to Settings: a page with a
 -- clock that ticks, a notification, and a task that counts without stopping the dashboard.
 
 local function open()

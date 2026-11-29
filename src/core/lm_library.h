@@ -47,6 +47,8 @@ typedef struct lm_game {
 	/* The file's size and modification time when it was read, to know when to read it again. */
 	int64_t file_size;
 	int64_t file_mtime;
+	/* One of the player's favorites, as lumen.db keeps them. */
+	int favorite;
 } lm_game;
 
 typedef struct lm_library {
@@ -64,7 +66,8 @@ int lm_library_add_root(lm_library *library, const char *root);
 /* Rescans every root, replacing the list; a game whose file is unchanged since the last scan keeps what was read
  * from it then. Names and icons the files give go to the database. Returns the count, names resolved and sorted. */
 size_t lm_library_scan(lm_library *library);
-/* Each game's name from the database (or its file, or its folder), then the list sorted by name, ignoring case. */
+/* Each game's name from the database (or its file, or its folder) and whether it's a favorite, then the list sorted
+ * by name, ignoring case. */
 void lm_library_resolve(lm_library *library);
 void lm_library_free(lm_library *library);
 

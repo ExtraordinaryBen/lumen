@@ -280,6 +280,11 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	background-color: #e8c03c;
 }
 
+.button.bumper,
+.button.start {
+	background-color: #c4cfdc;
+}
+
 #version {
 	color: #6f7d8f;
 }

@@ -7,8 +7,9 @@
 #include "lm_library.h"
 #include "lm_settings.h"
 
-/* Lumen's core: a stack of pages, each a list, which the controller moves through; the built-in pages (home, games,
- * plugins, system); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
+/* Lumen's core: a stack of pages, each a list, which the controller moves through, the games at its bottom (the main
+ * screen: favorites or all games, as covers or a list, by category); the built-in pages (Settings, which Start opens,
+ * and those it leads to); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
  * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
 #define LM_VERSION "0.2.0"
@@ -43,9 +44,10 @@ typedef enum lm_action {
 	LM_ACT_NONE,
 	/* A Lua page's item: lm_lua_select with the page's id and the item's index. */
 	LM_ACT_LUA,
-	/* A plugin's home menu entry, arg its index in the Lua menu. */
+	/* A plugin's menu entry, on the Settings page, arg its index in the Lua menu. */
 	LM_ACT_MENU,
-	LM_ACT_GAMES,
+	/* The games scanned again. */
+	LM_ACT_SCAN,
 	LM_ACT_LAUNCH,
 	LM_ACT_PLUGINS,
 	LM_ACT_SYSTEM,
@@ -89,8 +91,7 @@ typedef struct lm_item {
 
 typedef enum lm_page_kind {
 	LM_PAGE_LIST,
-	LM_PAGE_HOME,
-	/* The library: each item's arg is its game's index, and it can show as covers. */
+	/* The main screen, the games: each item's arg is its game's index, and it can show as covers. */
 	LM_PAGE_GAMES,
 	/* The folder browser: X marks a folder, B goes up. */
 	LM_PAGE_BROWSE,
@@ -162,8 +163,12 @@ typedef struct lm_app {
 	uint64_t now_ms;
 	uint32_t held;
 	uint64_t repeat_at_ms;
-	/* The games page shows covers rather than a list (Y switches). */
+	/* The games show as covers rather than a list (the Games show as setting). */
 	int covers;
+	/* The main screen shows all games rather than the favorites (Y switches), and of which kind: an lm_game_kind,
+	 * or -1 for every kind (LB and RB go through those there are). */
+	int show_all;
+	int category;
 	/* lumen.ini has scan lines, even an empty one: then its folders are used, not the defaults. */
 	int scan_set;
 	/* Each setting's value, an index into its choices (lm_settings.c). */

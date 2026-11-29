@@ -24,8 +24,11 @@ struct lm_item;
 void lm_settings_init(int settings[LM_SETTING_COUNT]);
 /* A lumen.ini line's key and value: 1 when key is a setting's, set from value. */
 int lm_settings_read(int settings[LM_SETTING_COUNT], const char *key, const char *value);
-/* The Settings page. */
+/* The Settings page, which Start opens from the games: the plugins' entries, Files, Plugins, System, scanning the
+ * games and their folders, the settings themselves, and Exit. */
 void lm_settings_open(struct lm_app *app);
+/* The Settings page filled again, if it's open, after the plugins' entries or the counts on it change. */
+void lm_settings_refresh(struct lm_app *app);
 /* An item of the Settings page chosen: 1 when it was one of its. */
 int lm_settings_activate(struct lm_app *app, struct lm_page *page, const struct lm_item *item);
 

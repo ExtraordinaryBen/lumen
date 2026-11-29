@@ -46,16 +46,30 @@ The shell finds these by id and fills them; everything else in `shell.rml` and a
 
 The cover row's overflow must stay hidden: the shell scrolls it itself, easing the selected cover to the middle.
 
-## Controls
+## The main screen
+
+Lumen opens on the games: the favorites, as covers or a list (the Games show as setting), or every game when there
+are no favorites yet. Its title says which, and which kind of game when only one is shown: "Favorites · Arcade".
 
 | Button | |
 | --- | --- |
-| D-pad or left stick | move; left and right go eight rows in a list, one game in the covers |
+| Left, right | along the covers (in a list: up and down, and left and right eight at a time) |
+| A | start the game |
+| X | make it a favorite, or no longer one; favorites are kept in `lumen.db` |
+| Y | the favorites, or every game |
+| LB, RB | the kinds of game in turn: every kind, then Games on Demand, Arcade, Xbox and folder games, those there are |
+| Start | Settings, the menu for everything else |
+
+## Controls elsewhere
+
+| Button | |
+| --- | --- |
+| D-pad or left stick | move; left and right go eight rows |
 | LB, RB | eight up or down |
 | A | choose |
 | B | back |
-| X | on the games: scan the folders again; adding folders: mark one |
-| Y | on the games: the list or the covers |
+| X | adding folders and in Files: mark; in the text editor: save |
+| Y | in Files: the actions; in the text editor: a line's actions |
 
 ## System
 
@@ -66,7 +80,7 @@ units: a GB is 1024 MB.
 
 ## Files
 
-Files, on the home menu, is a file manager (src/core/lm_files.c). It starts at the drives (`hdd:\` and the rest; `/`
+Files, in Settings, is a file manager (src/core/lm_files.c). It starts at the drives (`hdd:\` and the rest; `/`
 and Lumen's folder on a PC) and lists a folder's folders, then its files with their sizes.
 
 | Button | |
@@ -96,12 +110,13 @@ cancels), and `lumen_host` from `type:<text>` and `type-cancel` steps.
 
 ## Settings
 
-Settings, on the home menu, lists Lumen's settings with their values; A moves one on to its next value, saved to
-`lumen.ini` at once, its other lines left as they were (src/core/lm_settings.c):
+Settings, which Start opens from the games, is the menu: the plugins' entries (`lumen.menu`), Files, Plugins, System,
+Scan for games, Game folders, Lumen's settings with their values, and Exit to the Xbox dashboard. A on a setting moves
+it on to its next value, saved to `lumen.ini` at once, its other lines left as they were (src/core/lm_settings.c):
 
 | Setting | `lumen.ini` | |
 | --- | --- | --- |
-| Games show as | `games_view = list` or `covers` | how the games page starts; Y still switches |
+| Games show as | `games_view = list` or `covers` | the main screen as a list or as covers |
 | Clock | `clock = 24h` or `12h` | "21:05", or "9:05 PM" |
 | Scan for games at start | `scan_at_start = no` or `yes` | scan at each start rather than taking the games from `lumen.db` |
 
@@ -151,7 +166,7 @@ python3 tools/fetch_covers.py covers --db lumen.db
 ```
 
 It saves each as `covers/<title ID>.jpg`, skipping titles that already have one. On the console, the bundled covers
-plugin does the same: "Fetch covers" on the home menu, through `lumen.http`. A `source.txt` in its folder can name
+plugin does the same: "Fetch covers" in Settings, through `lumen.http`. A `source.txt` in its folder can name
 another copy laid out the same way. The covers page shows what it fetched; leave Games and open it again to see them.
 
 ## On a PC

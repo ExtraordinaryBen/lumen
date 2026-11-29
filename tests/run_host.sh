@@ -85,59 +85,72 @@ cat >"$WORK/base/plugins/d_syntax/main.lua" <<'EOF'
 this is not lua
 EOF
 
-# Home order: Games, Test page, Sticky, Broken, Loop, Plugins, System, Exit.
+# The main screen is the games: every one, as there are no favorites yet, as a list. Start opens Settings: Test page,
+# Sticky, Broken, Loop (the plugins' entries), Files, Plugins, System, Scan for games, Game folders, Games show as,
+# Clock, Scan for games at start, Exit.
 
 run screen
 check "games found, a folder without default.xex left out" has "library: $WORK/base/games: 2 games"
-check "home lists Games with its count" bash -c "grep -E 'Games +2' '$WORK/out' >/dev/null"
-check "plugins add home menu entries" bash -c "grep -q 'Test page' '$WORK/out' && grep -q 'Sticky' '$WORK/out' && grep -q 'Broken' '$WORK/out'"
+check "with no favorites, the main screen shows every game" bash -c "grep -qx '|All games' '$WORK/out' && grep -qE '^\|> alpha' '$WORK/out' && grep -qE '^\|  Zeta' '$WORK/out'"
 check "a plugin's syntax error is reported, not fatal" has "plugin d_syntax: error:"
 check "lumen.sleep outside a task fails clearly" has "sleep outside a task: false works only inside"
 check "lumen.join uses the platform separator" has "join a/b/c"
 check "a plugin's globals stay in its own environment" has "env nil"
-
-run a screen
 check "games are sorted ignoring case" bash -c "[ \$(grep -n 'alpha' '$WORK/out' | head -1 | cut -d: -f1) -lt \$(grep -n 'Zeta' '$WORK/out' | head -1 | cut -d: -f1) ]"
-run a down a
+run start screen
+check "Start opens Settings, the plugins' entries first" bash -c "grep -qx '|All games > Settings' '$WORK/out' && grep -qE '^\|> Test page' '$WORK/out' && grep -q 'Sticky' '$WORK/out' && grep -q 'Broken' '$WORK/out'"
+check "and Files, Plugins, System, the settings and Exit with them" bash -c "grep -qE '^\|  Files' '$WORK/out' && grep -qE '^\|  Plugins +4' '$WORK/out' && grep -qE '^\|  Scan for games +2 games' '$WORK/out' && grep -qF 'Exit to the Xbox dashboard' '$WORK/out'"
+run down a
 check "A on a game launches its default.xex" has "launched: $WORK/base/games/Zeta/default.xex"
 
-run down a screen a wait:10 screen
+# Favorites: X makes one, Y shows them, the next start opens on them, and X again unmakes it.
+run x screen y screen
+check "X makes a game a favorite" bash -c "grep -qF 'notify: alpha is a favorite' '$WORK/out' && grep -qE '^\|> alpha +favorite' '$WORK/out'"
+check "Y shows only the favorites" bash -c "grep -qx '|Favorites' '$WORK/out' && ! awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q Zeta"
+check "favorites are kept in lumen.db" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(not c.execute('select 1 from favorites where path like ?', ('%alpha/default.xex',)).fetchone())\" '$WORK/base/lumen.db'"
+run screen
+check "with favorites, the next start opens on them" bash -c "grep -qx '|Favorites' '$WORK/out' && grep -qE '^\|> alpha' '$WORK/out'"
+run x screen
+check "X on a favorite unmakes it" bash -c "grep -qF 'notify: alpha is no longer a favorite' '$WORK/out' && grep -qF 'No favorites yet' '$WORK/out'"
+run screen
+check "and with none left, the next start shows every game again" bash -c "grep -qx '|All games' '$WORK/out'"
+
+run start a screen a wait:10 screen
 check "a plugin page opens with its items" bash -c "grep -q 'Test 1' '$WORK/out' && grep -q 'First' '$WORK/out' && grep -q 'one' '$WORK/out'"
 check "an item's action runs" has "chose First"
-run down a down down down a screen
+run start a down down down a screen
 check "set_title renames the open page" last_screen_has "Renamed"
-run down a down down a screen
-check "page:close() takes the page off" last_screen_has "Home"
-run down a b screen
+run start a down down a screen
+check "page:close() takes the page off" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -qx '|All games > Settings'"
+run start a b screen
 check "on_back runs" has "back pressed"
-check "B closes the page" last_screen_has "Home"
-run down down a b screen
+check "B closes the page" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -qx '|All games > Settings'"
+run start down a b screen
 check "on_back returning true keeps the page" bash -c "grep -q 'staying' '$WORK/out'"
 check "the kept page is still on top" last_screen_has "Sticky"
-run down a down down down down a wait:400
+run start a down down down down a wait:400
 check "lumen.after waits" lacks "later fired"
-run down a down down down down a wait:600
+run start a down down down down a wait:600
 check "lumen.after fires" has "later fired"
 run wait:200
 check "a task sleeps, wakes, and finishes" bash -c "grep -q 'task woke' '$WORK/out' && grep -q 'task done' '$WORK/out'"
 
-run down down down a screen
+run start down down a screen
 check "an error in a menu action is reported with the plugin's name" has "plugin b_broken: error:"
 check "the error shows on screen" last_screen_has "boom from the menu"
-run down down down down a screen
+run start down down down a screen
 check "a menu action stuck in a loop is stopped" has "plugin c_loop: error:"
-check "the dashboard keeps running after the loop is stopped" last_screen_has "Home"
+check "the dashboard keeps running after the loop is stopped" last_screen_has "Settings"
 run wait:500
 check "a task stuck in a loop is stopped" bash -c "grep -q 'ran too long' '$WORK/out'"
 
-# The games as covers: Y switches, left and right move along the row, up and down don't, X scans again.
-run a y screen right screen down screen y screen
-check "Y shows the games as covers" has "Home > Games [covers]"
+# Games show as Covers (Settings): left and right move along the row, up and down don't; it's set back to List after.
+run start down down down down down down down down down a b screen right screen down screen start down down down down down down down down down a
+check "Games show as Covers shows the main screen as covers" has "|All games [covers]"
 check "right moves along the covers" bash -c "grep -E '^\|> Zeta' '$WORK/out' | head -1 | grep -q Zeta"
-check "down doesn't move in the covers" bash -c "[ \$(grep -cE '^\|> Zeta' '$WORK/out') -eq 3 ]"
-check "Y goes back to the list" last_screen_has "Home > Games"
-run a x screen
-check "X scans the games again" last_screen_has "* 2 games found"
+check "down doesn't move in the covers" bash -c "[ \$(grep -cE '^\|> Zeta' '$WORK/out') -eq 2 ]"
+run start down down down down down down down a b screen
+check "Scan for games, in Settings, scans them again" bash -c "grep -qF 'notify: 2 games found' '$WORK/out'"
 
 # The UI, drawn in software: it starts, draws the selected row in the accent, shows covers, and leaves nothing.
 run wait:300 pixel:600,138 pixel:5,5 shot:"$WORK/home.png"
@@ -148,29 +161,33 @@ check "a screenshot is written" test -s "$WORK/home.png"
 check "no RmlUi errors" lacks "rml: error"
 check "no RmlUi warnings" lacks "rml: warning"
 check "the UI leaves nothing behind" has "left over: 0 geometries, 0 textures"
-run a y real:800 pixel:640,326 b a wait:300 shot:"$WORK/back.png"
+# Covers, set in lumen.ini for these runs.
+printf 'games_view = covers\n' >"$WORK/base/lumen.ini"
+run real:800 pixel:640,326 start wait:300 shot:"$WORK/back.png"
 check "the first time, a cover is made in the background" has "ui: alpha: making "
 check "it's logged with how long each part took" bash -c "grep -E 'ui: cover .*alpha/cover.png: made from 80x80 in' '$WORK/out' | grep -q 'decode'"
 check "then the cover is drawn in the middle of the row" bash -c "grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
-check "covers are released after their page closes" has "left over: 0 geometries, 0 textures"
+check "covers are released once another page is on top" has "left over: 0 geometries, 0 textures"
 check "the covers are kept in covers.db" test -s "$WORK/base/covers.db"
-run a y wait:100 pixel:640,326
+run wait:100 pixel:640,326
 check "the next start draws them from covers.db at once" bash -c "grep -qF 'ui: alpha: lumen:cover/' '$WORK/out' && grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
 touch -d "2020-01-01" "$WORK/base/games/alpha/cover.png"
-run a y real:600 pixel:1,1
+run real:600 pixel:1,1
 check "a changed cover file is made again" bash -c "grep -q 'ui: alpha: making ' '$WORK/out' && grep -q 'alpha/cover.png: made from' '$WORK/out'"
 echo "not an image" >"$WORK/base/games/Zeta/cover.png"
-run a y right real:600 pixel:1,1
+run right real:600 pixel:1,1
 check "a cover that isn't an image is logged, and the card stands in" bash -c "grep -q 'ui: cover .*Zeta/cover.png: ' '$WORK/out' && ! grep -q 'rml: warning' '$WORK/out'"
 rm "$WORK/base/games/Zeta/cover.png"
 echo "this is not a database, just some text that is long enough to look like a header....." >"$WORK/base/covers.db"
-run a y real:600 pixel:640,326
+run real:600 pixel:640,326
 check "a damaged covers.db is made again" bash -c "grep -q 'covers.db: .*made again' '$WORK/out' && grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
-run down a a wait:300 shot:"$WORK/plugin.png"
+rm "$WORK/base/lumen.ini"
+run start a a wait:300 shot:"$WORK/plugin.png"
 check "a plugin page with a notification draws without errors" bash -c "test -s '$WORK/plugin.png' && ! grep -qE 'rml: (error|warning)' '$WORK/out'"
 
-run up up up up up a screen
+run start down down down down down a screen
 check "the plugins page shows each plugin's state" bash -c "grep -q 'd_syntax' '$WORK/out' && grep -q 'loaded' '$WORK/out'"
+
 
 # The library from .xex headers, and lumen.db: a base of its own with games made by tests/make_xex.py.
 MAKE_XEX="python3 $(dirname "$0")/make_xex.py"
@@ -191,7 +208,7 @@ runlib() {
 }
 GAMES_LUA='for _, g in ipairs(lumen.games()) do lumen.log("game", g.name, g.folder, g.title_id, g.version, g.disc, g.discs) end'
 
-runlib --lua "$GAMES_LUA" a screen
+runlib --lua "$GAMES_LUA" screen
 check "a .xex's name, disc and title ID are read" bash -c "grep -qE '^\|.*Plain Game +disc 2 of 3 · 4D5307E6' '$WORK/out'"
 check "a name is read through basic compression" bash -c "grep -qE '^\|.*Basic Game +584108A9' '$WORK/out'"
 check "an encrypted .xex gives its title ID, and the folder names it" bash -c "grep -qE '^\|.*locked +415607E1' '$WORK/out'"
@@ -204,13 +221,13 @@ check "titles and their icons are saved" bash -c "python3 -c \"import sqlite3,sy
 
 mkdir -p "$LIB/games/added"
 $MAKE_XEX "$LIB/games/added/default.xex" 4D530001 "Added Later"
-runlib a screen
+runlib screen
 check "the next start reads lumen.db rather than scanning" has "library: 4 games from lumen.db"
 check "so a game added since isn't listed yet" lacks "Added Later"
-runlib a x screen
-check "X scans again and finds it" last_screen_has "Added Later"
-check "the System page counts the titles known" bash -c "'$HOST' --base '$LIB' up up up a screen 2>/dev/null | grep -qE 'Database +lumen.db, 3 titles known'"
-"$HOST" --base "$LIB" up up up a screen >"$WORK/out" 2>&1
+runlib start down down down a b screen
+check "Scan for games finds it" last_screen_has "Added Later"
+check "the System page counts the titles known" bash -c "'$HOST' --base '$LIB' start down down a screen 2>/dev/null | grep -qE 'Database +lumen.db, 3 titles known'"
+"$HOST" --base "$LIB" start down down a screen >"$WORK/out" 2>&1
 check "System shows the kernel" bash -c "grep -qE '^\|  Kernel +Linux ' '$WORK/out'"
 check "and memory free of the machine's" bash -c "grep -qE '^\|  Memory +[0-9.]+ [MG]B free of [0-9.]+ [MG]B' '$WORK/out'"
 check "and says when temperatures can't be read" bash -c "grep -qE '^\|  Temperatures +not available' '$WORK/out'"
@@ -219,25 +236,25 @@ check "and each drive's free space" bash -c "grep -qE '^\|  Drives: / +[0-9.]+ [
 # A changed .xex is read again on the next scan; one unchanged isn't.
 sleep 1
 $MAKE_XEX "$LIB/games/plain/default.xex" 4D5307E6 "Plain Game Deluxe"
-runlib a x screen
+runlib start down down down a b screen
 check "a changed .xex is read again" last_screen_has "Plain Game Deluxe"
 
 # Plugins name titles; a name from a .xex doesn't replace a plugin's, and names stay after a restart.
 runlib --lua 'lumen.log("set", lumen.set_title("415607E1", "Locked Game")) lumen.log("got", lumen.title(0x415607E1))
-lumen.log("bad", pcall(lumen.set_title, "nope", "x"))' a screen
+lumen.log("bad", pcall(lumen.set_title, "nope", "x"))' screen
 check "lumen.set_title names a title" last_screen_has "Locked Game"
 check "lumen.title reads it back" has "got Locked Game"
 check "a malformed title ID is refused" has "bad false"
-runlib --lua 'lumen.set_title("4D5307E6", "Plain (plugin)")' a screen
+runlib --lua 'lumen.set_title("4D5307E6", "Plain (plugin)")' screen
 sleep 1
 $MAKE_XEX "$LIB/games/plain/default.xex" 4D5307E6 "Plain Game Again"
-runlib a x screen
+runlib start down down down a b screen
 check "a .xex's name doesn't replace a plugin's" bash -c "grep -q 'Plain (plugin)' '$WORK/out' && ! grep -q 'Plain Game Again' '$WORK/out'"
 check "names stay after a restart" last_screen_has "Locked Game"
 
 # A damaged lumen.db is set aside and made again.
 echo "this is not a database, just some text that is long enough to look like a header....." >"$LIB/lumen.db"
-runlib a screen
+runlib screen
 check "a damaged lumen.db is set aside" test -s "$LIB/lumen.db.bad"
 check "and Lumen scans and goes on" bash -c "grep -q 'set aside as' '$WORK/out' && grep -qE '^\|.*Basic Game' '$WORK/out'"
 
@@ -245,7 +262,8 @@ check "and Lumen scans and goes on" bash -c "grep -q 'set aside as' '$WORK/out' 
 mkdir -p "$LIB/covers"
 cp "$DIST/ui/images/logo.png" "$LIB/covers/584108A9.png"
 cp "$DIST/ui/images/logo.png" "$LIB/covers/plain.png"
-runlib a y wait:400 pixel:640,274 screen
+printf 'games_view = covers\n' >"$LIB/lumen.ini"
+runlib wait:400 pixel:640,274 screen
 check "a cover is found by title ID" has "ui: basic: making ../covers/584108A9.png"
 check "and by folder, when the game is named otherwise" has "ui: plain: making ../covers/plain.png"
 check "without one, the title's icon from lumen.db" has "ui: added: lumen:icon/4D530001.png"
@@ -281,7 +299,7 @@ runlib_base() {
 }
 KINDS_LUA='for _, g in ipairs(lumen.games()) do lumen.log("game", g.kind, g.name, g.folder, g.title_id, g.disc, g.discs, g.xex ~= nil, g.path) end'
 
-runpkg --lua "$KINDS_LUA" a screen
+runpkg --lua "$KINDS_LUA" screen
 check "a Games on Demand package is listed by its name" bash -c "grep -qE '^\|.*Alpha Demand +Games on Demand · 58410001' '$WORK/out'"
 check "an arcade package in a game's folder, with a name that isn't ASCII" bash -c "grep -qE '^\|.*Café Arcade +Arcade · 584111F0' '$WORK/out'"
 check "an original Xbox package" bash -c "grep -qE '^\|.*Original Box +Xbox · 4C410099' '$WORK/out'"
@@ -296,15 +314,25 @@ check "the folder of a package in a game's folder is that folder" has "game arca
 check "xex is only given for .xex games" has "game xex Plain Xex plainxex 4D5309F3 1 1 true $G/plainxex/default.xex"
 check "packages' names are saved as titles" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict(c.execute('select title_id,source from titles')); sys.exit(not (r[0x58410001]=='file' and r[0x4C410099]=='file'))\" '$PKG/lumen.db'"
 
-runpkg a a
+runpkg a
 check "A starts the package itself" has "launched: $G/58410001/00007000/ABCDEF01"
-runpkg a y wait:400 pixel:640,274
+printf 'games_view = covers\n' >"$PKG/lumen.ini"
+runpkg wait:400 pixel:640,274
 check "a package's thumbnail is the title's icon on its card" has "pixel 640,274 = FF00FFFF"
 check "found through lumen.db" has "ui: 58410001: lumen:icon/58410001.png"
 
-runpkg --lua "$KINDS_LUA" a screen
+runpkg --lua "$KINDS_LUA" screen
 check "packages come back from lumen.db on the next start" has "library: 6 games from lumen.db"
 check "with their kinds" bash -c "grep -q 'game xbox Original Box' '$WORK/out' && grep -qE 'Café Arcade +Arcade · 584111F0' '$WORK/out'"
+# Categories: LB and RB go through every kind, then each kind there is (Games on Demand, Arcade, Xbox, folder games).
+runpkg rb screen rb screen lb lb screen lb screen
+check "RB shows one kind of game" bash -c "grep -qx '|All games · Games on Demand \[covers\]' '$WORK/out' && grep -qE '^\|.*Two Discs' '$WORK/out'"
+check "only that kind" bash -c "awk '/All games · Games on Demand/,/^\+\$/' '$WORK/out' | grep -q 'Café' && exit 1 || true"
+check "and the next kind after it" has "|All games · Arcade [covers]"
+check "LB goes back, to every kind" bash -c "grep -qx '|All games \[covers\]' '$WORK/out'"
+check "and before every kind comes the last kind" has "|All games · Folder games [covers]"
+runpkg x rb y screen y x
+check "favorites can be shown by kind too" bash -c "grep -qx '|Favorites · Games on Demand \[covers\]' '$WORK/out' && grep -qE '^\|> Alpha Demand' '$WORK/out'"
 
 # A lumen.db from before packages (schema 1): its games cache is remade, its titles kept, a plugin's name still first.
 UP="$WORK/upgrade"
@@ -328,25 +356,24 @@ c.execute("INSERT INTO titles VALUES(?, 'From a Xex', 'xex', NULL, 0)", (0x4D530
 c.commit()
 EOF
 printf 'scan = %s\n' "$UP/games" >"$UP/lumen.ini"
-HOST_BASE="$UP" runlib_base a screen
+HOST_BASE="$UP" runlib_base screen
 check "a schema 1 lumen.db is scanned again" has "library: 1 games scanned"
 check "and keeps a plugin's name over the package's" last_screen_has "Named by a Plugin"
 check "and its titles from .xex files, as from a file" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict(c.execute('select title_id,source from titles')); sys.exit(not (r[0x4D530777]=='file' and r[0x58410001]=='plugin'))\" '$UP/lumen.db'"
 
 # System > Game folders: the scan folders on screen, a browser that adds several at once, and lumen.ini rewritten.
-# Home is Games, Plugins, Files, System, Settings, Exit here, so "down down down a" opens System, and "up a" its last
-# item, Game folders.
+# Start, then "down down a", opens System, and "up a" its last item, Game folders.
 FOLD="$WORK/folders"
 mkdir -p "$FOLD/games/alpha" "$FOLD/more/one/g1" "$FOLD/more/two/g2"
 cp -r "$DIST/lib" "$FOLD/"
 touch "$FOLD/games/alpha/default.xex" "$FOLD/more/one/g1/default.xex" "$FOLD/more/two/g2/default.xex"
 printf '# my settings\nscan = %s/games\n# scan = usb0:\\Games\n' "$FOLD" >"$FOLD/lumen.ini"
 runfold() { HOST_BASE="$FOLD" runlib_base "$@"; }
-runfold down down down a screen up a screen
+runfold start down down a screen up a screen
 check "System shows how many game folders there are" has "Game folders                             1 folder"
 check "Game folders lists each, with its games" bash -c "grep -qF 'Add folders...' '$WORK/out' && grep -qE '$FOLD/games +1 game' '$WORK/out'"
 # The browser: the drives (/ and Lumen's folder on a PC), then Lumen's folder, then more/, where X marks one and two.
-runfold down down down a up a a screen down a screen down down a x down x screen lb a screen b screen
+runfold start down down a up a a screen down a screen down down a x down x screen lb a screen b screen
 check "the browser starts at the drives" bash -c "grep -qE '^\|> /\$' '$WORK/out' || grep -qE '^\|> / +\$' '$WORK/out'"
 check "a folder lists its folders, with Add this folder first" bash -c "grep -qE 'Add this folder +$FOLD\$' '$WORK/out' && grep -qE '^\|> games' '$WORK/out'"
 check "X marks folders, and an item adds those marked" bash -c "grep -qE '^\|  one +marked' '$WORK/out' && grep -qE '^\|> two +marked' '$WORK/out' && grep -qF 'Add 2 marked folders' '$WORK/out'"
@@ -354,52 +381,53 @@ check "they're added and the games scanned" bash -c "grep -qF 'notify: Added 2 f
 check "Game folders shows them" bash -c "grep -qE '$FOLD/more/one +1 game' '$WORK/out' && grep -qE '$FOLD/more/two +1 game' '$WORK/out'"
 check "and System's count follows" has "Game folders                             3 folders"
 check "lumen.ini gets the scan lines, the rest as it was" bash -c "[ \"\$(grep -c '^scan = ' '$FOLD/lumen.ini')\" = 3 ] && grep -qF '# my settings' '$FOLD/lumen.ini' && grep -qF '# scan = usb0:' '$FOLD/lumen.ini' && grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
-runfold a screen
+runfold screen
 check "the next start has the folders' games" has "library: 3 games from lumen.db"
 # B goes up a folder, selecting the one it came from, then to the drives, then closes the browser.
-runfold down down down a up a a down a down down a b screen b screen b screen
+runfold start down down a up a a down a down down a b screen b screen b screen
 check "B goes up, the folder it came from selected" bash -c "grep -qE '^\|> more' '$WORK/out'"
 check "then to the drives, Lumen's folder selected" bash -c "grep -qE '^\|> $FOLD +\$' '$WORK/out' || grep -qE '^\|> $FOLD\$' '$WORK/out'"
-check "and at the drives B closes the browser" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'Home > System > Game folders\$'"
-runfold down down down a up a a down a a up a
+check "and at the drives B closes the browser" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'System > Game folders\$'"
+runfold start down down a up a a down a a up a
 check "a folder scanned already isn't added again" has "notify: Those folders are scanned already"
 # Removing: A on a folder asks, Keep it selected; up and A removes it.
-runfold down down down a up a down down down a screen up a screen
+runfold start down down a up a down down down a screen up a screen
 check "removing a folder asks first" bash -c "grep -qF 'Stop scanning $FOLD/more/two' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
 check "and removes it, saved" bash -c "grep -qF 'notify: No longer scanning $FOLD/more/two' '$WORK/out' && ! grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
-runfold down down down a up a down a up a a up a screen
+runfold start down down a up a down a up a a up a screen
 check "with every folder removed, lumen.ini says so" bash -c "grep -qxF 'scan =' '$FOLD/lumen.ini' && ! grep -q '^scan = ' '$FOLD/lumen.ini'"
-runfold down down down a screen
+runfold start down down a screen
 check "and the defaults don't come back at the next start" bash -c "grep -qF 'Game folders                             0 folders' '$WORK/out' && ! grep -qF 'library: $FOLD/games:' '$WORK/out'"
 
-# Settings: each a choice A moves on, saved to lumen.ini at once, and in effect then or at the next start. Home is
-# Games, Plugins, Files, System, Settings, Exit here, so "up up a" opens Settings.
+# Settings: each a choice A moves on, saved to lumen.ini at once, and in effect then or at the next start. Start opens
+# Settings, where Games show as, Clock and Scan for games at start follow Files, Plugins, System, Scan for games and
+# Game folders.
 SET="$WORK/settings"
 mkdir -p "$SET/games/alpha"
 cp -r "$DIST/lib" "$SET/"
 touch "$SET/games/alpha/default.xex"
 printf '# mine\nscan = %s/games\n' "$SET" >"$SET/lumen.ini"
 runset() { HOST_BASE="$SET" runlib_base "$@"; }
-runset up up a screen
+runset start screen
 check "Settings lists each setting with its value" bash -c "grep -qE 'Games show as +List' '$WORK/out' && grep -qE 'Clock +24-hour' '$WORK/out' && grep -qE 'Scan for games at start +No' '$WORK/out' && grep -qE 'Game folders +1 folder' '$WORK/out'"
-runset up up a a down a down a screen
+runset start down down down down down a down a down a screen
 check "A moves a setting on" bash -c "grep -qE 'Games show as +Covers' '$WORK/out' && grep -qE 'Clock +12-hour' '$WORK/out' && grep -qE 'Scan for games at start +Yes' '$WORK/out'"
 check "and saves it to lumen.ini, the rest as it was" bash -c "grep -qx 'games_view = covers' '$SET/lumen.ini' && grep -qx 'clock = 12h' '$SET/lumen.ini' && grep -qx 'scan_at_start = yes' '$SET/lumen.ini' && grep -qx '# mine' '$SET/lumen.ini' && grep -q '^scan = ' '$SET/lumen.ini'"
-runset a screen
-check "the next start opens the games as covers" has "Home > Games [covers]"
+runset screen
+check "the next start opens the games as covers" has "|All games [covers]"
 check "and scans them, as set, rather than taking them from lumen.db" bash -c "grep -qF 'library: 1 games scanned' '$WORK/out' && ! grep -qF 'from lumen.db' '$WORK/out'"
-runset up up a a screen
+runset start down down down down down a screen
 check "a setting changed back is written in place" bash -c "grep -qx 'games_view = list' '$SET/lumen.ini' && [ \"\$(grep -c '^games_view' '$SET/lumen.ini')\" = 1 ]"
-runset up up a wait:100 pixel:1,1
+runset start wait:100 pixel:1,1
 check "the 12-hour clock draws without errors" lacks "rml: warning"
-runset up up a up a screen
-check "Game folders opens from Settings too" last_screen_has "Home > Settings > Game folders"
+runset start down down down down a screen
+check "Game folders opens from Settings too" last_screen_has "Settings > Game folders"
 printf 'clock = sundial\n' >>"$SET/lumen.ini"
-runset up up a screen
+runset start screen
 check "a value it doesn't know is logged, and the default used" bash -c "grep -qF 'config: clock = sundial' '$WORK/out' && grep -qE 'Clock +24-hour' '$WORK/out'"
 
-# Files: the file manager and the text editor. Each group starts from a fresh folder. Home is Games, Plugins, Files,
-# ... here, so "down down a" opens Files and "down a" Lumen's folder, where games is selected and below it come stuff,
+# Files: the file manager and the text editor. Each group starts from a fresh folder. Start, then A, opens Files, and
+# "down a" Lumen's folder, where games is selected and below it come stuff,
 # tool, big.txt, data.bin, empty.txt, lumen.db, notes.txt and plain.txt. Text is typed with type: steps.
 FM="$WORK/files"
 mkfm() {
@@ -416,55 +444,55 @@ mkfm() {
 }
 runfm() { HOST_BASE="$FM" runlib_base "$@"; }
 mkfm
-runfm down down a screen down a screen
+runfm start a screen down a screen
 check "Files starts at the drives" bash -c "grep -qE '^\|> / +folder' '$WORK/out'"
 check "a folder lists its folders, then its files with their sizes" bash -c "grep -qE '^\|> games +folder' '$WORK/out' && grep -qE '^\|  notes.txt +30 bytes' '$WORK/out' && grep -qE '^\|  big.txt +293 KB' '$WORK/out' && grep -qF 'New folder' '$WORK/out'"
-runfm down down a down a down down down down a screen
+runfm start a down a down down down down a screen
 check "a file that isn't text isn't offered as text" bash -c "grep -qE '^\|> Copy' '$WORK/out' && ! grep -qF 'Open as text' '$WORK/out'"
-runfm down down a down a down down down a screen
+runfm start a down a down down down a screen
 check "nor is one too big to edit" lacks "Open as text"
 # The editor: plain.txt's first line edited and saved, then its second deleted and saved.
-runfm down down a down a down down down down down down down down a screen a screen a type:uno x down y down down a x screen
+runfm start a down a down down down down down down down down a screen a screen a type:uno x down y down down a x screen
 check "a text file opens as its lines" bash -c "grep -qE '^\|> one +1' '$WORK/out' && grep -qE '^\|  two +2' '$WORK/out'"
 check "A edits a line through the keyboard" has "asked: Line 1 [one]"
 check "X saves, keeping the file's endings" bash -c "[ \"\$(cat '$FM/plain.txt')\" = uno ] && ! grep -q \$'\r' '$FM/plain.txt'"
 check "Y deletes a line" bash -c "[ \"\$(wc -l <'$FM/plain.txt')\" = 0 ]"
-runfm down down a down a down down down down down down down a a a type:changed x
+runfm start a down a down down down down down down down a a a type:changed x
 printf 'changed\r\n\tindented\r\nthird\r\n' >"$WORK/expected"
 check "a CRLF file stays CRLF, its last newline kept" cmp -s "$FM/notes.txt" "$WORK/expected"
 mkfm
-runfm down down a down a down down down down down down down a a a type:changed b screen down a
+runfm start a down a down down down down down down down a a a type:changed b screen down a
 check "B with changes asks first" bash -c "grep -qF 'Unsaved changes' '$WORK/out' && grep -qF 'Close without saving' '$WORK/out'"
 check "closing without saving leaves the file" bash -c "head -1 '$FM/notes.txt' | grep -q '^first line'"
-runfm down down a down a down down down down down a a y a type:hello x
+runfm start a down a down down down down down a a y a type:hello x
 check "Y adds a line to an empty file" bash -c "[ \"\$(cat '$FM/empty.txt')\" = hello ]"
 # Rename, cancelled then done; a new folder.
-runfm down down a down a down down down down down down down a down down down a type-cancel a down down down a type:renamed.txt screen
+runfm start a down a down down down down down down down a down down down a type-cancel a down down down a type:renamed.txt screen
 check "a cancelled rename changes nothing, a done one renames" bash -c "grep -qE '^\|> renamed.txt' '$WORK/out' && test -f '$FM/renamed.txt' && ! test -e '$FM/notes.txt'"
-runfm down down a down a up a type:made screen
+runfm start a down a up a type:made screen
 check "New folder makes one and selects it" bash -c "grep -qE '^\|> made +folder' '$WORK/out' && test -d '$FM/made'"
 # Copy into the same folder: a name taken gets " (2)"; then that moved into games; then tool deleted.
 mkfm
-runfm down down a down a down x y a lb a real:800 screen
+runfm start a down a down x y a lb a real:800 screen
 check "X marks, Y offers its actions, Copy and Paste here copy it" bash -c "grep -qF 'notify: Copied 2 files' '$WORK/out' && cmp -s '$FM/stuff/b.txt' '$FM/stuff (2)/b.txt' && test -f '$FM/stuff (2)/sub/a.txt'"
 check "a name that's taken gets (2)" bash -c "grep -qE '^\|  stuff \(2\) +folder' '$WORK/out'"
-runfm down down a down a down down x y down a up up a lb a real:800
+runfm start a down a down down x y down a up up a lb a real:800
 check "Move and Paste here move it" bash -c "grep -qF 'notify: Moved 2 files' '$WORK/out' && test -f '$FM/games/stuff (2)/b.txt' && ! test -e '$FM/stuff (2)'"
-runfm down down a down a down down y down down down down a screen up a real:800
+runfm start a down a down down y down down down down a screen up a real:800
 check "deleting asks first, Keep it selected" bash -c "grep -qF 'it can'\''t be undone' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
 check "and then deletes" bash -c "grep -qF 'notify: Deleted 1 file' '$WORK/out' && ! test -e '$FM/tool'"
 mkfm
-runfm down down a down a down x y a a lb a real:800
+runfm start a down a down x y a a lb a real:800
 check "a folder can't be copied into itself" has "notify: Stopped: can't put $FM/stuff inside itself"
-runfm down down a down a down down a a down a
+runfm start a down a down down a a down a
 check "a .xex can be started from its actions" has "launched: $FM/tool/default.xex"
 # On a PC, deleting a link to a folder deletes the link, never what it points to. It lists after games, as a folder.
 ln -s "$FM/stuff" "$FM/linkdir"
-runfm down down a down a down y down down down down a up a real:800
+runfm start a down a down y down down down down a up a real:800
 check "deleting a link to a folder leaves the folder" bash -c "! test -e '$FM/linkdir' && test -f '$FM/stuff/b.txt'"
 rm -f "$FM/linkdir"
-runfm down down a down a down a b screen b screen b screen
-check "B goes up, the folder it came from selected, then to the drives, then closes" bash -c "grep -qE '^\|> stuff +folder' '$WORK/out' && last_screen() { awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out'; }; last_screen | grep -qx '|Home' "
+runfm start a down a down a b screen b screen b screen
+check "B goes up, the folder it came from selected, then to the drives, then closes" bash -c "grep -qE '^\|> stuff +folder' '$WORK/out' && last_screen() { awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out'; }; last_screen | grep -qx '|All games > Settings' "
 
 # lumen.resolve: name lookups on threads of Lumen's own, waited for inside a task.
 RES="$WORK/resolve"
@@ -578,7 +606,7 @@ end)' real:1500
 	cp "$DIST/plugins/covers/main.lua" "$PKG/plugins/covers/"
 	echo "$H/dump/" >"$PKG/plugins/covers/source.txt"
 	cp "$DIST/ui/images/logo.png" "$PKG/covers/4D5309F3.png"
-	runpkg down a real:3000 screen
+	runpkg start a real:3000 screen
 	check "Fetch covers takes the official cover" bash -c "grep -qF '[covers] 58410001 Alpha Demand fetched cover 76' '$WORK/out' && test -s '$PKG/covers/58410001.png'"
 	check "and names the file after what the image is" bash -c "head -c 4 '$PKG/covers/58410001.png' | grep -q PNG"
 	check "a title with no covers is said so" has "[covers] 4C410099 Original Box not fetched no covers"
@@ -586,7 +614,7 @@ end)' real:1500
 	check "something that isn't an image is left out" bash -c "grep -qF '[covers] 584111F0 Café Arcade not fetched not an image' '$WORK/out' && ! ls '$PKG/covers/' | grep -q 584111F0"
 	check "a title with a cover already isn't fetched again" lacks "4D5309F3 Plain Xex"
 	check "the page and log sum it up" bash -c "grep -qF 'Done: 1 fetched, 3 without one' '$WORK/out' && grep -qF 'notify: Covers: 1 fetched, 3 without one' '$WORK/out'"
-	runpkg a y real:800 pixel:640,326
+	runpkg real:800 pixel:640,326
 	# (200, 30, 30) as DXT1 keeps it, in 5, 6 and 5 bits.
 	check "and the cover shows on the games' covers" bash -c "grep -qE '^pixel 640,326 = FFC[0-9A-F]1[0-9A-F][12][0-9A-F]' '$WORK/out'"
 else

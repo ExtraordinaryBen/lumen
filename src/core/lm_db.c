@@ -22,7 +22,8 @@ static const char *const CREATE =
 	"  name TEXT,"
 	"  source TEXT NOT NULL,"
 	"  icon BLOB,"
-	"  updated INTEGER NOT NULL);";
+	"  updated INTEGER NOT NULL);"
+	"CREATE TABLE IF NOT EXISTS favorites(path TEXT PRIMARY KEY);";
 
 static const char *const CREATE_GAMES =
 	"CREATE TABLE IF NOT EXISTS games("
@@ -306,4 +307,27 @@ long lm_db_title_count(lm_db *db)
 	const long count = sqlite3_step(statement) == SQLITE_ROW ? (long)sqlite3_column_int64(statement, 0) : -1;
 	sqlite3_finalize(statement);
 	return count;
+}
+
+int lm_db_is_favorite(lm_db *db, const char *path)
+{
+	sqlite3_stmt *statement = prepare(db, "SELECT 1 FROM favorites WHERE path = ?");
+	if (statement == NULL)
+		return 0;
+	sqlite3_bind_text(statement, 1, path, -1, SQLITE_STATIC);
+	const int found = sqlite3_step(statement) == SQLITE_ROW;
+	sqlite3_finalize(statement);
+	return found;
+}
+
+int lm_db_set_favorite(lm_db *db, const char *path, int favorite)
+{
+	sqlite3_stmt *statement =
+		prepare(db, favorite ? "INSERT OR IGNORE INTO favorites(path) VALUES(?)" : "DELETE FROM favorites WHERE path = ?");
+	if (statement == NULL)
+		return -1;
+	sqlite3_bind_text(statement, 1, path, -1, SQLITE_STATIC);
+	const int result = sqlite3_step(statement) == SQLITE_DONE ? 0 : -1;
+	sqlite3_finalize(statement);
+	return result;
 }

@@ -3,7 +3,7 @@
 
 #include "lm_app.h"
 
-/* The file manager (Files on the home menu): the drives, then folders and their files. A opens a folder or offers a
+/* The file manager (Files, in Settings): the drives, then folders and their files. A opens a folder or offers a
  * file's actions, Y offers the actions for what's selected or marked, X marks, B goes up. Copy and Move put files on
  * a clipboard that "Paste here" empties into the folder open; copying, moving and deleting run on a thread of their
  * own (lm_fileops.c) behind a page showing how far they've got, B cancelling. Text files open in the editor

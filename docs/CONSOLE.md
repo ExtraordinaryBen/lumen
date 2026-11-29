@@ -28,12 +28,13 @@ To go back, remove that line (over FTP if need be) and reboot.
 
 | Button | |
 | --- | --- |
-| D-pad or left stick | move; left and right go eight rows in a list, one game in the covers |
-| LB, RB | eight up or down |
-| A | choose |
+| D-pad or left stick | move; on the covers, left and right go along them |
+| A | choose; on the games, start one |
 | B | back |
-| X (on Games) | scan the game folders again |
-| Y (on Games) | the games as a list or as covers |
+| X (on the games) | make the game a favorite, or no longer one |
+| Y (on the games) | the favorites, or every game |
+| LB, RB (on the games) | the kinds of game in turn; elsewhere, eight rows up or down |
+| Start (on the games) | Settings: plugins' entries, Files, Plugins, System, Scan for games, the settings, Exit |
 | X, B (adding folders) | mark a folder, to add several at once; go up a folder |
 | X, Y, B (Files) | mark; the actions for what's selected or marked; go up a folder |
 | A, X, Y, B (editing text) | edit the line with the on-screen keyboard; save; a line's actions; close |
@@ -48,10 +49,10 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    - Black screen and no log: the `.xex` didn't start. Black screen with a log: its last line says where it stopped.
    - A message on screen saying RmlUi, the fonts or `ui\shell.rml` failed: the `ui\` folder didn't come across
      whole, or the log's `ui:` or `render:` lines say what did.
-2. **Drawing.** The home page as on a PC (docs/UI.md): "Lumen" and its logo at the top left, a clock at the top
-   right, the menu as a list (Games with its count, Fetch covers, Hello, Network check, Plugins, Files, System, Settings,
-   Exit), and
-   the button hints at the bottom. Text is smooth, not blocky, and the selected row has a teal bar behind it. Say if anything is missing,
+2. **Drawing.** The main screen as on a PC (docs/UI.md): "Lumen" and its logo at the top left, "All games" beside it
+   (or "Favorites" once there are some), a clock at the top right, the games as a list, and the button hints at the
+   bottom. Start opens Settings: Fetch covers, Hello, Network check, Files, Plugins, System, Scan for games, Game
+   folders, the settings, Exit. Text is smooth, not blocky, and the selected row has a teal bar behind it. Say if anything is missing,
    misplaced, the wrong colour, or flickers, and take a photo of the screen.
    - The log should have no `rml: error` or `rml: warning` lines, and no `render:` lines.
 3. **The controller.** Up, down, left, right and A move and choose. B goes back. Holding a direction repeats. LB and
@@ -77,8 +78,9 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
      into it (Y, Copy, open the new folder, Paste here) and watch the progress page, then delete the copy. Send the
      log's `files:` and `editor:` lines, and say how fast the copy went.
    - Settings: change each setting once. The clock at the top right turns to "9:05 PM" style; the log has
-     `config: <key> = <value>` for each; on the next start Games opens as you set it.
-5. **Covers.** On Games, Y shows the games as covers and moves with left and right; Y again goes back to the list.
+     `config: <key> = <value>` for each; on the next start the games show as you set it.
+5. **Covers.** Set Games show as to Covers in Settings: the games show as covers, left and right moving along them.
+   X makes a game a favorite and Y shows the favorites; with several kinds of game, LB and RB go through them.
    A game with `cover.png` in its folder, or `covers\<title ID>.png` in Lumen's folder, shows it; the others show a
    card with their name (and their icon, for homebrew whose `.xex` has one). The log has a `ui: <folder>: ...` line
    per game saying where its cover came from. Scrolling through a long list should stay smooth.
@@ -93,7 +95,7 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
 7. **Plugins.** `plugin covers: loaded`, `plugin hello: loaded` and `plugin netcheck: loaded`. Hello shows a clock
    that ticks each second.
 8. **Sockets.** netcheck logs `PASS:`/`FAIL:` lines a few seconds after start, then `checks: <n> passed, <m> failed`.
-   "Network check" on the home menu shows the same. These say what XAM's sockets do for a title:
+   "Network check" in Settings shows the same. These say what XAM's sockets do for a title:
    - `UDP broadcast send`: broadcasts leave the console (Game Share's discovery needs this).
    - `TCP loopback round trip`: 127.0.0.1 works inside the console.
    - `TCP on the LAN address round trip`: a title can listen and be connected to.
@@ -101,15 +103,14 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    - `HTTPS example.com` and `HTTPS refuses an expired certificate`: `lumen.http`, curl and Mbed TLS, with
      `cacert.pem` beside `lumen.xex`. Certificates are checked against the console's clock: if the first fails
      naming a certificate's date, check the clock in the console's settings.
-9. **Fetching covers.** Once step 8's HTTPS checks pass, choose "Fetch covers" on the home menu. It lists each game
+9. **Fetching covers.** Once step 8's HTTPS checks pass, choose "Fetch covers" in Settings. It lists each game
    without a cover as it goes, and the log has a `[covers] <title ID> <name> fetched cover <n>` or `not fetched <why>`
-   line for each, then `covers: <n> fetched, <m> without one`. Leave Games and open it again, and press Y: the covers
-   show. Retail games (title IDs from their `.xex`) and packages are both covered.
+   line for each, then `covers: <n> fetched, <m> without one`. Go back to the games: the covers show. Retail games (title IDs from their `.xex`) and packages are both covered.
 10. **How it runs.** Every 30 s the log has a `frames:` line: frame and update times, memory, textures and draws.
-   Leave Lumen on the home page for a minute, then on the covers for a minute, scrolling, so the log has both.
+   Leave Lumen on the games as a list for a minute, then as covers for a minute, scrolling, so the log has both.
    A frame of about 16.7 ms is 60 frames a second; "draws skipped" should stay 0.
 11. **Starting again.** Start Lumen a second time. The log should say `library: <n> games from lumen.db` instead of
-    scanning, and the games should look the same as before. Then X on Games scans again: the time in
+    scanning, and the games should look the same as before. Then Scan for games, in Settings, scans again: the time in
     `games scanned in` should now be much shorter than the first scan's, as unchanged `.xex` files aren't read again.
 12. **Exit, and a hard power-off.** "Exit to the Xbox dashboard" ends Lumen. With DashLaunch's default set to Lumen,
     it may come straight back to Lumen; note what happens. Then, with Lumen on screen right after pressing X on

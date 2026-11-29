@@ -52,13 +52,31 @@ int lm_settings_read(int settings[LM_SETTING_COUNT], const char *key, const char
 static void fill_settings(lm_app *app, lm_page *page)
 {
 	lm_page_clear(page);
-	for (int i = 0; i < LM_SETTING_COUNT; i++)
-		lm_page_add(page, SETTINGS[i].label, SETTINGS[i].labels[app->settings[i]], LM_ACT_SETTING, i);
 	char text[32];
+	for (size_t i = 0; i < app->menu_count; i++)
+		lm_page_add(page, app->menu[i].label, "", LM_ACT_MENU, (int)i);
+	lm_page_add(page, "Files", "", LM_ACT_FILES, 0);
+	snprintf(text, sizeof text, "%u", (unsigned)app->plugin_count);
+	lm_page_add(page, "Plugins", text, LM_ACT_PLUGINS, 0);
+	lm_page_add(page, "System", "", LM_ACT_SYSTEM, 0);
+	snprintf(text, sizeof text, "%u game%s", (unsigned)app->library.count, app->library.count == 1 ? "" : "s");
+	lm_page_add(page, "Scan for games", text, LM_ACT_SCAN, 0);
 	snprintf(text, sizeof text, "%u folder%s", (unsigned)app->library.root_count, app->library.root_count == 1 ? "" : "s");
 	lm_page_add(page, "Game folders", text, LM_ACT_FOLDERS, 0);
+	for (int i = 0; i < LM_SETTING_COUNT; i++)
+		lm_page_add(page, SETTINGS[i].label, SETTINGS[i].labels[app->settings[i]], LM_ACT_SETTING, i);
+	lm_page_add(page, "Exit to the Xbox dashboard", "", LM_ACT_EXIT, 0);
 	if (page->selected >= page->count)
 		page->selected = 0;
+}
+
+void lm_settings_refresh(lm_app *app)
+{
+	for (size_t i = 0; i < app->depth; i++) {
+		lm_page *page = app->stack[i];
+		if (!page->lua && page->kind == LM_PAGE_LIST && strcmp(page->title, "Settings") == 0)
+			fill_settings(app, page);
+	}
 }
 
 void lm_settings_open(lm_app *app)
