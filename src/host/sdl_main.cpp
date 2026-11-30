@@ -192,6 +192,8 @@ int main(int argc, char** argv)
 	host_audio_open = sdl_audio_open;
 	host_audio_write = sdl_audio_write;
 	host_audio_close = sdl_audio_close;
+	const char* cd_device = getenv("LUMEN_CD_DEVICE");
+	host_cd_device = cd_device && cd_device[0] ? cd_device : "/dev/sr0";
 	static lm_app app;
 	host_now_ms = SDL_GetTicks();
 	if (lm_app_init(&app, base.c_str()) != 0) {

@@ -84,6 +84,9 @@ static void look(const char *root, lm_disc_info *info)
 	memset(info, 0, sizeof *info);
 	char path[LM_PATH_BYTES];
 	struct stat st;
+	/* No folder: a PC's drive, for music CDs alone. */
+	if (root[0] == '\0')
+		goto cd;
 	if (lm_path_join(path, sizeof path, root, "default.xex") == 0 && stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
 		lm_xex_info xex;
 		char error[96];
@@ -111,6 +114,7 @@ static void look(const char *root, lm_disc_info *info)
 		info->kind = LM_DISC_OTHER;
 		closedir(dir);
 	}
+cd:;
 	/* A music CD has no files to open; a CD with music tracks besides its data has both. */
 	const int tracks = lm_cd_tracks(info->tracks, LM_CD_MAX_TRACKS);
 	if (tracks > 0) {

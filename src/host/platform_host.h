@@ -19,6 +19,9 @@ void host_text_cancel(void);
 extern int (*host_audio_open)(void);
 extern void (*host_audio_write)(const float *frames, size_t count);
 extern void (*host_audio_close)(void);
+/* The PC's disc drive, for music CDs when $LUMEN_CD names no image: lumen_sdl sets it ($LUMEN_CD_DEVICE, or
+ * /dev/sr0); NULL in lumen_host, so the tests never see what's in the drive. */
+extern const char *host_cd_device;
 /* Whether lm_system_ui_open says the Guide is showing: lumen_host's guide-open and guide-close steps set it. */
 extern int host_system_ui;
 

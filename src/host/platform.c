@@ -10,6 +10,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <limits.h>
+#ifdef __linux__
+#include <linux/cdrom.h>
+#include <sys/ioctl.h>
+#endif
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
@@ -169,10 +175,15 @@ int lm_system_ui_open(void)
 	return host_system_ui;
 }
 
+const char *host_cd_device;
+
 const char *lm_disc_root(void)
 {
 	const char *root = getenv("LUMEN_DISC");
-	return root && root[0] ? root : NULL;
+	if (root && root[0])
+		return root;
+	/* A drive with only music CDs to look for: no folder to look in. */
+	return host_cd_device ? "" : NULL;
 }
 
 const char lm_native_suffix[] = ".so";
@@ -237,7 +248,7 @@ void lm_audio_close(void)
 	audio_out = NULL;
 }
 
-/* A music CD's image: $LUMEN_CD names a folder holding toc.txt, a line per track ("<number> audio|data <first sector>
+/* Music CDs: the drive's, in lumen_sdl, or an image's. $LUMEN_CD names a folder holding toc.txt, a line per track ("<number> audio|data <first sector>
  * <sectors>"), and image.bin, the disc's sectors from the first, LM_CD_SECTOR bytes each. */
 static int cd_path(char *path, size_t bytes, const char *name)
 {
@@ -247,11 +258,94 @@ static int cd_path(char *path, size_t bytes, const char *name)
 	return snprintf(path, bytes, "%s/%s", folder, name) < (int)bytes ? 0 : -1;
 }
 
+#ifdef __linux__
+/* The drive itself, through Linux's CD-ROM requests; -1 when it can't be opened or has no disc. */
+static int drive_open(void)
+{
+	if (host_cd_device == NULL)
+		return -1;
+	const int fd = open(host_cd_device, O_RDONLY | O_NONBLOCK);
+	if (fd < 0)
+		return -1;
+	if (ioctl(fd, CDROM_DRIVE_STATUS, CDSL_CURRENT) != CDS_DISC_OK) {
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+static int drive_tracks(lm_cd_track *tracks, int max)
+{
+	const int fd = drive_open();
+	if (fd < 0)
+		return -1;
+	struct cdrom_tochdr header;
+	if (ioctl(fd, CDROMREADTOCHDR, &header) != 0) {
+		close(fd);
+		return -1;
+	}
+	int count = 0;
+	for (int t = header.cdth_trk0; t <= header.cdth_trk1 && count < max; t++) {
+		struct cdrom_tocentry entry = { 0 }, next = { 0 };
+		entry.cdte_track = (uint8_t)t;
+		entry.cdte_format = CDROM_LBA;
+		next.cdte_track = t == header.cdth_trk1 ? CDROM_LEADOUT : (uint8_t)(t + 1);
+		next.cdte_format = CDROM_LBA;
+		if (ioctl(fd, CDROMREADTOCENTRY, &entry) != 0 || ioctl(fd, CDROMREADTOCENTRY, &next) != 0)
+			break;
+		if ((entry.cdte_ctrl & CDROM_DATA_TRACK) || next.cdte_addr.lba <= entry.cdte_addr.lba)
+			continue;
+		tracks[count].number = (uint8_t)t;
+		tracks[count].start = (uint32_t)entry.cdte_addr.lba;
+		tracks[count].sectors = (uint32_t)(next.cdte_addr.lba - entry.cdte_addr.lba);
+		count++;
+	}
+	close(fd);
+	return count;
+}
+
+static int drive_read(uint32_t sector, uint32_t count, void *out)
+{
+	const int fd = drive_open();
+	if (fd < 0)
+		return -1;
+	int ok = 1;
+	/* Linux reads up to 75 sectors at a time. */
+	for (uint32_t done = 0; done < count && ok;) {
+		const uint32_t n = count - done < 75 ? count - done : 75;
+		struct cdrom_read_audio request = { 0 };
+		request.addr.lba = (int)(sector + done);
+		request.addr_format = CDROM_LBA;
+		request.nframes = (int)n;
+		request.buf = (uint8_t *)out + (size_t)done * LM_CD_SECTOR;
+		ok = ioctl(fd, CDROMREADAUDIO, &request) == 0;
+		done += n;
+	}
+	close(fd);
+	return ok ? 0 : -1;
+}
+#else
+static int drive_tracks(lm_cd_track *tracks, int max)
+{
+	(void)tracks;
+	(void)max;
+	return -1;
+}
+
+static int drive_read(uint32_t sector, uint32_t count, void *out)
+{
+	(void)sector;
+	(void)count;
+	(void)out;
+	return -1;
+}
+#endif
+
 int lm_cd_tracks(lm_cd_track *tracks, int max)
 {
 	char path[512];
 	if (cd_path(path, sizeof path, "toc.txt") != 0)
-		return -1;
+		return drive_tracks(tracks, max);
 	FILE *toc = fopen(path, "r");
 	if (toc == NULL)
 		return -1;
@@ -274,7 +368,7 @@ int lm_cd_read(uint32_t sector, uint32_t count, void *out)
 {
 	char path[512];
 	if (cd_path(path, sizeof path, "image.bin") != 0)
-		return -1;
+		return drive_read(sector, count, out);
 	FILE *image = fopen(path, "rb");
 	if (image == NULL)
 		return -1;

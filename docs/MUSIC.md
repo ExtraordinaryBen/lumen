@@ -33,7 +33,9 @@ Lumen reads the disc's table of contents and its audio sectors through the kerne
 interface has them, which the console's kernel is taken to share. That's untried on a console (docs/CONSOLE.md,
 step 17). Tracks' names (CD-Text, or an online lookup) are for later.
 
-On a PC, `$LUMEN_CD` names a folder holding an image of a CD: `image.bin`, its sectors from the first, 2352 bytes each,
+lumen_sdl plays the PC's own drive's music CDs (Linux's CD-ROM requests on `/dev/sr0`, or the device
+`$LUMEN_CD_DEVICE` names). lumen_host never reads the drive, so the tests don't see what's in it. On a PC, `$LUMEN_CD`
+names a folder holding an image of a CD instead: `image.bin`, its sectors from the first, 2352 bytes each,
 and `toc.txt`, a line per track, `<number> audio|data <first sector> <sectors>`; `$LUMEN_DISC` has to name a folder too,
 for the drive. The tests make one (tests/run_host.sh, "Music CDs").
 
