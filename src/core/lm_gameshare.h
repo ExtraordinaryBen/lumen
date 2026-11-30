@@ -26,6 +26,11 @@ typedef struct lm_gameshare_config {
 	uint16_t port;
 	/* Where announcements go: the LAN's broadcast address unless set. */
 	uint32_t broadcast;
+	/* Net Disc: the shared folder's ISOs served to consoles' virtual disc drives, over NetISO's protocol on tcp 4323,
+	 * while Lumen runs (src/gameshare/ags_isvr.h). On unless gameshare_netdisc = no; gameshare_netdisc_port moves it,
+	 * though consoles' drives ask on 4323. */
+	int netdisc;
+	uint16_t netdisc_port;
 	/* Consoles announced to directly as well, for a LAN that drops broadcasts: address and discovery port. */
 	uint32_t peers[LM_GAMESHARE_MAX_PEERS];
 	uint16_t peer_ports[LM_GAMESHARE_MAX_PEERS];
@@ -35,7 +40,8 @@ typedef struct lm_gameshare_config {
 typedef struct lm_gameshare lm_gameshare;
 
 void lm_gameshare_config_init(lm_gameshare_config *config);
-/* A lumen.ini line: 1 when key is one of Game Share's (gameshare_name, _folder, _port, _broadcast, _peer). */
+/* A lumen.ini line: 1 when key is one of Game Share's (gameshare_name, _folder, _port, _broadcast, _peer,
+ * _netdisc). */
 int lm_gameshare_read(lm_gameshare_config *config, const char *key, const char *value);
 
 /* Starts the node's thread, sharing folder (the config's, or default_folder). NULL when it couldn't start. */

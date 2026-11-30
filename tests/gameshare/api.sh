@@ -63,11 +63,11 @@ SMALL=$("$AGSD" --scan --share "$TMP/seed" | awk '$3 == "Small" {print $1}')
 BIG=$("$AGSD" --scan --share "$TMP/seed" | awk '$3 == "Big" {print $1}')
 [ -n "$SMALL" ] && [ -n "$BIG" ] || fail "scan did not find both games"
 
-"$AGSD" --name seed --share "$TMP/seed" --udp-port 49750 --tcp-port 49751 \
+"$AGSD" --netdisc-port 0 --name seed --share "$TMP/seed" --udp-port 49750 --tcp-port 49751 \
     --http-port 49752 --peer 127.0.0.1:49760 --broadcast 127.0.0.1 --throttle-ms 30 \
     >"$TMP/seed.log" 2>&1 &
 PIDS+=($!)
-"$AGSD" --name leech --share "$TMP/leech" --udp-port 49760 --tcp-port 49761 \
+"$AGSD" --netdisc-port 0 --name leech --share "$TMP/leech" --udp-port 49760 --tcp-port 49761 \
     --http-port 49762 --peer 127.0.0.1:49750 --broadcast 127.0.0.1 \
     >"$TMP/leech.log" 2>&1 &
 PIDS+=($!)

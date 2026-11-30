@@ -778,7 +778,7 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	# Lumen's node on ports 49895-49897, announcing to the seed and broadcasting only on loopback.
 	gs_ini() {
 		printf 'scan = %s\ngameshare_name = beside\ngameshare_folder = %s\ngameshare_port = 49895\n' "$1" "$GS/share"
-		printf 'gameshare_peer = 127.0.0.1:49890\ngameshare_broadcast = 127.0.0.1\n'
+		printf 'gameshare_peer = 127.0.0.1:49890\ngameshare_broadcast = 127.0.0.1\ngameshare_netdisc_port = 49898\n'
 		[ -n "${2:-}" ] && printf 'gameshare = %s\n' "$2"
 	}
 
@@ -793,7 +793,7 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	check "and the node stops as Lumen ends" has "gameshare: stopped"
 
 	# The seed serves each chunk 30 ms late, so a download of Big Game lasts long enough to stop.
-	"$AGSD" --name seed --share "$GS/seed" --udp-port 49890 --tcp-port 49891 --http-port 0 \
+	"$AGSD" --name seed --share "$GS/seed" --udp-port 49890 --tcp-port 49891 --http-port 0 --netdisc-port 0 \
 		--peer 127.0.0.1:49895 --broadcast 127.0.0.1 --throttle-ms 30 >"$GS/seed.log" 2>&1 &
 	AGS_PIDS="$!"
 
@@ -821,6 +821,24 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 
 	rungs start a real:1500 down down a real:800 screen
 	check "My shared games lists what this console shares" bash -c "grep -qE 'Small Game +2.9 MB · 2 files' '$WORK/out'"
+
+	# Net Disc, while Lumen runs: the shared folder's ISOs to consoles' virtual disc drives, over NetISO's protocol.
+	head -c 1048576 /dev/urandom >"$GS/share/Disc Game.iso"
+	rungs --lua "lumen.after(1500, function() lumen.spawn(function()
+	local socket = require('socket')
+	local tcp = socket.tcp()
+	tcp:settimeout(2)
+	local ok = tcp:connect('127.0.0.1', 49898)
+	local function ask(cmd, length) tcp:send('ISVR' .. string.pack('>I2I2I8I4', cmd, 0, 0, length)) end
+	ask(0, 0)
+	local pong = tcp:receive(8)
+	ask(4, 64)
+	local name = (tcp:receive(64) or ''):gsub('%z+$', '')
+	lumen.log('netdisc', ok and 'connected', pong, name)
+	tcp:close()
+end) end)" real:3000
+	check "Net Disc serves the shared folder's ISOs while Lumen runs" bash -c "grep -qF 'gameshare: net disc: serving 1 ISO(s) on tcp 49898' '$WORK/out' && grep -qF 'netdisc connected ISVRokOK Disc Game.iso' '$WORK/out'"
+	rm -f "$GS/share/Disc Game.iso"
 
 	# A game started during a download: refused once, as it stops the download, then started, the node stopped first.
 	rm -rf "$GS/share/Big Game"

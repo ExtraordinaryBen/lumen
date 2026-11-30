@@ -3,6 +3,7 @@
 /* agsd: a Game Share node on a PC, from the command line, for Lumen's tests and as another
  * console to share with. The node itself (src/gameshare/ags_node.c) is the one Lumen runs. */
 
+#include "ags_isvr.h"
 #include "ags_node.h"
 #include "ags_port.h"
 #include "ags_wire.h"
@@ -59,12 +60,14 @@ static void usage(void)
     printf("usage: agsd [--name N] [--share DIR] [--peer IP[:UDPPORT]]...\n"
            "            [--udp-port P] [--tcp-port P] [--broadcast IP]\n"
            "            [--request GAMEID] [--scan] [--throttle-ms MS]\n"
-           "            [--http-port P]\n"
+           "            [--http-port P] [--netdisc-port P]\n"
            "Each subdirectory of the share is one game. --scan prints the ids and\n"
            "exits. Downloads land in the share and are seeded once verified.\n"
            "The control API listens on 127.0.0.1:--http-port (default 49702,\n"
            "0 disables); see Lumen's docs/gameshare/API.md.\n"
-           "--throttle-ms delays every served chunk (testing only).\n");
+           "--throttle-ms delays every served chunk (testing only).\n"
+           "Net Disc serves the share's ISOs to consoles' virtual disc drives over\n"
+           "NetISO's protocol on tcp --netdisc-port (default 4323, 0 disables).\n");
 }
 
 int main(int argc, char **argv)
@@ -81,6 +84,7 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     ags_node_config_defaults(&cfg);
+    cfg.isvr_port = AGS_ISVR_PORT;
     snprintf(cfg.name, sizeof(cfg.name), "ags-%ld", (long)getpid());
 
     for (i = 1; i < argc; i++) {
@@ -94,6 +98,8 @@ int main(int argc, char **argv)
             cfg.tcp_port = (uint16_t)atoi(argv[++i]);
         } else if (strcmp(argv[i], "--http-port") == 0 && i + 1 < argc) {
             cfg.http_port = (uint16_t)atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--netdisc-port") == 0 && i + 1 < argc) {
+            cfg.isvr_port = (uint16_t)atoi(argv[++i]);
         } else if (strcmp(argv[i], "--broadcast") == 0 && i + 1 < argc) {
             cfg.broadcast = ntohl(inet_addr(argv[++i]));
         } else if (strcmp(argv[i], "--throttle-ms") == 0 && i + 1 < argc) {

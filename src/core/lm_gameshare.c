@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "../gameshare/ags_isvr.h"
 #include "../gameshare/ags_node.h"
 #include "lm_platform.h"
 
@@ -46,6 +47,8 @@ void lm_gameshare_config_init(lm_gameshare_config *config)
 {
 	memset(config, 0, sizeof *config);
 	config->port = LM_GAMESHARE_PORT;
+	config->netdisc = 1;
+	config->netdisc_port = AGS_ISVR_PORT;
 }
 
 /* "a.b.c.d", or "a.b.c.d:port" when port isn't NULL; 0 when it is one. */
@@ -79,6 +82,17 @@ int lm_gameshare_read(lm_gameshare_config *config, const char *key, const char *
 	} else if (strcmp(key, "gameshare_broadcast") == 0) {
 		if (parse_address(value, &config->broadcast, NULL) != 0)
 			lm_log("config: gameshare_broadcast = %s isn't an address", value);
+	} else if (strcmp(key, "gameshare_netdisc") == 0) {
+		if (strcmp(value, "yes") == 0 || strcmp(value, "no") == 0)
+			config->netdisc = strcmp(value, "yes") == 0;
+		else
+			lm_log("config: gameshare_netdisc = %s isn't yes or no; using yes", value);
+	} else if (strcmp(key, "gameshare_netdisc_port") == 0) {
+		const long port = strtol(value, NULL, 10);
+		if (port > 0 && port < 65536)
+			config->netdisc_port = (uint16_t)port;
+		else
+			lm_log("config: gameshare_netdisc_port = %s isn't a port; using %d", value, AGS_ISVR_PORT);
 	} else if (strcmp(key, "gameshare_peer") == 0) {
 		if (config->peer_count == LM_GAMESHARE_MAX_PEERS)
 			lm_log("config: too many gameshare_peer lines, %s left out", value);
@@ -187,6 +201,7 @@ lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const char *
 	node->http_port = (uint16_t)(config->port + 2);
 	if (config->broadcast)
 		node->broadcast = config->broadcast;
+	node->isvr_port = config->netdisc ? config->netdisc_port : 0;
 	for (size_t i = 0; i < config->peer_count && i < AGS_NODE_MAX_SEEDS; i++) {
 		node->seeds[i].ipv4 = config->peers[i];
 		node->seeds[i].port = config->peer_ports[i] ? config->peer_ports[i] : config->port;

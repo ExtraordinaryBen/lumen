@@ -33,16 +33,37 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
 | `gameshare_folder = <folder>` | the shared folder, each folder in it a game, where downloads go: the first game folder unless set (`hdd:\Games` by default on the console) |
 | `gameshare_port = <port>` | discovery on UDP `<port>`, transfers on TCP `<port>` + 1, the control API on `<port>` + 2, loopback only; 49700 unless set |
 | `gameshare_peer = <address>[:<port>]` | a console announced to directly as well as by broadcast, for a LAN that drops broadcasts; up to 8 |
+| `gameshare_netdisc = no` | Net Disc off (below); on with Game Share otherwise |
+| `gameshare_netdisc_port = <port>` | Net Disc's port, 4323 unless set; consoles' drives ask on 4323 |
 | `gameshare_broadcast = <address>` | where announcements go, 255.255.255.255 unless set (the tests keep them on loopback) |
 
 FATX limits what can be shared: files below 4 GiB, names of 42 characters at most. Games that came from a FATX drive
 already fit.
+
+## Net Disc: serving games as discs
+
+While Game Share runs, Lumen also serves the ISO files in the shared folder (and in folders in it, three deep) over
+NetISO's protocol, on TCP 4323, to consoles whose virtual disc drive plays a game from the network as if it were in
+the drive: cOz's NetISO.xex or NetDisc360 today, Lumen's own drive later (docs/research.md, "Streaming games over the
+network"). A console serves only while it's in Lumen, never while it plays: starting a game ends Lumen, and Net Disc
+with it. A server that's always there is `agsd` on a PC or NAS, which serves its `--share` folder's ISOs on 4323 too
+(`--netdisc-port 0` turns that off):
+
+```bash
+build/host/gameshare/agsd --name nas --share /srv/xbox360
+```
+
+On a console with NetISO.xex or NetDisc360, give it the server's address (NetISO.xex.txt, or NetDisc360's server
+setting) and its games are listed there. Extracted game folders and Games on Demand packages, which NetDisc360's own
+server makes discs of, aren't served yet: ISOs only. The protocol and its server are in `src/gameshare/ags_isvr.c`;
+`tests/gameshare/netdisc.sh` speaks it as a drive does.
 
 ## How it's built
 
 | Part | Where |
 | --- | --- |
 | The node: discovery, transfers, the control API | `src/gameshare/` ([gameshare/PROTOCOL.md](gameshare/PROTOCOL.md)) |
+| Net Disc's server, NetISO's protocol | `src/gameshare/ags_isvr.c` |
 | Its operating system layer, POSIX sockets and files (a PC's, and xsdk's on the console) | `src/gameshare/ags_plat_posix.c` |
 | Running it in Lumen: a thread of its own, the settings, stopping before a launch | `src/core/lm_gameshare.c` |
 | The UI, a Lua plugin driving the control API | `plugins/gameshare/` ([gameshare/API.md](gameshare/API.md)) |

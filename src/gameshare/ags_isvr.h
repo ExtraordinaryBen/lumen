@@ -1,0 +1,43 @@
+#ifndef AGS_ISVR_H
+#define AGS_ISVR_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "ags_plat.h"
+
+/* Net Disc's server: the ISO files in the share folder (and folders in it, three deep), served over NetISO's ISVR
+ * protocol, so a console's virtual disc drive (cOz's NetISO.xex, NetDisc360, or Lumen's own, to come) plays them as
+ * discs. Lumen's research notes have the protocol (docs/research.md, "Streaming games over the network"):
+ *
+ *   request, 20 bytes, big-endian: "ISVR", u16 command, u16 ISO index, u64 offset, u32 length
+ *   0 ping          -> "ISVRokOK"
+ *   1 ISO size      -> u32 sectors of the mounted ISO (0 when none), u32 2048
+ *   2 type 1 file   -> u32 0
+ *   3 read          -> length bytes of the mounted ISO from offset (zeros past its end, or with none mounted)
+ *   4 ISO name      -> the name of ISO index, zero-padded to length ("" past the last)
+ *   5 mount         -> length more bytes follow: a name, "\Mount" and backslashes ignored; u32 1 when mounted, 0
+ *                      when not; "[Disable Current ISO]" unmounts, answering 0
+ *
+ * Each connection mounts its own ISO, as netiso-srv's do. Replies are written whole, however the socket takes them,
+ * and a read of up to 16 MB is answered in one go. */
+
+typedef struct ags_isvr ags_isvr;
+
+#define AGS_ISVR_PORT 4323
+/* The most a connection can ask for in one read. */
+#define AGS_ISVR_MAX_READ (16u * 1024u * 1024u)
+#define AGS_ISVR_MAX_CONNS 8
+
+/* Listens on ip:port (0 for every address) and lists share's ISOs; NULL when the port can't be opened. */
+ags_isvr *ags_isvr_open(const char *share, uint32_t ip, uint16_t port);
+void ags_isvr_close(ags_isvr *server);
+/* How many ISOs it serves. */
+size_t ags_isvr_count(const ags_isvr *server);
+
+/* Its sockets into ents (at most cap of them), for ags_poll: how many it put there. */
+size_t ags_isvr_poll_fill(ags_isvr *server, ags_pollent *ents, size_t cap);
+/* After ags_poll, the same entries back: what was ready is handled. */
+void ags_isvr_poll_done(ags_isvr *server, const ags_pollent *ents, size_t count);
+
+#endif

@@ -34,3 +34,6 @@ scan = hdd:\Content\0000000000000000
 # gameshare_folder = hdd:\Games
 # gameshare_port = 49700
 # gameshare_peer = 192.168.1.20
+# Net Disc: the shared folder's ISOs served to consoles' virtual disc drives (NetISO's protocol) while Game Share runs.
+# gameshare_netdisc = yes
+# gameshare_netdisc_port = 4323

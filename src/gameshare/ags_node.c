@@ -1,4 +1,5 @@
 #include "ags_node.h"
+#include "ags_isvr.h"
 #include "ags_api.h"
 #include "ags_http.h"
 #include "ags_json.h"
@@ -80,6 +81,8 @@ struct ags_node {
     ags_sock udp;
     ags_sock listener;
     ags_sock http_sock;
+    uint16_t isvr_port;
+    ags_isvr *isvr;
     ags_peer_table peers;
     ags_local *local[AGS_MAX_LOCAL];
     size_t local_count;
@@ -1651,6 +1654,7 @@ static ags_node *node_alloc(const ags_node_config *cfg)
     app->seed_count = cfg->seed_count > AGS_MAX_SEEDS ? AGS_MAX_SEEDS : cfg->seed_count;
     memcpy(app->seeds, cfg->seeds, app->seed_count * sizeof(app->seeds[0]));
     app->throttle_ms = cfg->throttle_ms;
+    app->isvr_port = cfg->isvr_port;
     app->udp = AGS_SOCK_NONE;
     app->listener = AGS_SOCK_NONE;
     app->http_sock = AGS_SOCK_NONE;
@@ -1686,6 +1690,13 @@ ags_node *ags_node_create(const ags_node_config *cfg)
         ags_node_destroy(app);
         return NULL;
     }
+    /* Net Disc is extra: without its port the rest runs. */
+    if (app->isvr_port != 0u) {
+        app->isvr = ags_isvr_open(app->share, 0u, app->isvr_port);
+        if (app->isvr == NULL) {
+            ags_logf("net disc: cannot listen on tcp %u", (unsigned)app->isvr_port);
+        }
+    }
     return app;
 }
 
@@ -1702,7 +1713,9 @@ const ags_game *ags_node_local_game(const ags_node *app, size_t index)
 /* Timers first, then one wait for socket readiness, then the ready sockets. */
 void ags_node_step(ags_node *app, unsigned max_wait_ms)
 {
-    ags_pollent ents[2 + AGS_MAX_CONNS + 1 + AGS_MAX_HTTP];
+    ags_pollent ents[2 + AGS_MAX_CONNS + 1 + AGS_MAX_HTTP + 1 + AGS_ISVR_MAX_CONNS];
+    size_t isvr_first;
+    size_t isvr_count = 0;
     size_t conn_slot[AGS_MAX_CONNS];
     size_t http_slot[AGS_MAX_HTTP];
     size_t conn_first;
@@ -1776,9 +1789,17 @@ void ags_node_step(ags_node *app, unsigned max_wait_ms)
         http_slot[http_count++] = i;
         n++;
     }
+    isvr_first = n;
+    if (app->isvr != NULL) {
+        isvr_count = ags_isvr_poll_fill(app->isvr, ents + n, sizeof(ents) / sizeof(ents[0]) - n);
+        n += isvr_count;
+    }
 
     if (ags_poll(ents, n, max_wait_ms) <= 0) {
         return;
+    }
+    if (app->isvr != NULL) {
+        ags_isvr_poll_done(app->isvr, ents + isvr_first, isvr_count);
     }
     if (ents[0].readable) {
         handle_udp(app);
@@ -1838,6 +1859,7 @@ void ags_node_destroy(ags_node *app)
     for (i = 0; i < AGS_MAX_HTTP; i++) {
         http_close(app, i);
     }
+    ags_isvr_close(app->isvr);
     if (app->http_sock != AGS_SOCK_NONE) {
         ags_sock_close(app->http_sock);
     }
