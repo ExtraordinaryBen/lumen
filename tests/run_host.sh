@@ -794,6 +794,80 @@ else
 	echo "SKIP: Game Share's tests need agsd, which the build makes"
 fi
 
+# Music: albums from the music folder, each format decoded and played through lumen_host's sound, which goes to the
+# file $LUMEN_AUDIO_OUT names, as 48 kHz stereo floats, at the pace it would play.
+if command -v ffmpeg >/dev/null && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libvorbis; then
+	MU="$WORK/music"
+	ALBUM="$MU/music/Test Artist/First Album"
+	mkdir -p "$ALBUM" "$MU/music/Other Band - Second" "$MU/music/Empty" "$MU/games/Game" "$MU/plugins"
+	cp -r "$DIST/lib" "$MU/"
+	touch "$MU/games/Game/default.xex"
+	tone() { ffmpeg -loglevel error -f lavfi -i "sine=frequency=$1:duration=2" "${@:2}"; }
+	tone 440 -ar 44100 "$ALBUM/01 - Sine Wave.wav"
+	tone 660 -ar 44100 -ac 2 "$ALBUM/02. Second Song.mp3"
+	tone 880 -ar 48000 "$ALBUM/03 Third.flac"
+	echo "not music" >"$ALBUM/04 - Broken.mp3"
+	echo "a cover, not a track" >"$ALBUM/cover.jpg"
+	tone 330 -ar 22050 -c:a libvorbis "$MU/music/Other Band - Second/Only Track.ogg"
+	runmu() { rm -f "$MU/out.raw"; LUMEN_AUDIO_OUT="$MU/out.raw" HOST_BASE="$MU" runlib_base "$@"; }
+	# The sound written: its length in seconds, and each second's pitch, from its zero crossings.
+	pitches() {
+		python3 - "$MU/out.raw" <<'PY'
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+n = len(d) // 8
+f = struct.unpack("<%df" % (n * 2), d)
+pitch = []
+for s in range(0, n - 24000, 48000):
+    left = f[2 * s:2 * (s + 48000):2]
+    crossings = sum(1 for i in range(1, len(left)) if (left[i - 1] < 0) != (left[i] < 0))
+    pitch.append(str(round(crossings / 2 / (len(left) / 48000) / 10) * 10))
+print("%.1f" % (n / 48000), " ".join(pitch))
+PY
+	}
+	pitches_are() { pitches | grep -qE "$1"; }
+
+	runmu back screen a screen
+	check "Back on the games lists the albums, by artist, with their tracks counted" bash -c "grep -qE '^\|> Second +Other Band · 1 track' '$WORK/out' && grep -qE '^\|  First Album +Test Artist · 4 tracks' '$WORK/out'"
+	check "an artist named by the folder above, or before ' - '" bash -c "grep -qE 'Test Artist · 4' '$WORK/out' && grep -qE 'Other Band · 1' '$WORK/out'"
+	check "a folder without music isn't an album" lacks "Empty"
+	runmu back down a screen
+	check "an album's page plays it, or shuffles it" bash -c "grep -qE '^\|> Play +Test Artist' '$WORK/out' && grep -qE '^\|  Shuffle' '$WORK/out'"
+	check "tracks are named by their files, without numbers or extensions" bash -c "grep -qE '^\|  Sine Wave +1$' '$WORK/out' && grep -qE '^\|  Second Song +2$' '$WORK/out' && grep -qE '^\|  Third +3$' '$WORK/out'"
+
+	runmu back down a a real:1200 screen real:6500 screen
+	check "Play opens Now Playing, with the track, its time and the album" bash -c "grep -qE '^\|> Sine Wave +0:01 / 0:02' '$WORK/out' && grep -qE '^\|  Test Artist +First Album' '$WORK/out' && grep -qE '^\|  Track 1 of 4 +Playing' '$WORK/out'"
+	check "WAV, MP3 and FLAC play in turn, at their pitches, made 48 kHz" pitches_are '^6\.0 440 440 660 660 880 880$'
+	check "a file that isn't music is skipped, and said so" bash -c "grep -qF '04 - Broken.mp3: can'\''t be read as music' '$WORK/out' && grep -qF 'A track couldn'\''t play: can'\''t be read as music' '$WORK/out'"
+	check "and after the last track the player stops" bash -c "grep -qE '^\|  4 tracks +Stopped' '$WORK/out'"
+
+	runmu back a a real:1000
+	check "Ogg Vorbis at 22 kHz plays too" pitches_are '^1\.[0-9] 330'
+
+	runmu back down a a real:500 rb real:500 rb real:400 screen lb real:300 screen
+	check "RB goes to the next track" bash -c "grep -qE '^\|> Third .*' '$WORK/out' && grep -qE 'Track 3 of 4' '$WORK/out'"
+	check "LB, early in a track, to the one before" bash -c "grep -qE 'Track 2 of 4' '$WORK/out'"
+	runmu back down a a real:500 a real:300 screen real:1000
+	check "A pauses" bash -c "grep -qE 'Track 1 of 4 +Paused' '$WORK/out'"
+	check "and the sound stops while it's paused" pitches_are '^0\.[4-9]'
+	runmu back down a a real:300 right real:300 screen x real:200 screen y real:200 screen
+	check "right moves on ten seconds, or to the track's end" bash -c "grep -qE 'Track 2 of 4|0:02 / 0:02' '$WORK/out'"
+	check "X shuffles" has "· shuffle"
+	check "Y stops" bash -c "grep -qE '^\|> Nothing playing' '$WORK/out'"
+	runmu back down a a real:1000 b b screen
+	check "B leaves Now Playing and the music plays on, shown on the Music page" bash -c "grep -qE '^\|  Now playing: Sine Wave +Playing' '$WORK/out'"
+	check "with the album chosen still chosen" bash -c "grep -qE '^\|> First Album' '$WORK/out'"
+	runmu --lua "lumen.after(1500, function() lumen.log('launch', lumen.launch('$MU/games/Game/default.xex')) end)" back down a a real:2000
+	check "the music stops as a game starts" bash -c "grep -qF 'music: stopped, as a game starts' '$WORK/out' && grep -qF 'launched: $MU/games/Game/default.xex' '$WORK/out'"
+
+	printf 'music = %s\n' "$MU/music/Empty" >"$MU/lumen.ini"
+	runmu back screen
+	check "no albums says where they go" has "No albums: folders of MP3, FLAC, OGG or WAV files go in $MU/music/Empty"
+	rm -f "$MU/lumen.ini"
+else
+	echo "SKIP: music's tests need ffmpeg, with libvorbis, to make their tracks"
+fi
+
 # LuaSocket, through the bundled netcheck plugin.
 mkdir -p "$WORK/base/plugins/netcheck"
 cp "$DIST/plugins/netcheck/main.lua" "$WORK/base/plugins/netcheck/"

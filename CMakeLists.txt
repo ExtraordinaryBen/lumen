@@ -108,9 +108,14 @@ set_target_properties(gameshare PROPERTIES C_STANDARD 11)
 target_compile_options(gameshare PRIVATE -Wall -Wextra -Werror)
 
 set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/core/lm_disc.c src/core/lm_editor.c
-	src/core/lm_gameshare.c src/core/lm_native.c src/core/lm_fileops.c
+	src/core/lm_decoder.c src/core/lm_gameshare.c src/core/lm_music.c src/core/lm_native.c src/core/lm_player.c
+	src/core/lm_fileops.c
 	src/core/lm_files.c src/core/lm_folders.c src/core/lm_http.c src/core/lm_library.c src/core/lm_lua.c
 	src/core/lm_resolve.c src/core/lm_settings.c src/core/lm_stfs.c src/core/lm_vfs.c src/core/lm_xex.c)
+# The music decoders, dr_mp3, dr_flac and dr_wav (third_party/dr_libs) and stb_vorbis, are compiled into
+# lm_decoder.c alone, without warnings.
+set_source_files_properties(src/core/lm_decoder.c PROPERTIES COMPILE_OPTIONS "-w"
+	INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/dr_libs;${CMAKE_SOURCE_DIR}/third_party/stb")
 # Truncating to fit is how labels and names are cut throughout, so that warning is off.
 set(WARNINGS -Wall -Wextra -Werror -Wno-format-truncation)
 

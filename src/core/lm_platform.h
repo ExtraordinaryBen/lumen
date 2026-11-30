@@ -48,6 +48,14 @@ void lm_native_close(void *module);
  * 0 when asked. lm_text_answer then gives 0 while it's being typed, 1 with the text, and -1 when it was cancelled. */
 int lm_text_ask(const char *title, const char *initial, size_t max_bytes);
 int lm_text_answer(char *text, size_t text_bytes);
+/* Sound out, for the music player (lm_player.c), from its thread: stereo at 48 kHz, interleaved floats from -1 to 1.
+ * lm_audio_open readies it, 0 when it's there; lm_audio_write queues frames, waiting while the queue is full, so it
+ * returns about as fast as they play; lm_audio_close stops it. The console's speakers, a PC's through SDL in lumen_sdl,
+ * and nowhere in lumen_host, which keeps the time they'd take. */
+enum { LM_AUDIO_RATE = 48000 };
+int lm_audio_open(void);
+void lm_audio_write(const float *frames, size_t count);
+void lm_audio_close(void);
 /* Temperatures in degrees Celsius: the CPU, the GPU, the memory and the board; 0 when read, -1 when this platform
  * can't yet. */
 int lm_temperatures(float celsius[4]);

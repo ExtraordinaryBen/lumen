@@ -54,6 +54,7 @@ uint32_t read_keyboard()
 		{ SDL_SCANCODE_RIGHT, LM_IN_RIGHT }, { SDL_SCANCODE_D, LM_IN_RIGHT }, { SDL_SCANCODE_RETURN, LM_IN_A },
 		{ SDL_SCANCODE_KP_ENTER, LM_IN_A }, { SDL_SCANCODE_SPACE, LM_IN_A }, { SDL_SCANCODE_BACKSPACE, LM_IN_B },
 		{ SDL_SCANCODE_X, LM_IN_X }, { SDL_SCANCODE_V, LM_IN_Y }, { SDL_SCANCODE_TAB, LM_IN_START },
+		{ SDL_SCANCODE_M, LM_IN_BACK },
 		{ SDL_SCANCODE_Q, LM_IN_LB }, { SDL_SCANCODE_PAGEUP, LM_IN_LB }, { SDL_SCANCODE_E, LM_IN_RB },
 		{ SDL_SCANCODE_PAGEDOWN, LM_IN_RB },
 	};
@@ -111,6 +112,41 @@ bool save_shot(SDL_Renderer* renderer, const char* path)
 
 } // namespace
 
+// The music player's sound (lm_audio_*), through an SDL audio stream on the default device. A write waits while more
+// than a tenth of a second is queued, so the player's thread runs at the pace the sound plays.
+static SDL_AudioStream* audio_stream;
+
+static int sdl_audio_open()
+{
+	if (audio_stream)
+		return 0;
+	const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, LM_AUDIO_RATE };
+	audio_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+	if (audio_stream == nullptr) {
+		fprintf(stderr, "log: sdl: no sound: %s\n", SDL_GetError());
+		return -1;
+	}
+	SDL_ResumeAudioStreamDevice(audio_stream);
+	return 0;
+}
+
+static void sdl_audio_write(const float* frames, size_t count)
+{
+	if (audio_stream == nullptr)
+		return;
+	const int bytes_ahead = LM_AUDIO_RATE / 10 * 2 * (int)sizeof(float);
+	while (SDL_GetAudioStreamQueued(audio_stream) > bytes_ahead)
+		SDL_Delay(5);
+	SDL_PutAudioStreamData(audio_stream, frames, (int)(count * 2 * sizeof(float)));
+}
+
+static void sdl_audio_close()
+{
+	if (audio_stream)
+		SDL_DestroyAudioStream(audio_stream);
+	audio_stream = nullptr;
+}
+
 int main(int argc, char** argv)
 {
 	std::string base;
@@ -132,7 +168,7 @@ int main(int argc, char** argv)
 		}
 	}
 
-	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
 		fprintf(stderr, "SDL didn't start: %s\n", SDL_GetError());
 		return 1;
 	}
@@ -153,6 +189,9 @@ int main(int argc, char** argv)
 	SDL_SetRenderVSync(renderer, vsync ? 1 : 0);
 	fprintf(stderr, "log: sdl: %s renderer, vsync %s\n", SDL_GetRendererName(renderer), vsync ? "on" : "off");
 
+	host_audio_open = sdl_audio_open;
+	host_audio_write = sdl_audio_write;
+	host_audio_close = sdl_audio_close;
 	static lm_app app;
 	host_now_ms = SDL_GetTicks();
 	if (lm_app_init(&app, base.c_str()) != 0) {

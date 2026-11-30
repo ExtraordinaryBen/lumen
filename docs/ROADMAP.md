@@ -45,4 +45,13 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
      browsing, downloading with progress, stopping, the consoles and the shared games; a finished download is in the
      games at once when its folder is scanned.
    - Later: a stopped download picked up where it was rather than started again; the name and folder set on screen.
-6. **Later.** Themes as RCSS stylesheets and RML layouts, title updates, a web interface, a plugin catalogue.
+6. **Music**: a music player for albums ripped to the hard drive or USB and for music CDs, with a visualizer of
+   Lumen's own (docs/MUSIC.md).
+   - Done on a PC, console run pending: albums from the music folders (MP3, FLAC, OGG, WAV), played on a thread of
+     their own, Now Playing with pause, tracks, seeking, shuffle and stop; stopped as a game starts.
+   - Next: the visualizer, a Milkdrop-style one written for Lumen (waveform, spectrum and a feedback warp). projectM
+     itself can't run on the console (OpenGL only, and its presets' shaders compiled as it runs, where xsdk builds
+     them with the title), though it could in lumen_sdl as a native plugin.
+   - Then: music CDs, which need reading a CD's audio sectors through xsdk (a draft for xsdk, like plugins' exports).
+   - Later: album art on the pages, tags (ID3, Vorbis comments) for titles and artists, music folders chosen on screen.
+7. **Later.** Themes as RCSS stylesheets and RML layouts, title updates, a web interface, a plugin catalogue.

@@ -140,6 +140,12 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     - "Game Share isn't answering": the plugin can't reach the node over loopback; netcheck's `TCP loopback round
       trip` (step 8) should say the same.
     Send the `gameshare:` lines, and the speed the download page showed (the 360's 100 Mbit port caps it near 11 MB/s).
+16. **Music.** Copy an album or two to `hdd:\Music` (a folder of MP3, FLAC or OGG files each; docs/MUSIC.md), and
+    press Back on the games (or choose Music in Settings): the albums are listed, and the log says `music: <n> albums in <m> folders, in <t> ms`.
+    Play one: it should be heard from the front speakers within a moment, and Now Playing's time counts up. Try A
+    (pause, and again), RB and LB, Right and Left, X and Y, then B back to the games while it plays: it should play
+    on without stutters while Lumen draws. Start a game while it plays: the log says `music: stopped, as a game
+    starts`. Send the `music:` and `audio:` lines, and say whether it ever stuttered, and on which format.
 
 ## Known gaps
 

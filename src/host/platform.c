@@ -11,6 +11,7 @@
 #include <string.h>
 #include <dlfcn.h>
 #include <sys/utsname.h>
+#include <time.h>
 #include <unistd.h>
 
 const char lm_platform_name[] = "host";
@@ -195,4 +196,43 @@ void *lm_native_entry(void *module, char *error, size_t error_bytes)
 void lm_native_close(void *module)
 {
 	dlclose(module);
+}
+
+int (*host_audio_open)(void);
+void (*host_audio_write)(const float *frames, size_t count);
+void (*host_audio_close)(void);
+static FILE *audio_out;
+
+int lm_audio_open(void)
+{
+	if (host_audio_open)
+		return host_audio_open();
+	const char *path = getenv("LUMEN_AUDIO_OUT");
+	if (path && *path && audio_out == NULL)
+		audio_out = fopen(path, "wb");
+	return 0;
+}
+
+void lm_audio_write(const float *frames, size_t count)
+{
+	if (host_audio_write) {
+		host_audio_write(frames, count);
+		return;
+	}
+	if (audio_out) {
+		fwrite(frames, sizeof(float) * 2, count, audio_out);
+		fflush(audio_out);
+	}
+	const uint64_t ns = (uint64_t)count * 1000000000u / LM_AUDIO_RATE;
+	struct timespec wait = { (time_t)(ns / 1000000000u), (long)(ns % 1000000000u) };
+	nanosleep(&wait, NULL);
+}
+
+void lm_audio_close(void)
+{
+	if (host_audio_close)
+		host_audio_close();
+	if (audio_out)
+		fclose(audio_out);
+	audio_out = NULL;
 }

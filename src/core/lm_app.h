@@ -6,6 +6,7 @@
 
 #include "lm_gameshare.h"
 #include "lm_library.h"
+#include "lm_music.h"
 #include "lm_settings.h"
 
 /* Lumen's core: a stack of pages, each a list, which the controller moves through, the games at its bottom (the main
@@ -81,6 +82,13 @@ typedef enum lm_action {
 	LM_ACT_EDIT_DO,
 	LM_ACT_EDIT_SAVE_CLOSE,
 	LM_ACT_EDIT_DISCARD,
+	/* Music (lm_music.c): its page; an album's, arg its index; playing the open album from a track, arg its index;
+	 * shuffled; Now Playing. */
+	LM_ACT_MUSIC,
+	LM_ACT_MUSIC_ALBUM,
+	LM_ACT_MUSIC_PLAY,
+	LM_ACT_MUSIC_SHUFFLE,
+	LM_ACT_MUSIC_NOW,
 } lm_action;
 
 typedef struct lm_item {
@@ -102,6 +110,8 @@ typedef enum lm_page_kind {
 	LM_PAGE_PROGRESS,
 	/* The text editor: A edits a line, Y offers a line's actions, X saves, B closes. */
 	LM_PAGE_EDITOR,
+	/* Now Playing: A pauses, LB and RB change track, left and right move within it, X shuffles, Y stops. */
+	LM_PAGE_PLAYER,
 } lm_page_kind;
 
 typedef struct lm_page {
@@ -187,6 +197,11 @@ typedef struct lm_app {
 	int system_ui;
 	char pending_launch[LM_PATH_BYTES];
 	int pending_exit;
+	/* Music (lm_music.c): the music folders, lumen.ini's music lines or the defaults, and the albums and player. */
+	char music_roots[LM_MAX_MUSIC_ROOTS][LM_PATH_BYTES];
+	size_t music_root_count;
+	int music_set;
+	struct lm_music *music;
 	/* Game Share's node while it runs (the Game Share setting), and lumen.ini's gameshare_* lines. */
 	struct lm_gameshare *gameshare;
 	lm_gameshare_config gameshare_config;

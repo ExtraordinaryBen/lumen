@@ -67,6 +67,7 @@ static void fill_settings(lm_app *app, lm_page *page)
 	lm_page_add(page, "Game folders", text, LM_ACT_FOLDERS, 0);
 	for (int i = 0; i < LM_SETTING_COUNT; i++)
 		lm_page_add(page, SETTINGS[i].label, SETTINGS[i].labels[app->settings[i]], LM_ACT_SETTING, i);
+	lm_page_add(page, "Music", "Back on the games", LM_ACT_MUSIC, 0);
 	lm_page_add(page, "Exit to the Xbox dashboard", "", LM_ACT_EXIT, 0);
 	if (page->selected >= page->count)
 		page->selected = 0;

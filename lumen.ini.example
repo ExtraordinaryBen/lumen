@@ -9,6 +9,11 @@ scan = hdd:\Apps
 scan = hdd:\Content\0000000000000000
 # scan = usb0:\Games
 
+# Folders to look for music in, one per line: each folder in them holding MP3, FLAC, OGG or WAV files is an album,
+# named "<artist> - <album>", or <album> in a folder named for its artist. With no music lines, Lumen looks in
+# hdd:\Music, usb0:\Music and usb1:\Music; "music =" alone means none.
+# music = hdd:\Music
+
 # The Settings page changes these, and adds them when they aren't here.
 # How the games page starts: list or covers (Y switches).
 # games_view = list

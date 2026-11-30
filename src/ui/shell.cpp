@@ -145,6 +145,7 @@ struct Shell::State {
 			if (kinds)
 				hint("bumper", "LB RB", "category");
 			hint("start", "Start", "menu");
+			hint("start", "Back", "music");
 		} else if (page.kind == LM_PAGE_BROWSE) {
 			hint("a", "A", "open");
 			hint("b", "B", "up");
@@ -154,6 +155,13 @@ struct Shell::State {
 			hint("b", "B", "up");
 			hint("x", "X", "mark");
 			hint("y", "Y", "actions");
+		} else if (page.kind == LM_PAGE_PLAYER) {
+			hint("a", "A", "pause");
+			hint("bumper", "LB RB", "track");
+			hint("bumper", "Left Right", "seek");
+			hint("x", "X", "shuffle");
+			hint("y", "Y", "stop");
+			hint("b", "B", "back");
 		} else if (page.kind == LM_PAGE_PROGRESS) {
 			hint("b", "B", "cancel");
 		} else if (page.kind == LM_PAGE_EDITOR) {

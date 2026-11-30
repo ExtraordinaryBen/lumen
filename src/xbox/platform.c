@@ -7,6 +7,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "xsdk/audio.h"
 #include "xsdk/kernel.h"
 #include "xsdk/log.h"
 #include "xsdk/net.h"
@@ -90,6 +91,70 @@ int lm_temperatures(float celsius[4])
 {
 	(void)celsius;
 	return -1;
+}
+
+/* Sound through xsdk's audio: frames of 256 samples of each of six channels, one channel after another; the music's
+ * left and right go to the front left and right, the rest silent. A frame fills from the writes, and is queued once
+ * full. */
+static float *audio_frame;
+static size_t audio_filled;
+static int audio_ready;
+
+int lm_audio_open(void)
+{
+	if (audio_ready)
+		return 0;
+	const NTSTATUS status = xsdk_audio_open(0);
+	if (status < 0) {
+		lm_log("audio: xsdk_audio_open failed, %08X", (unsigned)status);
+		return -1;
+	}
+	audio_ready = 1;
+	audio_frame = NULL;
+	audio_filled = 0;
+	return 0;
+}
+
+void lm_audio_write(const float *frames, size_t count)
+{
+	if (!audio_ready)
+		return;
+	while (count > 0) {
+		if (audio_frame == NULL) {
+			const NTSTATUS status = xsdk_audio_next_frame(1000, &audio_frame);
+			if (status < 0) {
+				audio_frame = NULL;
+				return;
+			}
+			memset(audio_frame, 0, sizeof(float) * XSDK_AUDIO_FRAME_FLOATS);
+			audio_filled = 0;
+		}
+		size_t n = XSDK_AUDIO_FRAME_SAMPLES - audio_filled;
+		if (n > count)
+			n = count;
+		float *left = audio_frame + XSDK_AUDIO_FRONT_LEFT * XSDK_AUDIO_FRAME_SAMPLES + audio_filled;
+		float *right = audio_frame + XSDK_AUDIO_FRONT_RIGHT * XSDK_AUDIO_FRAME_SAMPLES + audio_filled;
+		for (size_t i = 0; i < n; i++) {
+			left[i] = frames[2 * i];
+			right[i] = frames[2 * i + 1];
+		}
+		frames += 2 * n;
+		count -= n;
+		audio_filled += n;
+		if (audio_filled == XSDK_AUDIO_FRAME_SAMPLES) {
+			xsdk_audio_queue_frame();
+			audio_frame = NULL;
+		}
+	}
+}
+
+void lm_audio_close(void)
+{
+	if (!audio_ready)
+		return;
+	xsdk_audio_close();
+	audio_ready = 0;
+	audio_frame = NULL;
 }
 
 /* Native plugins are system DLLs, loaded with XexLoadImage and their table found as export 1, which waits on xsdk:

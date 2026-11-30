@@ -487,7 +487,7 @@ static void activate(lm_app *app, lm_page *page)
 		break;
 	default:
 		if (!lm_settings_activate(app, page, &item) && !lm_files_activate(app, page, &item) &&
-			!lm_editor_activate(app, page, &item))
+			!lm_editor_activate(app, page, &item) && !lm_music_activate(app, page, &item))
 			lm_folders_activate(app, page, &item);
 		break;
 	}
@@ -524,6 +524,8 @@ static void handle(lm_app *app, uint32_t pressed)
 {
 	lm_page *page = lm_app_top(app);
 	if (page == NULL)
+		return;
+	if (lm_music_press(app, page, pressed))
 		return;
 	const int games = page->kind == LM_PAGE_GAMES;
 	/* As covers, the games are a row: left and right move one, up and down do nothing. */
@@ -564,6 +566,8 @@ static void handle(lm_app *app, uint32_t pressed)
 		toggle_favorite(app, page);
 	else if ((pressed & LM_IN_START) && app->depth == 1)
 		lm_settings_open(app);
+	else if ((pressed & LM_IN_BACK) && app->depth == 1)
+		lm_music_open(app);
 	else if ((pressed & LM_IN_X) && page->kind == LM_PAGE_BROWSE)
 		lm_folders_mark(app, page);
 	else if (pressed & LM_IN_X) {
@@ -615,7 +619,9 @@ static void read_config(lm_app *app)
 		*equals = '\0';
 		const char *key = trim(text);
 		const char *value = trim(equals + 1);
-		if (strcmp(key, "scan") == 0) {
+		if (strcmp(key, "music") == 0) {
+			lm_music_add_root(app, value);
+		} else if (strcmp(key, "scan") == 0) {
 			app->scan_set = 1;
 			if (*value && lm_library_add_root(&app->library, value) != 0)
 				lm_log("config: too many scan folders, %s left out", value);
@@ -654,6 +660,8 @@ int lm_app_init(lm_app *app, const char *base)
 	app->covers = app->settings[LM_SET_GAMES_VIEW] == 1;
 	if (!app->scan_set)
 		default_roots(app);
+	if (!app->music_set)
+		lm_music_default_roots(app);
 	open_db(app);
 	load_library(app);
 	/* The main screen: the favorites, or every game when there are none yet. */
@@ -696,6 +704,7 @@ int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes
 	}
 	app->confirm_launch[0] = '\0';
 	lm_log("launch: %s", path);
+	lm_music_stop(app);
 	/* Nothing is shared while a game runs. */
 	lm_gameshare_stop(app->gameshare);
 	app->gameshare = NULL;
@@ -837,6 +846,7 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 	app->held = buttons;
 	handle(app, pressed);
 	lm_files_frame(app);
+	lm_music_frame(app);
 	if (app->lua)
 		lm_lua_tick(app->lua);
 	if (app->menu_dirty) {
@@ -851,6 +861,7 @@ void lm_app_free(lm_app *app)
 {
 	lm_gameshare_stop(app->gameshare);
 	app->gameshare = NULL;
+	lm_music_free(app);
 	if (app->lua)
 		lm_lua_close(app->lua);
 	app->lua = NULL;
