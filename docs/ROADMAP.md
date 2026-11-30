@@ -38,12 +38,11 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
    - Done on a PC: native plugins, `lumen.native` and `include/lumen_native.h`, as shared libraries. On the console
      they're system DLLs, which wait on an xsdk milestone for plugins' exports and loading one from a title
      (docs/xsdk-plugin-exports.md, a draft for xsdk).
-5. **Game Share** as a plugin: its node as a native plugin and a system DLL for sharing while a game runs, and its
-   UI as a Lua page.
-   - Done on a PC, console run pending: the UI, the bundled gameshare plugin, driving the node's control API: the
-     node is `ags.xex`, aurora-game-share's DashLaunch plugin, on the console, and `agsd` on a PC (built for the
-     tests from `../aurora-game-share`, `GAMESHARE_DIR`). Browsing, downloading with progress, stopping, the
-     consoles and the shared games; a finished download is in the games at once when its folder is scanned.
-   - Later: the node in Lumen as a native plugin, for a console without `ags.xex` (it shares only while Lumen runs),
-     once native plugins load on the console; Game Share's folder offered as a game folder.
+5. **Game Share**: sharing games between the consoles on a LAN running Lumen, while Lumen runs and only then
+   (docs/GAMESHARE.md).
+   - Done on a PC, console run pending: the node in Lumen (`src/gameshare`, on a thread of its own, stopped before a
+     game starts), the Game Share setting and `gameshare_*` lines, and the UI as the bundled gameshare plugin:
+     browsing, downloading with progress, stopping, the consoles and the shared games; a finished download is in the
+     games at once when its folder is scanned.
+   - Later: a stopped download picked up where it was rather than started again; the name and folder set on screen.
 6. **Later.** Themes as RCSS stylesheets and RML layouts, title updates, a web interface, a plugin catalogue.

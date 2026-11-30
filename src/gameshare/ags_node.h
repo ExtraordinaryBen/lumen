@@ -1,0 +1,52 @@
+#ifndef AGS_NODE_H
+#define AGS_NODE_H
+
+#include "ags_peers.h"
+#include "ags_plat.h"
+
+/* One Game Share node: LAN discovery, seeding, one download at a time, and the control
+ * API. All I/O goes through ags_plat.h; the caller drives it with ags_node_step. */
+
+#define AGS_NODE_MAX_SEEDS 16
+#define AGS_LOOPBACK 0x7f000001u
+
+typedef struct ags_node ags_node;
+
+typedef struct {
+    char name[AGS_NAME_LEN];
+    /* native path of the share folder; each subfolder is one game */
+    char share[AGS_PATH_CAP];
+    /* how the share folder is shown in the API (e.g. "Hdd:\Games"); empty = share */
+    char share_display[AGS_PATH_CAP];
+    uint16_t udp_port;
+    uint16_t tcp_port;
+    uint16_t http_port;       /* 0 disables the control API */
+    uint32_t http_ip;         /* address the API binds to, normally AGS_LOOPBACK */
+    uint32_t broadcast;
+    ags_seed seeds[AGS_NODE_MAX_SEEDS];   /* extra peers announced to by unicast */
+    size_t seed_count;
+    unsigned throttle_ms;     /* delay per served chunk, tests only */
+} ags_node_config;
+
+void ags_node_config_defaults(ags_node_config *cfg);
+
+/* Scans the share and opens the sockets. NULL on failure (logged). */
+ags_node *ags_node_create(const ags_node_config *cfg);
+/* Scans the share only, no sockets: for listing games. */
+ags_node *ags_node_create_offline(const ags_node_config *cfg);
+/* Runs timers and handles whatever I/O is ready, waiting at most max_wait_ms. */
+void ags_node_step(ags_node *node, unsigned max_wait_ms);
+/* Announces BYE, closes everything and frees the node. */
+void ags_node_destroy(ags_node *node);
+
+/* 0 = started (or queued until a seeder is found), -1 = a download is already running. */
+int ags_node_start_download(ags_node *node, const uint8_t *id);
+/* 1 while a download is searching, receiving or verifying. */
+int ags_node_busy(const ags_node *node);
+/* Shared games: 0..count-1, NULL past the end. */
+const ags_game *ags_node_local_game(const ags_node *node, size_t index);
+
+/* printf-style logging through ags_plat_log. */
+void ags_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+#endif

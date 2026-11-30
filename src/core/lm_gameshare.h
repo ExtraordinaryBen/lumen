@@ -1,0 +1,61 @@
+#ifndef LM_GAMESHARE_H
+#define LM_GAMESHARE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "lm_library.h"
+
+/* Game Share: sharing games with the other consoles on the LAN running Lumen, and downloading theirs
+ * (docs/GAMESHARE.md). The node (src/gameshare) runs on a thread of its own while Lumen runs, and only then: starting a
+ * game ends it, so nothing is shared during play. The gameshare plugin is its UI, through the node's control API on
+ * loopback (docs/gameshare/API.md). */
+
+enum {
+	LM_GAMESHARE_PORT = 49700,
+	LM_GAMESHARE_MAX_PEERS = 8,
+};
+
+/* lumen.ini's gameshare_* lines. The on/off setting is the "gameshare" one (lm_settings.h). */
+typedef struct lm_gameshare_config {
+	/* How the other consoles see this one; empty for "Xbox 360 (<the address's last number>)". */
+	char name[32];
+	/* The shared folder, each folder in it a game, where downloads go; empty for the first game folder. */
+	char folder[LM_PATH_BYTES];
+	/* Discovery on port, transfers on port + 1, the control API on port + 2 (loopback only). */
+	uint16_t port;
+	/* Where announcements go: the LAN's broadcast address unless set. */
+	uint32_t broadcast;
+	/* Consoles announced to directly as well, for a LAN that drops broadcasts: address and discovery port. */
+	uint32_t peers[LM_GAMESHARE_MAX_PEERS];
+	uint16_t peer_ports[LM_GAMESHARE_MAX_PEERS];
+	size_t peer_count;
+} lm_gameshare_config;
+
+typedef struct lm_gameshare lm_gameshare;
+
+void lm_gameshare_config_init(lm_gameshare_config *config);
+/* A lumen.ini line: 1 when key is one of Game Share's (gameshare_name, _folder, _port, _broadcast, _peer). */
+int lm_gameshare_read(lm_gameshare_config *config, const char *key, const char *value);
+
+/* Starts the node's thread, sharing folder (the config's, or default_folder). NULL when it couldn't start. */
+lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const char *default_folder);
+/* Tells the other consoles this one is going, stops the node and waits for its thread. A download stops. */
+void lm_gameshare_stop(lm_gameshare *share);
+
+/* 1 while a download is searching, receiving or verifying. */
+int lm_gameshare_busy(lm_gameshare *share);
+
+typedef struct lm_gameshare_status {
+	/* 1 once the node runs; until then state says why not. */
+	int running;
+	char state[64];
+	char name[32];
+	char folder[LM_PATH_BYTES];
+	/* The control API's address, http://127.0.0.1:<port + 2>. */
+	char api[64];
+} lm_gameshare_status;
+
+void lm_gameshare_status_get(lm_gameshare *share, lm_gameshare_status *status);
+
+#endif

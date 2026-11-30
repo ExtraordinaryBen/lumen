@@ -714,9 +714,9 @@ else
 	echo "SKIP: lumen.http's tests need openssl"
 fi
 
-# Game Share: the bundled gameshare plugin driving two agsd nodes on loopback, a seed sharing two games and the
-# node beside Lumen, whose control API the plugin reaches through api.txt.
-if [ -n "$AGSD" ] && [ -x "$AGSD" ] && command -v curl >/dev/null; then
+# Game Share: Lumen's own node, and the bundled gameshare plugin as its UI, with agsd on loopback as the other console,
+# sharing two games.
+if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	GS="$WORK/gameshare"
 	mkdir -p "$GS/seed/Small Game/media" "$GS/seed/Big Game" "$GS/share" "$GS/elsewhere" "$GS/plugins/gameshare"
 	cp -r "$DIST/lib" "$GS/"
@@ -724,61 +724,74 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ] && command -v curl >/dev/null; then
 	head -c 3000000 /dev/urandom >"$GS/seed/Small Game/default.xex"
 	head -c 12345 /dev/urandom >"$GS/seed/Small Game/media/title.png"
 	head -c 24000000 /dev/urandom >"$GS/seed/Big Game/default.xex"
+	BIG=$("$AGSD" --scan --share "$GS/seed" | awk '$3 == "Big" {print $1}')
 	rungs() { HOST_BASE="$GS" runlib_base "$@"; }
+	# Lumen's node on ports 49895-49897, announcing to the seed and broadcasting only on loopback.
+	gs_ini() {
+		printf 'scan = %s\ngameshare_name = beside\ngameshare_folder = %s\ngameshare_port = 49895\n' "$1" "$GS/share"
+		printf 'gameshare_peer = 127.0.0.1:49890\ngameshare_broadcast = 127.0.0.1\n'
+		[ -n "${2:-}" ] && printf 'gameshare = %s\n' "$2"
+	}
 
-	echo "http://127.0.0.1:49893" >"$GS/plugins/gameshare/api.txt"
-	rungs start a real:1500 screen
-	check "Game Share not running is said so" last_screen_has "Game Share isn't running"
+	gs_ini "$GS/elsewhere" >"$GS/lumen.ini"
+	rungs start a real:800 screen
+	check "Game Share is off until it's turned on" last_screen_has "Game Share is off: turn it on in Settings"
+	check "and no node runs" lacks "gameshare: sharing"
+	rungs start down down down down down down down down down a real:800 screen
+	check "the Game Share setting turns it on, saved to lumen.ini" bash -c "grep -qF 'config: gameshare = on' '$WORK/out' && grep -qx 'gameshare = on' '$GS/lumen.ini'"
+	check "which starts the node, sharing the folder lumen.ini names" has "gameshare: sharing $GS/share as beside"
+	check "it's shown as on" bash -c "grep -qE 'Game Share +On' '$WORK/out'"
+	check "and the node stops as Lumen ends" has "gameshare: stopped"
 
 	# The seed serves each chunk 30 ms late, so a download of Big Game lasts long enough to stop.
 	"$AGSD" --name seed --share "$GS/seed" --udp-port 49890 --tcp-port 49891 --http-port 0 \
 		--peer 127.0.0.1:49895 --broadcast 127.0.0.1 --throttle-ms 30 >"$GS/seed.log" 2>&1 &
 	AGS_PIDS="$!"
-	"$AGSD" --name beside --share "$GS/share" --udp-port 49895 --tcp-port 49896 --http-port 49897 \
-		--peer 127.0.0.1:49890 --broadcast 127.0.0.1 >"$GS/beside.log" 2>&1 &
-	AGS_PIDS="$AGS_PIDS $!"
-	echo "http://127.0.0.1:49897" >"$GS/plugins/gameshare/api.txt"
-	for _ in $(seq 50); do curl -s http://127.0.0.1:49897/api/peers 2>/dev/null | grep -q seed && break; sleep 0.1; done
 
-	printf 'scan = %s\n' "$GS/elsewhere" >"$GS/lumen.ini"
-	rungs start a real:800 screen a real:800 screen
-	check "the page names this console's node" last_screen_has "Game Share · beside"
-	check "and counts the consoles found" bash -c "grep -qE 'Consoles on the network +1$' '$WORK/out'"
+	rungs start a real:1500 screen a real:800 screen
+	check "Game Share's page names this console and counts the consoles found" bash -c "grep -qF 'Game Share · beside' '$WORK/out' && grep -qE 'Consoles on the network +1$' '$WORK/out'"
 	check "the network's games, by title, with their sizes and consoles" bash -c "grep -qE 'Big Game +22.9 MB · 1 console' '$WORK/out' && grep -qE 'Small Game +2.9 MB · 1 console' '$WORK/out'"
+	check "the other console sees this one, and sees it go" bash -c "grep -qF 'peer beside' '$GS/seed.log' && grep -qF 'peer beside left' '$GS/seed.log'"
 
-	rungs start a real:800 a real:800 a a real:1200 screen down down down down a real:800 screen
+	rungs start a real:1500 a real:800 a a real:1200 screen down down down down a real:800 screen
 	check "a download shows its progress" bash -c "grep -qE 'Downloading: [0-9]+% +[0-9.]+ [KM]B of 22.9 MB' '$WORK/out' && grep -qE 'Consoles sending +1$' '$WORK/out'"
 	check "Stop download stops it" has "notify: Download stopped"
 	check "and deletes what had come" bash -c "! ls -A '$GS/share' | grep -q ."
 
-	rungs start a real:800 a real:800 a a real:7000
+	rungs start a real:1500 a real:800 a a real:7000
 	check "a finished download is told, with where to add its folder when Lumen doesn't scan it" \
 		has "notify: Big Game downloaded: add $GS/share in System > Game folders to see it"
 	check "and is the seed's game, byte for byte" cmp -s "$GS/seed/Big Game/default.xex" "$GS/share/Big Game/default.xex"
 
-	printf 'scan = %s\n' "$GS/share" >"$GS/lumen.ini"
-	rungs start a real:800 screen down a real:800 screen a a real:3000 b b b b screen
-	check "a finished download stays on Game Share's page" has "Downloaded: Big Game"
+	gs_ini "$GS/share" on >"$GS/lumen.ini"
+	rungs start a real:1500 screen a real:800 screen a a real:3000 b b b b screen
 	check "games this console has aren't offered" bash -c "! grep -qE 'Big Game +22.9 MB' '$WORK/out'"
 	check "a download into a game folder is in the library at once" bash -c "grep -qF 'notify: Small Game downloaded' '$WORK/out' && grep -qF 'library: rescanned for a plugin' '$WORK/out'"
 	check "and on the games" last_screen_has "Small Game"
 	check "every file of it" bash -c "diff -r '$GS/seed/Small Game' '$GS/share/Small Game' >/dev/null"
 
-	rungs start a real:800 down down down a real:800 screen
+	rungs start a real:1500 down down a real:800 screen
 	check "My shared games lists what this console shares" bash -c "grep -qE 'Small Game +2.9 MB · 2 files' '$WORK/out'"
 
-	# A download running as Lumen starts is followed to its end.
+	# A game started during a download: refused once, as it stops the download, then started, the node stopped first.
 	rm -rf "$GS/share/Big Game"
-	curl -s -X POST http://127.0.0.1:49897/api/rescan >/dev/null
-	curl -s -d "id=$("$AGSD" --scan --share "$GS/seed" | awk '$3 == "Big" {print $1}')" \
-		http://127.0.0.1:49897/api/download/start >/dev/null
-	rungs real:9000
-	check "a download started before Lumen is followed and told" has "notify: Big Game downloaded"
+	rungs --lua "lumen.spawn(function()
+	lumen.sleep(1500)
+	local node = lumen.gameshare()
+	local response = lumen.http(node.api .. '/api/download/start', { method = 'POST', body = 'id=$BIG' })
+	lumen.log('start', response and response.status)
+	lumen.sleep(500)
+	local game = '$GS/share/Small Game/default.xex'
+	lumen.log('first', lumen.launch(game))
+	lumen.log('second', lumen.launch(game))
+end)" real:3000
+	check "a game started during a download asks to be started again" has "first nil a download is running. Start it again to stop the download"
+	check "and is, the node stopped first" bash -c "grep -qF 'second true' '$WORK/out' && grep -n 'gameshare: stopped\|launched:' '$WORK/out' | head -1 | grep -q 'gameshare: stopped'"
 
 	kill $AGS_PIDS 2>/dev/null
 	AGS_PIDS=""
 else
-	echo "SKIP: Game Share's tests need agsd, built from ../aurora-game-share, and curl"
+	echo "SKIP: Game Share's tests need agsd, which the build makes"
 fi
 
 # LuaSocket, through the bundled netcheck plugin.

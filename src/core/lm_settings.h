@@ -13,6 +13,8 @@ typedef enum lm_setting_id {
 	LM_SET_CLOCK,
 	/* Whether the games are scanned at each start rather than taken from lumen.db: "no" or "yes". */
 	LM_SET_SCAN_AT_START,
+	/* Game Share, sharing and downloading games with the LAN's other consoles while Lumen runs: "off" or "on". */
+	LM_SET_GAMESHARE,
 	LM_SETTING_COUNT,
 } lm_setting_id;
 

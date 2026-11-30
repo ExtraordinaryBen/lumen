@@ -126,14 +126,20 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     and System's Disc drive row gives its title ID. Choose it: the game should start from the disc. Take it out: "The
     disc is out". Try an original Xbox disc too, which should give its name, and a DVD or data disc ("isn't a game").
     Send the log's `disc:` and `launch:` lines, and say how long the disc took to show.
-15. **Game Share.** Needs Game Share's own service, `ags.xex`, installed as a DashLaunch plugin (aurora-game-share's
-    docs/CONSOLE.md, whose bring-up comes first), and a second console or a PC running `agsd` on the LAN. Game Share
-    in Settings should name this console and count the others; "Games on the network" lists what they share.
-    Download a small game: the progress page counts up, and once it's done a notification says `<name> downloaded`.
-    If Game Share's folder (`Hdd:\Games` by default) is one of System > Game folders, the game is in the games at
-    once; if not, the notification says to add it. If the page says "Game Share isn't running" while `ags.xex` is,
-    XNet may have no loopback: set `http_bind=any` in `Hdd:\AGS\ags.ini`, and the plugin tries the console's own
-    address.
+15. **Game Share.** Needs a second console running Lumen, or a PC running `agsd` (docs/GAMESHARE.md), on the LAN.
+    Turn Game Share on in Settings: the log says `gameshare: sharing <folder> as <name>`, then `control API on ...`.
+    Game Share, at the top of Settings, should name this console and count the others, and the log says
+    `gameshare: peer <name> joined`; "Games on the network" lists what they share. Download a small game: the progress
+    page counts up, and once it's done a notification says `<name> downloaded` and the game is in the games. Then
+    start a game during a download: Lumen asks first, and on the second time the log has `gameshare: stopped` before
+    the launch, and the other console's log `peer <name> left`. What to send if it goes wrong:
+    - The page stays on "Game Share is waiting for the network": the console has no address yet.
+    - "its ports wouldn't open": another program has 49700-49702; set `gameshare_port`.
+    - Nothing on the network while the other console runs Game Share: broadcasts may be dropped; add a
+      `gameshare_peer = <its address>` line on each.
+    - "Game Share isn't answering": the plugin can't reach the node over loopback; netcheck's `TCP loopback round
+      trip` (step 8) should say the same.
+    Send the `gameshare:` lines, and the speed the download page showed (the 360's 100 Mbit port caps it near 11 MB/s).
 
 ## Known gaps
 

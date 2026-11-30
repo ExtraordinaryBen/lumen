@@ -336,6 +336,31 @@ static int c_rescan(lua_State *L)
 	return 1;
 }
 
+/* gameshare(): Game Share's node, { running, state, name, folder, api }, or nil and why when it's off. */
+static int c_gameshare(lua_State *L)
+{
+	lm_app *app = lua_of(L)->app;
+	if (app->gameshare == NULL) {
+		lua_pushnil(L);
+		lua_pushstring(L, "Game Share is off: turn it on in Settings");
+		return 2;
+	}
+	lm_gameshare_status status;
+	lm_gameshare_status_get(app->gameshare, &status);
+	lua_createtable(L, 0, 5);
+	lua_pushboolean(L, status.running);
+	lua_setfield(L, -2, "running");
+	lua_pushstring(L, status.state);
+	lua_setfield(L, -2, "state");
+	lua_pushstring(L, status.name);
+	lua_setfield(L, -2, "name");
+	lua_pushstring(L, status.folder);
+	lua_setfield(L, -2, "folder");
+	lua_pushstring(L, status.api);
+	lua_setfield(L, -2, "api");
+	return 1;
+}
+
 /* native_load(path): a native plugin's table of functions, or nil and why. */
 static int c_native_load(lua_State *L)
 {
@@ -544,6 +569,7 @@ static const luaL_Reg primitives[] = {
 	{ "list", c_list },
 	{ "mkdir", c_mkdir },
 	{ "rescan", c_rescan },
+	{ "gameshare", c_gameshare },
 	{ "error", c_error },
 	{ "page_push", c_page_push },
 	{ "page_set", c_page_set },

@@ -1,0 +1,1856 @@
+#include "ags_node.h"
+#include "ags_api.h"
+#include "ags_http.h"
+#include "ags_json.h"
+#include "ags_manifest.h"
+#include "ags_port.h"
+#include "ags_transfer.h"
+#include "ags_wire.h"
+
+#include <stdarg.h>
+#include <string.h>
+
+#define AGS_MAX_CONNS 32
+#define AGS_MAX_LOCAL 32
+#define AGS_MAX_SEEDS AGS_NODE_MAX_SEEDS
+#define AGS_ANNOUNCE_MS 5000u
+#define AGS_SEARCH_MS 2000u
+#define AGS_TIMEOUT_CHECK_MS 500u
+#define AGS_MAX_HTTP 8
+#define AGS_HTTP_TIMEOUT_MS 5000u
+#define AGS_RATE_MS 1000u
+
+enum conn_role { AGS_ROLE_SERVER, AGS_ROLE_CLIENT };
+enum conn_state { AGS_CONN_ACTIVE, AGS_CONN_CONNECTING };
+enum dl_state {
+    AGS_DL_IDLE,
+    AGS_DL_SEARCHING,
+    AGS_DL_ACTIVE,
+    AGS_DL_VERIFYING,
+    AGS_DL_DONE,
+    AGS_DL_FAILED
+};
+
+typedef struct {
+    ags_sock sock;
+    int role;
+    int state;
+    uint64_t peer_id;
+    int source;
+    int manifest_ok;
+    int have_ok;
+    uint8_t hdr[AGS_HEADER_LEN];
+    size_t hdr_got;
+    uint8_t *body;
+    size_t body_got;
+    size_t body_cap;
+} ags_conn;
+
+typedef struct {
+    ags_sock sock;
+    uint32_t start_ms;
+    char in[AGS_HTTP_MAX_REQUEST];
+    size_t in_len;
+    char *out;
+    size_t out_len;
+    size_t out_off;
+} ags_http_conn;
+
+/* A shared game: a directory whose files, in manifest order, form the byte stream. */
+typedef struct {
+    ags_game rec;
+    ags_manifest manifest;
+    char dir[AGS_PATH_CAP];
+} ags_local;
+
+struct ags_node {
+    uint64_t id;
+    uint32_t seq;
+    char name[AGS_NAME_LEN];
+    char share[AGS_PATH_CAP];
+    char share_display[AGS_PATH_CAP];
+    uint32_t http_ip;
+    uint16_t udp_port;
+    uint16_t tcp_port;
+    uint32_t broadcast;
+    ags_seed seeds[AGS_MAX_SEEDS];
+    size_t seed_count;
+    uint16_t http_port;
+    unsigned throttle_ms;
+    ags_sock udp;
+    ags_sock listener;
+    ags_sock http_sock;
+    ags_peer_table peers;
+    ags_local *local[AGS_MAX_LOCAL];
+    size_t local_count;
+    int dl_state;
+    uint8_t want_id[AGS_GAME_ID_LEN];
+    ags_game want;
+    ags_manifest dl_manifest;
+    int dl_have_manifest;
+    char dl_dir[AGS_PATH_CAP];
+    char dl_path[AGS_PATH_CAP];
+    char dl_error[128];
+    uint64_t dl_received;
+    uint64_t dl_rate;
+    uint64_t rate_mark_bytes;
+    uint32_t rate_mark_ms;
+    ags_transfer xfer;
+    uint16_t sources_used;
+    ags_conn *conns[AGS_MAX_CONNS];
+    ags_http_conn *http[AGS_MAX_HTTP];
+    uint32_t next_announce;
+    uint32_t next_search;
+    uint32_t next_timeout_check;
+};
+
+typedef struct {
+    const char *dir;
+    const ags_manifest *m;
+} dir_ctx;
+
+static void dl_fail(ags_node *app);
+
+static uint64_t make_id(const char *name)
+{
+    uint64_t v = 0x9e3779b97f4a7c15ULL;
+    size_t i;
+    for (i = 0; name[i] != '\0'; i++) {
+        v ^= (uint64_t)(unsigned char)name[i];
+        v *= 1099511628211ULL;
+    }
+    v ^= (uint64_t)(uintptr_t)&v << 32;   /* stack address differs per process */
+    v ^= (uint64_t)ags_plat_now_ms();
+    return v == 0u ? 1u : v;
+}
+
+/* ---- files ---- */
+
+/* Reads or writes `len` bytes of a game's byte stream, crossing file boundaries. */
+static int span_io(const char *dir, const ags_manifest *m, uint64_t offset,
+                   uint8_t *buf, size_t len, int writing)
+{
+    while (len > 0u) {
+        char path[AGS_PATH_CAP];
+        size_t index;
+        uint64_t foff;
+        size_t n;
+        ags_fh f;
+        int rc;
+
+        if (ags_manifest_locate(m, offset, &index, &foff) != 0 ||
+            ags_path_join(path, sizeof(path), dir, ags_manifest_path(m, index)) != 0) {
+            return -1;
+        }
+        n = m->files[index].size - foff < len ? (size_t)(m->files[index].size - foff) : len;
+        f = ags_file_open(path, writing ? AGS_OPEN_WRITE : AGS_OPEN_READ);
+        if (f == AGS_FH_NONE) {
+            return -1;
+        }
+        rc = writing ? ags_file_write_at(f, buf, n, foff) : ags_file_read_at(f, buf, n, foff);
+        ags_file_close(f);
+        if (rc != 0) {
+            return -1;
+        }
+        offset += n;
+        buf += n;
+        len -= n;
+    }
+    return 0;
+}
+
+static int dir_read(void *ctx, size_t index, uint64_t offset, void *buf, size_t len)
+{
+    const dir_ctx *d = (const dir_ctx *)ctx;
+    char path[AGS_PATH_CAP];
+    ags_fh f;
+    int rc;
+
+    if (ags_path_join(path, sizeof(path), d->dir, ags_manifest_path(d->m, index)) != 0) {
+        return -1;
+    }
+    f = ags_file_open(path, AGS_OPEN_READ);
+    if (f == AGS_FH_NONE) {
+        return -1;
+    }
+    rc = ags_file_read_at(f, buf, len, offset);
+    ags_file_close(f);
+    return rc;
+}
+
+/* Collects regular files under root/rel. Symlinks and special files are skipped so a
+ * share cannot point outside itself. */
+static int walk_dir(ags_manifest *m, const char *root, char *rel, size_t rel_len)
+{
+    char path[AGS_PATH_CAP];
+    char name[AGS_MAX_NAME + 2u];
+    ags_dir *dir;
+    int more;
+    int rc = 0;
+
+    if (rel_len == 0u) {
+        ags_snprintf(path, sizeof(path), "%s", root);
+    } else if (ags_path_join(path, sizeof(path), root, rel) != 0) {
+        return -1;
+    }
+    dir = ags_dir_open(path);
+    if (dir == NULL) {
+        return -1;
+    }
+    while (rc == 0 && (more = ags_dir_next(dir, name, sizeof(name))) != 0) {
+        size_t n = strlen(name);
+        size_t child_len = rel_len == 0u ? n : rel_len + 1u + n;
+        char full[AGS_PATH_CAP];
+        uint64_t size = 0;
+        int kind;
+
+        if (more < 0 || child_len > AGS_MAX_PATH) {
+            rc = -1;
+            break;
+        }
+        if (rel_len == 0u) {
+            memcpy(rel, name, n + 1u);
+        } else {
+            rel[rel_len] = '/';
+            memcpy(rel + rel_len + 1u, name, n + 1u);
+        }
+        kind = ags_path_join(full, sizeof(full), root, rel) != 0 ? AGS_KIND_NONE :
+               ags_path_kind(full, &size);
+        if (kind == AGS_KIND_NONE) {
+            rc = -1;
+        } else if (kind == AGS_KIND_DIR) {
+            rc = walk_dir(m, root, rel, child_len);
+        } else if (kind == AGS_KIND_FILE) {
+            rc = ags_manifest_add(m, rel, child_len, size);
+        }
+        rel[rel_len] = '\0';
+    }
+    ags_dir_close(dir);
+    return rc;
+}
+
+static ags_local *scan_game(const char *dir, const char *title)
+{
+    ags_local *g = (ags_local *)ags_calloc(1, sizeof(*g));
+    char rel[AGS_MAX_PATH + 1u];
+    dir_ctx ctx;
+
+    if (g == NULL) {
+        return NULL;
+    }
+    if (strlen(dir) >= sizeof(g->dir)) {
+        ags_free(g);
+        return NULL;
+    }
+    strcpy(g->dir, dir);
+    ags_manifest_init(&g->manifest);
+    rel[0] = '\0';
+    ctx.dir = g->dir;
+    ctx.m = &g->manifest;
+    if (walk_dir(&g->manifest, g->dir, rel, 0u) != 0 ||
+        ags_manifest_finish(&g->manifest) != 0 || g->manifest.total == 0u ||
+        ags_manifest_compute_id(&g->manifest, dir_read, &ctx, g->rec.id) != 0) {
+        ags_logf("skipping %s: unreadable, empty, or has paths that cannot be shared",
+                dir);
+        ags_manifest_free(&g->manifest);
+        ags_free(g);
+        return NULL;
+    }
+    ags_snprintf(g->rec.title, AGS_TITLE_LEN, "%s", title);
+    g->rec.size = g->manifest.total;
+    g->rec.flags = 1u;
+    g->rec.chunk_size = ags_chunk_size_for(g->manifest.total);
+    return g;
+}
+
+static void free_local(ags_local *g)
+{
+    ags_manifest_free(&g->manifest);
+    ags_free(g);
+}
+
+static ags_local *find_local(ags_node *app, const uint8_t *id)
+{
+    size_t i;
+
+    for (i = 0; i < app->local_count; i++) {
+        if (ags_id_equal(app->local[i]->rec.id, id)) {
+            return app->local[i];
+        }
+    }
+    return NULL;
+}
+
+static void add_local(ags_node *app, ags_local *g)
+{
+    if (find_local(app, g->rec.id) != NULL || app->local_count >= AGS_MAX_LOCAL) {
+        free_local(g);
+        return;
+    }
+    app->local[app->local_count++] = g;
+}
+
+/* Every non-hidden subdirectory of the share is one game. Hidden entries hold partial
+ * downloads. */
+static void scan_share(ags_node *app)
+{
+    ags_dir *dir = ags_dir_open(app->share);
+    char name[AGS_MAX_NAME + 2u];
+    int more;
+
+    if (dir == NULL) {
+        ags_logf("cannot open share %s", app->share);
+        return;
+    }
+    while ((more = ags_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
+        char full[AGS_PATH_CAP];
+        ags_local *g;
+
+        if (more == AGS_DIR_LONG_NAME) {
+            ags_logf("skipping an entry in %s: name longer than %u characters", app->share,
+                     (unsigned)AGS_MAX_NAME);
+            continue;
+        }
+        if (name[0] == '.' || ags_path_join(full, sizeof(full), app->share, name) != 0 ||
+            ags_path_kind(full, NULL) != AGS_KIND_DIR) {
+            continue;
+        }
+        g = scan_game(full, name);
+        if (g != NULL) {
+            add_local(app, g);
+        }
+    }
+    ags_dir_close(dir);
+    ags_logf("sharing %zu game(s) from %s", app->local_count, app->share);
+}
+
+/* FATX-safe directory name from an untrusted title. Falls back to the id. */
+static void safe_name(char out[AGS_MAX_NAME + 1u], const char *title, const uint8_t *id)
+{
+    static const char extra[] = " !#$%&'()-.@[]^_`{}~";
+    size_t i;
+    size_t n = 0;
+
+    for (i = 0; title[i] != '\0' && n < AGS_MAX_NAME; i++) {
+        char c = title[i];
+        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                 strchr(extra, c) != NULL;
+        if (n == 0u && (c == ' ' || c == '.')) {
+            continue;
+        }
+        out[n++] = ok ? c : '_';
+    }
+    while (n > 0u && (out[n - 1u] == ' ' || out[n - 1u] == '.')) {
+        n--;
+    }
+    out[n] = '\0';
+    if (n == 0u) {
+        ags_id_hex(out, id);
+    }
+}
+
+static int prepare_partial(ags_node *app, const ags_manifest *m)
+{
+    size_t i;
+
+    if (ags_mkdir(app->dl_dir) != 0) {
+        return -1;
+    }
+    for (i = 0; i < m->count; i++) {
+        const char *rel = ags_manifest_path(m, i);
+        char path[AGS_PATH_CAP];
+        char sub[AGS_MAX_PATH + 1u];
+        size_t j;
+        ags_fh f;
+        int rc;
+
+        for (j = 0; rel[j] != '\0'; j++) {
+            if (rel[j] != '/') {
+                continue;
+            }
+            memcpy(sub, rel, j);
+            sub[j] = '\0';
+            if (ags_path_join(path, sizeof(path), app->dl_dir, sub) != 0 || ags_mkdir(path) != 0) {
+                return -1;
+            }
+        }
+        if (ags_path_join(path, sizeof(path), app->dl_dir, rel) != 0) {
+            return -1;
+        }
+        f = ags_file_open(path, AGS_OPEN_WRITE);
+        if (f == AGS_FH_NONE) {
+            return -1;
+        }
+        rc = ags_file_set_size(f, m->files[i].size);
+        ags_file_close(f);
+        if (rc != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int manifest_equal(const ags_manifest *a, const ags_manifest *b)
+{
+    size_t i;
+
+    if (a->count != b->count || a->total != b->total) {
+        return 0;
+    }
+    for (i = 0; i < a->count; i++) {
+        if (a->files[i].size != b->files[i].size ||
+            strcmp(ags_manifest_path(a, i), ags_manifest_path(b, i)) != 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* ---- discovery ---- */
+
+static void udp_send(ags_node *app, uint32_t ip, uint16_t port, const uint8_t *buf, size_t len)
+{
+    ags_udp_send(app->udp, ip, port, buf, len);
+}
+
+static void send_inventory(ags_node *app, uint32_t ip, uint16_t port)
+{
+    ags_game recs[AGS_MAX_LOCAL];
+    size_t start = 0;
+    uint8_t pages = (uint8_t)((app->local_count + AGS_INV_MAX - 1u) / AGS_INV_MAX);
+    uint8_t page;
+    size_t i;
+
+    for (i = 0; i < app->local_count; i++) {
+        recs[i] = app->local[i]->rec;
+    }
+    if (pages == 0u) {
+        pages = 1u;
+    }
+    for (page = 0; page < pages; page++) {
+        uint8_t buf[AGS_HEADER_LEN + AGS_INV_PAGE_LEN + AGS_INV_MAX * AGS_GAME_REC_LEN];
+        size_t count = app->local_count - start;
+        size_t len;
+
+        if (count > AGS_INV_MAX) {
+            count = AGS_INV_MAX;
+        }
+        len = ags_build_inventory(buf, sizeof(buf), app->id, app->seq++, page, pages,
+                                  recs + start, count);
+        if (len == 0u) {
+            break;
+        }
+        udp_send(app, ip, port, buf, len);
+        start += count;
+    }
+}
+
+static void send_hello(ags_node *app, uint32_t ip, uint16_t port, int reply)
+{
+    uint8_t buf[AGS_HEADER_LEN + AGS_HELLO_PAYLOAD_LEN];
+    size_t len = ags_build_hello(buf, sizeof(buf), app->id, app->seq++, app->tcp_port,
+                                 AGS_CAP_SEEDER | AGS_CAP_LEECHER, app->name);
+    if (len > 0u) {
+        if (reply) {
+            ags_packet_set_flags(buf, AGS_HDR_REPLY);
+        }
+        udp_send(app, ip, port, buf, len);
+    }
+}
+
+static uint16_t seed_port(const ags_node *app, size_t i)
+{
+    return app->seeds[i].port != 0u ? app->seeds[i].port : app->udp_port;
+}
+
+/* Periodic HELLO + INVENTORY to the broadcast address and every --peer. */
+static void announce(ags_node *app)
+{
+    size_t i;
+
+    send_hello(app, app->broadcast, app->udp_port, 0);
+    send_inventory(app, app->broadcast, app->udp_port);
+    for (i = 0; i < app->seed_count; i++) {
+        send_hello(app, app->seeds[i].ipv4, seed_port(app, i), 0);
+        send_inventory(app, app->seeds[i].ipv4, seed_port(app, i));
+    }
+}
+
+static void send_bye(ags_node *app)
+{
+    uint8_t buf[AGS_HEADER_LEN];
+    size_t len = ags_build_bye(buf, sizeof(buf), app->id, app->seq++);
+    size_t i;
+
+    udp_send(app, app->broadcast, app->udp_port, buf, len);
+    for (i = 0; i < app->seed_count; i++) {
+        udp_send(app, app->seeds[i].ipv4, seed_port(app, i), buf, len);
+    }
+}
+
+static void handle_udp(ags_node *app)
+{
+    uint8_t buf[4096];
+
+    for (;;) {
+        uint32_t ip = 0;
+        uint16_t port = 0;
+        int n = ags_udp_recv(app->udp, buf, sizeof(buf), &ip, &port);
+        ags_header h;
+        uint32_t now = ags_plat_now_ms();
+
+        if (n <= 0) {
+            return;
+        }
+        if (ags_header_read(buf, (size_t)n, &h) != 0 || h.sender == app->id) {
+            continue;
+        }
+        if (h.type == AGS_MSG_HELLO) {
+            uint16_t tcp_port = AGS_TCP_PORT;
+            uint16_t caps = 0u;
+            char name[AGS_NAME_LEN];
+            if (ags_parse_hello(buf, (size_t)n, &h, &tcp_port, &caps, name) != 0) {
+                continue;
+            }
+            if (ags_peers_find(&app->peers, h.sender) == NULL) {
+                ags_logf("peer %s joined", name);
+            }
+            ags_peers_hello(&app->peers, h.sender, ip, tcp_port, caps, name, h.seq, now);
+            if ((h.flags & AGS_HDR_REPLY) == 0u) {
+                send_hello(app, ip, port, 1);
+                send_inventory(app, ip, port);
+            }
+        } else if (h.type == AGS_MSG_INVENTORY) {
+            ags_game games[AGS_INV_MAX];
+            uint8_t page = 0;
+            uint8_t pages = 0;
+            size_t count = 0;
+            if (ags_parse_inventory(buf, (size_t)n, &h, &page, &pages, games, &count) != 0) {
+                continue;
+            }
+            if (ags_peers_find(&app->peers, h.sender) == NULL) {
+                ags_peers_hello(&app->peers, h.sender, ip, AGS_TCP_PORT,
+                                AGS_CAP_SEEDER, "", h.seq, now);
+            }
+            ags_peers_games(&app->peers, h.sender, page, pages, games, count, now);
+        } else if (h.type == AGS_MSG_BYE) {
+            ags_peer *peer = ags_peers_find(&app->peers, h.sender);
+            if (peer != NULL) {
+                ags_logf("peer %s left", peer->name);
+                peer->last_seen = 0;
+            }
+        }
+    }
+}
+
+/* ---- connections ---- */
+
+/* Sends everything, waiting up to a second at a time for the socket to drain. */
+static int send_all(ags_sock s, const uint8_t *buf, size_t len)
+{
+    size_t off = 0;
+
+    while (off < len) {
+        long n = ags_tcp_send(s, buf + off, len - off);
+        ags_pollent pe;
+
+        if (n > 0) {
+            off += (size_t)n;
+            continue;
+        }
+        if (n < 0) {
+            return -1;
+        }
+        pe.sock = s;
+        pe.want_read = 0;
+        pe.want_write = 1;
+        if (ags_poll(&pe, 1, 1000) <= 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static ags_conn *conn_add(ags_node *app, ags_sock fd, int role)
+{
+    size_t i;
+
+    for (i = 0; i < AGS_MAX_CONNS; i++) {
+        ags_conn *c;
+        if (app->conns[i] != NULL) {
+            continue;
+        }
+        c = (ags_conn *)ags_calloc(1, sizeof(*c));
+        if (c == NULL) {
+            return NULL;
+        }
+        c->sock = fd;
+        c->role = role;
+        c->state = AGS_CONN_ACTIVE;
+        c->source = -1;
+        app->conns[i] = c;
+        return c;
+    }
+    return NULL;
+}
+
+static void conn_close(ags_node *app, size_t index)
+{
+    ags_conn *c = app->conns[index];
+
+    if (c == NULL) {
+        return;
+    }
+    if (c->source >= 0) {
+        ags_transfer_drop_source(&app->xfer, (unsigned)c->source);
+        app->sources_used = (uint16_t)(app->sources_used & ~(1u << c->source));
+        if (app->dl_state == AGS_DL_ACTIVE && c->have_ok) {
+            ags_logf("seeder %u dropped; its chunks are requeued", (unsigned)c->source);
+        }
+    }
+    ags_sock_close(c->sock);
+    ags_free(c->body);
+    ags_free(c);
+    app->conns[index] = NULL;
+}
+
+static void close_clients(ags_node *app)
+{
+    size_t i;
+
+    for (i = 0; i < AGS_MAX_CONNS; i++) {
+        if (app->conns[i] != NULL && app->conns[i]->role == AGS_ROLE_CLIENT) {
+            conn_close(app, i);
+        }
+    }
+}
+
+static size_t client_count(const ags_node *app)
+{
+    size_t i;
+    size_t n = 0;
+
+    for (i = 0; i < AGS_MAX_CONNS; i++) {
+        if (app->conns[i] != NULL && app->conns[i]->role == AGS_ROLE_CLIENT) {
+            n++;
+        }
+    }
+    return n;
+}
+
+static void accept_conns(ags_node *app)
+{
+    for (;;) {
+        ags_sock fd = ags_tcp_accept(app->listener);
+        if (fd == AGS_SOCK_NONE) {
+            return;
+        }
+        if (conn_add(app, fd, AGS_ROLE_SERVER) == NULL) {
+            ags_sock_close(fd);
+        }
+    }
+}
+
+static void connect_seed(ags_node *app, const ags_seed *seed)
+{
+    ags_conn *c;
+    ags_sock fd;
+    int source;
+
+    for (source = 0; source < (int)AGS_MAX_SOURCES; source++) {
+        if ((app->sources_used & (1u << source)) == 0u) {
+            break;
+        }
+    }
+    if (source == (int)AGS_MAX_SOURCES) {
+        return;
+    }
+    fd = ags_tcp_connect(seed->ipv4, seed->port);
+    if (fd == AGS_SOCK_NONE) {
+        return;
+    }
+    c = conn_add(app, fd, AGS_ROLE_CLIENT);
+    if (c == NULL) {
+        ags_sock_close(fd);
+        return;
+    }
+    c->state = AGS_CONN_CONNECTING;
+    c->peer_id = seed->id;
+    c->source = source;
+    app->sources_used = (uint16_t)(app->sources_used | (1u << source));
+}
+
+static int send_want(ags_node *app, ags_conn *c)
+{
+    uint8_t buf[AGS_HEADER_LEN + AGS_WANT_PAYLOAD_LEN];
+    size_t len = ags_build_want(buf, sizeof(buf), app->id, app->seq++, app->want_id,
+                                app->want.size, app->want.chunk_size, 0u);
+    return len > 0u ? send_all(c->sock, buf, len) : -1;
+}
+
+static void send_cancel(ags_node *app, ags_conn *c, const uint8_t *id, uint32_t reason)
+{
+    uint8_t buf[AGS_HEADER_LEN + AGS_CANCEL_PAYLOAD_LEN];
+    size_t len = ags_build_cancel(buf, sizeof(buf), app->id, app->seq++, id, reason);
+    if (len > 0u) {
+        send_all(c->sock, buf, len);
+    }
+}
+
+/* ---- seeder side ---- */
+
+static int serve_want(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+{
+    const uint8_t *id;
+    ags_header h;
+    ags_local *g;
+    uint8_t *out;
+    uint8_t *bitmap;
+    uint32_t count;
+    size_t out_len;
+    int rc;
+
+    if (ags_parse_want(buf, len, &h, &id, NULL, NULL, NULL) != 0) {
+        return -1;
+    }
+    g = find_local(app, id);
+    if (g == NULL) {
+        send_cancel(app, c, id, AGS_CANCEL_NOT_FOUND);
+        return 0;
+    }
+    out_len = ags_manifest_wire_len(&g->manifest);
+    out = (uint8_t *)ags_malloc(out_len);
+    if (out == NULL) {
+        return -1;
+    }
+    out_len = ags_build_manifest(out, out_len, app->id, app->seq++, g->rec.id,
+                                 g->rec.chunk_size, &g->manifest);
+    rc = out_len > 0u ? send_all(c->sock, out, out_len) : -1;
+    ags_free(out);
+    if (rc != 0) {
+        return -1;
+    }
+
+    count = (uint32_t)((g->rec.size + g->rec.chunk_size - 1u) / g->rec.chunk_size);
+    out_len = AGS_HEADER_LEN + AGS_HAVE_FIXED_LEN + ((size_t)count + 7u) / 8u;
+    bitmap = (uint8_t *)ags_malloc(((size_t)count + 7u) / 8u);
+    out = (uint8_t *)ags_malloc(out_len);
+    if (bitmap == NULL || out == NULL) {
+        ags_free(bitmap);
+        ags_free(out);
+        return -1;
+    }
+    memset(bitmap, 0xff, ((size_t)count + 7u) / 8u);
+    out_len = ags_build_have(out, out_len, app->id, app->seq++, g->rec.id, g->rec.size,
+                             g->rec.chunk_size, bitmap, count);
+    rc = out_len > 0u ? send_all(c->sock, out, out_len) : -1;
+    ags_free(bitmap);
+    ags_free(out);
+    return rc;
+}
+
+static int serve_chunk_req(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+{
+    const uint8_t *id;
+    uint32_t index = 0;
+    ags_header h;
+    ags_local *g;
+    uint8_t *data;
+    uint8_t *out;
+    uint64_t offset;
+    size_t want;
+    size_t out_len;
+    int rc;
+
+    if (ags_parse_chunk_req(buf, len, &h, &id, &index) != 0) {
+        return -1;
+    }
+    g = find_local(app, id);
+    if (g == NULL) {
+        send_cancel(app, c, id, AGS_CANCEL_NOT_FOUND);
+        return 0;
+    }
+    offset = (uint64_t)index * g->rec.chunk_size;
+    if (offset >= g->rec.size) {
+        return -1;
+    }
+    want = g->rec.size - offset < g->rec.chunk_size ? (size_t)(g->rec.size - offset) :
+           g->rec.chunk_size;
+    data = (uint8_t *)ags_malloc(want);
+    out = (uint8_t *)ags_malloc(AGS_HEADER_LEN + AGS_CHUNK_DATA_FIXED_LEN + want);
+    if (data == NULL || out == NULL) {
+        ags_free(data);
+        ags_free(out);
+        return -1;
+    }
+    if (span_io(g->dir, &g->manifest, offset, data, want, 0) != 0) {
+        ags_logf("read failed in %s", g->dir);
+        send_cancel(app, c, id, AGS_CANCEL_IO);
+        ags_free(data);
+        ags_free(out);
+        return -1;
+    }
+    if (app->throttle_ms > 0u) {
+        ags_plat_sleep_ms(app->throttle_ms);
+    }
+    out_len = ags_build_chunk_data(out, AGS_HEADER_LEN + AGS_CHUNK_DATA_FIXED_LEN + want,
+                                   app->id, app->seq++, g->rec.id, index, data, want);
+    rc = out_len > 0u ? send_all(c->sock, out, out_len) : -1;
+    ags_free(data);
+    ags_free(out);
+    return rc;
+}
+
+/* ---- downloader side ---- */
+
+static int on_manifest(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+{
+    ags_manifest m;
+    ags_header h;
+    const uint8_t *id;
+    uint32_t chunk_size = 0;
+
+    if (app->dl_state != AGS_DL_ACTIVE) {
+        return 0;
+    }
+    ags_manifest_init(&m);
+    if (ags_parse_manifest(buf, len, &h, &id, &chunk_size, &m) != 0) {
+        return -1;
+    }
+    if (!ags_id_equal(id, app->want_id) || chunk_size != app->want.chunk_size ||
+        m.total != app->want.size) {
+        ags_manifest_free(&m);
+        return -1;
+    }
+    if (app->dl_have_manifest) {
+        int same = manifest_equal(&m, &app->dl_manifest);
+        ags_manifest_free(&m);
+        if (!same) {
+            return -1;
+        }
+    } else {
+        app->dl_manifest = m;
+        app->dl_have_manifest = 1;
+        if (ags_transfer_start(&app->xfer, app->want_id, m.total, chunk_size) != 0 ||
+            prepare_partial(app, &app->dl_manifest) != 0) {
+            ags_logf("cannot prepare %s", app->dl_dir);
+            ags_transfer_free(&app->xfer);
+            ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot create the download folder");
+            dl_fail(app);
+            return -1;
+        }
+        ags_logf("receiving %zu file(s), %u chunks of %u bytes", m.count,
+               app->xfer.chunk_count, chunk_size);
+    }
+    c->manifest_ok = 1;
+    return 0;
+}
+
+static int on_have(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+{
+    const uint8_t *id;
+    const uint8_t *bitmap;
+    uint64_t size = 0;
+    uint32_t chunk_size = 0;
+    uint32_t count = 0;
+    size_t bitmap_len = 0;
+    ags_header h;
+
+    if (app->dl_state != AGS_DL_ACTIVE) {
+        return 0;
+    }
+    if (!c->manifest_ok ||
+        ags_parse_have(buf, len, &h, &id, &size, &chunk_size, &count,
+                       &bitmap, &bitmap_len) != 0 ||
+        !ags_id_equal(id, app->want_id) || size != app->xfer.size ||
+        chunk_size != app->xfer.chunk_size || count != app->xfer.chunk_count) {
+        return -1;
+    }
+    ags_transfer_add_source(&app->xfer, (unsigned)c->source, bitmap, bitmap_len);
+    c->have_ok = 1;
+    return 0;
+}
+
+static int on_chunk_data(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+{
+    const uint8_t *id;
+    const uint8_t *data;
+    uint32_t index = 0;
+    size_t data_len = 0;
+    ags_header h;
+
+    if (app->dl_state != AGS_DL_ACTIVE) {
+        return 0;
+    }
+    if (!c->have_ok ||
+        ags_parse_chunk_data(buf, len, &h, &id, &index, &data, &data_len) != 0 ||
+        !ags_id_equal(id, app->want_id) || index >= app->xfer.chunk_count ||
+        data_len != ags_transfer_chunk_len(&app->xfer, index)) {
+        return -1;
+    }
+    if (app->xfer.chunks[index].state == AGS_CHUNK_DONE) {
+        return 0;
+    }
+    if (span_io(app->dl_dir, &app->dl_manifest, (uint64_t)index * app->xfer.chunk_size,
+                (uint8_t *)data, data_len, 1) != 0) {
+        ags_logf("write failed in %s", app->dl_dir);
+        ags_snprintf(app->dl_error, sizeof(app->dl_error), "write failed (disk full?)");
+        dl_fail(app);
+        return -1;
+    }
+    if (ags_transfer_done(&app->xfer, index) == 1) {
+        app->dl_received += data_len;
+        if (app->xfer.done_count % 64u == 0u || ags_transfer_complete(&app->xfer)) {
+            ags_logf("progress %u/%u chunks", app->xfer.done_count, app->xfer.chunk_count);
+        }
+    }
+    if (ags_transfer_complete(&app->xfer)) {
+        app->dl_state = AGS_DL_VERIFYING;
+    }
+    return 0;
+}
+
+static int pick_final_dir(ags_node *app, char *out, size_t cap)
+{
+    char name[AGS_MAX_NAME + 1u];
+    char hex[AGS_GAME_ID_LEN * 2u + 1u];
+    size_t n;
+
+    safe_name(name, app->want.title, app->want_id);
+    if (ags_path_join(out, cap, app->share, name) != 0) {
+        return -1;
+    }
+    if (ags_path_kind(out, NULL) == AGS_KIND_NONE) {
+        return 0;
+    }
+    ags_id_hex(hex, app->want_id);
+    n = strlen(name);
+    if (n > AGS_MAX_NAME - 9u) {
+        n = AGS_MAX_NAME - 9u;
+    }
+    name[n] = ' ';
+    memcpy(name + n + 1u, hex, 8u);
+    name[n + 9u] = '\0';
+    if (ags_path_join(out, cap, app->share, name) != 0) {
+        return -1;
+    }
+    return ags_path_kind(out, NULL) == AGS_KIND_NONE ? 0 : -1;
+}
+
+/* Shown once per failure; dl_error already says why. */
+static void dl_fail(ags_node *app)
+{
+    char note[96];
+
+    app->dl_state = AGS_DL_FAILED;
+    ags_snprintf(note, sizeof(note), "Game Share: %s failed", app->want.title);
+    ags_plat_notify(note);
+}
+
+/* Recompute the id over what was written, then move the folder into the share and start
+ * seeding it. */
+static void finish_download(ags_node *app)
+{
+    uint8_t id[AGS_GAME_ID_LEN];
+    char final_dir[AGS_PATH_CAP];
+    dir_ctx ctx;
+    ags_local *g;
+
+    close_clients(app);
+    ctx.dir = app->dl_dir;
+    ctx.m = &app->dl_manifest;
+    if (ags_manifest_compute_id(&app->dl_manifest, dir_read, &ctx, id) != 0 ||
+        !ags_id_equal(id, app->want_id)) {
+        ags_logf("download failed verification; kept %s", app->dl_dir);
+        ags_snprintf(app->dl_error, sizeof(app->dl_error), "downloaded files did not verify");
+        dl_fail(app);
+        return;
+    }
+    if (pick_final_dir(app, final_dir, sizeof(final_dir)) != 0 ||
+        ags_rename(app->dl_dir, final_dir) != 0) {
+        ags_logf("cannot move %s into the share", app->dl_dir);
+        ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot move the download into the share");
+        dl_fail(app);
+        return;
+    }
+    ags_logf("download complete: %s", final_dir);
+    {
+        char note[96];
+        ags_snprintf(note, sizeof(note), "Game Share: %s downloaded", app->want.title);
+        ags_plat_notify(note);
+    }
+    ags_snprintf(app->dl_path, sizeof(app->dl_path), "%s", final_dir);
+    g = scan_game(final_dir, app->want.title);
+    if (g != NULL) {
+        add_local(app, g);
+    }
+    ags_manifest_free(&app->dl_manifest);
+    app->dl_have_manifest = 0;
+    app->dl_state = AGS_DL_DONE;
+}
+
+/* Forget the current download. Files are left alone; see remove_partial. */
+static void dl_reset(ags_node *app)
+{
+    close_clients(app);
+    ags_transfer_free(&app->xfer);
+    ags_manifest_free(&app->dl_manifest);
+    app->dl_have_manifest = 0;
+    memset(&app->want, 0, sizeof(app->want));
+    memset(app->want_id, 0, sizeof(app->want_id));
+    app->dl_dir[0] = '\0';
+    app->dl_path[0] = '\0';
+    app->dl_error[0] = '\0';
+    app->dl_received = 0;
+    app->dl_rate = 0;
+    app->rate_mark_bytes = 0;
+    app->dl_state = AGS_DL_IDLE;
+}
+
+/* Delete exactly the files the manifest names inside the partial folder, then any
+ * directories that are left empty. Nothing outside dl_dir is touched. */
+static void remove_partial(ags_node *app)
+{
+    size_t i;
+
+    if (app->dl_dir[0] == '\0') {
+        return;
+    }
+    for (i = 0; app->dl_have_manifest && i < app->dl_manifest.count; i++) {
+        const char *rel = ags_manifest_path(&app->dl_manifest, i);
+        char path[AGS_PATH_CAP];
+        char sub[AGS_MAX_PATH + 1u];
+        size_t j;
+
+        if (ags_path_join(path, sizeof(path), app->dl_dir, rel) == 0) {
+            ags_unlink(path);
+        }
+        ags_snprintf(sub, sizeof(sub), "%s", rel);
+        for (j = strlen(sub); j > 0u; j--) {
+            if (sub[j - 1u] == '/') {
+                sub[j - 1u] = '\0';
+                if (ags_path_join(path, sizeof(path), app->dl_dir, sub) == 0) {
+                    ags_rmdir(path);
+                }
+            }
+        }
+    }
+    ags_rmdir(app->dl_dir);
+}
+
+static int dl_busy(const ags_node *app)
+{
+    return app->dl_state == AGS_DL_SEARCHING || app->dl_state == AGS_DL_ACTIVE ||
+           app->dl_state == AGS_DL_VERIFYING;
+}
+
+int ags_node_busy(const ags_node *node)
+{
+    return dl_busy(node);
+}
+
+static int start_download(ags_node *app, const uint8_t *id)
+{
+    char hex[AGS_GAME_ID_LEN * 2u + 1u];
+    char name[AGS_GAME_ID_LEN * 2u + 16u];
+
+    if (dl_busy(app)) {
+        return -1;
+    }
+    dl_reset(app);
+    ags_id_copy(app->want_id, id);
+    ags_id_hex(hex, id);
+    ags_snprintf(name, sizeof(name), ".%s.partial", hex);
+    if (ags_path_join(app->dl_dir, sizeof(app->dl_dir), app->share, name) != 0) {
+        app->dl_dir[0] = '\0';
+        return -1;
+    }
+    app->dl_state = AGS_DL_SEARCHING;
+    ags_logf("looking for seeders");
+    return 0;
+}
+
+static void cancel_download(ags_node *app)
+{
+    if (app->dl_state == AGS_DL_IDLE) {
+        return;
+    }
+    close_clients(app);
+    if (app->dl_state != AGS_DL_DONE) {
+        remove_partial(app);
+        ags_logf("download cancelled");
+    }
+    dl_reset(app);
+}
+
+static void update_rate(ags_node *app, uint32_t now)
+{
+    uint32_t elapsed = now - app->rate_mark_ms;
+
+    if (elapsed < AGS_RATE_MS) {
+        return;
+    }
+    app->dl_rate = app->dl_state == AGS_DL_ACTIVE ?
+                   (app->dl_received - app->rate_mark_bytes) * 1000u / elapsed : 0u;
+    app->rate_mark_bytes = app->dl_received;
+    app->rate_mark_ms = now;
+}
+
+/* Connect to every advertised seeder not already connected. Runs while searching and
+ * during the transfer so new or returning seeders are picked up. */
+static void search_seeders(ags_node *app)
+{
+    ags_seed seeds[AGS_MAX_PEERS];
+    size_t seed_count = 0;
+    const ags_game *game;
+    size_t i;
+
+    game = ags_peers_game(&app->peers, app->want_id, seeds, &seed_count);
+    if (game == NULL || seed_count == 0u) {
+        return;
+    }
+    if (app->dl_state == AGS_DL_SEARCHING) {
+        if (game->size == 0u || game->chunk_size == 0u ||
+            game->chunk_size > AGS_MAX_CHUNK_SIZE) {
+            return;
+        }
+        app->want = *game;
+        app->dl_state = AGS_DL_ACTIVE;
+        ags_logf("found \"%s\" (%llu bytes) on %zu seeder(s)", game->title,
+               (unsigned long long)game->size, seed_count);
+    }
+    for (i = 0; i < seed_count; i++) {
+        size_t j;
+        int connected = 0;
+
+        for (j = 0; j < AGS_MAX_CONNS; j++) {
+            const ags_conn *c = app->conns[j];
+            if (c != NULL && c->role == AGS_ROLE_CLIENT && c->peer_id == seeds[i].id) {
+                connected = 1;
+                break;
+            }
+        }
+        if (!connected) {
+            connect_seed(app, &seeds[i]);
+        }
+    }
+}
+
+static void pump_download(ags_node *app)
+{
+    size_t i;
+
+    if (app->dl_state != AGS_DL_ACTIVE || app->xfer.chunks == NULL) {
+        return;
+    }
+    for (i = 0; i < AGS_MAX_CONNS; i++) {
+        ags_conn *c = app->conns[i];
+        uint32_t index;
+
+        if (c == NULL || c->role != AGS_ROLE_CLIENT || c->state != AGS_CONN_ACTIVE ||
+            !c->have_ok) {
+            continue;
+        }
+        while (ags_transfer_next(&app->xfer, (unsigned)c->source, &index) == 0) {
+            uint8_t buf[AGS_HEADER_LEN + AGS_CHUNK_REQ_PAYLOAD_LEN];
+            size_t len = ags_build_chunk_req(buf, sizeof(buf), app->id,
+                                             app->seq++, app->want_id, index);
+            if (len == 0u || send_all(c->sock, buf, len) != 0) {
+                conn_close(app, i);
+                break;
+            }
+            ags_transfer_inflight(&app->xfer, index, (unsigned)c->source, ags_plat_now_ms());
+        }
+    }
+}
+
+/* A seeder that misses the deadline is disconnected rather than handed more chunks, so a
+ * hung or powered-off console cannot keep re-claiming the requeued work. It is reconnected
+ * by search_seeders while it is still announcing itself. */
+static void check_timeouts(ags_node *app)
+{
+    uint16_t stale = 0;
+    unsigned source;
+    uint32_t index;
+    size_t i;
+
+    while (app->dl_state == AGS_DL_ACTIVE &&
+           ags_transfer_timeout(&app->xfer, ags_plat_now_ms(), &source, &index) == 0) {
+        ags_logf("chunk %u timed out on seeder %u; requeued", index, source);
+        stale = (uint16_t)(stale | (1u << source));
+    }
+    for (i = 0; stale != 0u && i < AGS_MAX_CONNS; i++) {
+        const ags_conn *c = app->conns[i];
+        if (c != NULL && c->source >= 0 && (stale & (1u << c->source)) != 0u) {
+            conn_close(app, i);
+        }
+    }
+}
+
+/* ---- framing ---- */
+
+static int handle_frame(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+{
+    ags_header h;
+
+    if (ags_header_read(buf, len, &h) != 0) {
+        return -1;
+    }
+    if (c->role == AGS_ROLE_SERVER) {
+        if (h.type == AGS_MSG_WANT) {
+            return serve_want(app, c, buf, len);
+        }
+        if (h.type == AGS_MSG_CHUNK_REQ) {
+            return serve_chunk_req(app, c, buf, len);
+        }
+        return h.type == AGS_MSG_CANCEL ? -1 : 0;
+    }
+    switch (h.type) {
+    case AGS_MSG_MANIFEST:
+        return on_manifest(app, c, buf, len);
+    case AGS_MSG_HAVE:
+        return on_have(app, c, buf, len);
+    case AGS_MSG_CHUNK_DATA:
+        return on_chunk_data(app, c, buf, len);
+    case AGS_MSG_CANCEL:
+        return -1;
+    default:
+        return 0;
+    }
+}
+
+/* Returns -1 when the connection must be closed: EOF, socket error, bad framing or a
+ * protocol violation. */
+static int conn_read(ags_node *app, ags_conn *c)
+{
+    for (;;) {
+        uint8_t *dst;
+        size_t want;
+        long n;
+
+        if (c->body == NULL) {
+            dst = c->hdr + c->hdr_got;
+            want = AGS_HEADER_LEN - c->hdr_got;
+        } else {
+            dst = c->body + c->body_got;
+            want = c->body_cap - c->body_got;
+        }
+        n = ags_tcp_recv(c->sock, dst, want);
+        if (n <= 0) {
+            return (int)n;
+        }
+        if (c->body == NULL) {
+            uint32_t expected;
+
+            c->hdr_got += (size_t)n;
+            if (c->hdr_got < AGS_HEADER_LEN) {
+                continue;
+            }
+            if (memcmp(c->hdr, "AGS1", 4) != 0 || c->hdr[4] != AGS_VERSION) {
+                return -1;
+            }
+            expected = ags_get32(c->hdr + 8);
+            if (expected < AGS_HEADER_LEN || expected > AGS_MAX_PACKET) {
+                return -1;
+            }
+            c->body = (uint8_t *)ags_malloc(expected);
+            if (c->body == NULL) {
+                return -1;
+            }
+            memcpy(c->body, c->hdr, AGS_HEADER_LEN);
+            c->body_cap = expected;
+            c->body_got = AGS_HEADER_LEN;
+        } else {
+            c->body_got += (size_t)n;
+        }
+        if (c->body_got == c->body_cap) {
+            int rc = handle_frame(app, c, c->body, c->body_cap);
+            ags_free(c->body);
+            c->body = NULL;
+            c->body_got = 0;
+            c->body_cap = 0;
+            c->hdr_got = 0;
+            if (rc != 0) {
+                return -1;
+            }
+        }
+    }
+}
+
+/* ---- control API (docs/API.md) ---- */
+
+/* A native path as the user knows it: the share prefix replaced by share_display. */
+static void display_path(const ags_node *app, const char *native, char *out, size_t cap)
+{
+    size_t n = strlen(app->share);
+
+    if (app->share_display[0] != '\0' && strncmp(native, app->share, n) == 0) {
+        ags_snprintf(out, cap, "%s%s", app->share_display, native + n);
+    } else {
+        ags_snprintf(out, cap, "%s", native);
+    }
+}
+
+static const char *dl_state_name(int state)
+{
+    switch (state) {
+    case AGS_DL_SEARCHING: return "searching";
+    case AGS_DL_ACTIVE: return "downloading";
+    case AGS_DL_VERIFYING: return "verifying";
+    case AGS_DL_DONE: return "done";
+    case AGS_DL_FAILED: return "failed";
+    default: return "idle";
+    }
+}
+
+static void api_download(ags_node *app, ags_json *j)
+{
+    char path[AGS_PATH_CAP];
+    ags_dl_status st;
+    size_t i;
+
+    memset(&st, 0, sizeof(st));
+    st.state = dl_state_name(app->dl_state);
+    if (app->dl_state != AGS_DL_IDLE) {
+        st.id = app->want_id;
+        st.title = app->want.title[0] != '\0' ? app->want.title : NULL;
+        st.size = app->want.size;
+        st.received = app->dl_received;
+        st.rate = app->dl_rate;
+        st.chunks_done = app->xfer.done_count;
+        st.chunk_count = app->xfer.chunk_count;
+        if (app->dl_path[0] != '\0') {
+            display_path(app, app->dl_path, path, sizeof(path));
+            st.path = path;
+        }
+        st.error = app->dl_error[0] != '\0' ? app->dl_error : NULL;
+    }
+    for (i = 0; i < AGS_MAX_CONNS; i++) {
+        const ags_conn *c = app->conns[i];
+        if (c != NULL && c->role == AGS_ROLE_CLIENT && c->have_ok) {
+            st.seeders++;
+        }
+    }
+    ags_api_download(j, &st);
+}
+
+static void api_status(ags_node *app, ags_json *j)
+{
+    char node[17];
+    size_t peers = 0;
+    size_t i;
+
+    for (i = 0; i < app->peers.count; i++) {
+        if (app->peers.peers[i].id != 0u) {
+            peers++;
+        }
+    }
+    ags_snprintf(node, sizeof(node), "%016llx", (unsigned long long)app->id);
+    ags_json_obj_begin(j);
+    ags_json_key(j, "name");
+    ags_json_str(j, app->name);
+    ags_json_key(j, "node");
+    ags_json_str(j, node);
+    ags_json_key(j, "protocol");
+    ags_json_u64(j, AGS_VERSION);
+    ags_json_key(j, "share");
+    ags_json_str(j, app->share_display[0] != '\0' ? app->share_display : app->share);
+    ags_json_key(j, "games");
+    ags_json_u64(j, app->local_count);
+    ags_json_key(j, "peers");
+    ags_json_u64(j, peers);
+    ags_json_key(j, "download");
+    ags_json_str(j, dl_state_name(app->dl_state));
+    ags_json_obj_end(j);
+}
+
+static void api_local(ags_node *app, ags_json *j)
+{
+    size_t i;
+
+    ags_json_obj_begin(j);
+    ags_json_key(j, "games");
+    ags_json_arr_begin(j);
+    for (i = 0; i < app->local_count; i++) {
+        const ags_local *g = app->local[i];
+        char hex[AGS_GAME_ID_LEN * 2u + 1u];
+        char path[AGS_PATH_CAP];
+
+        ags_id_hex(hex, g->rec.id);
+        ags_json_obj_begin(j);
+        ags_json_key(j, "id");
+        ags_json_str(j, hex);
+        ags_json_key(j, "title");
+        ags_json_str(j, g->rec.title);
+        ags_json_key(j, "size");
+        ags_json_u64(j, g->rec.size);
+        ags_json_key(j, "files");
+        ags_json_u64(j, g->manifest.count);
+        ags_json_key(j, "path");
+        display_path(app, g->dir, path, sizeof(path));
+        ags_json_str(j, path);
+        ags_json_obj_end(j);
+    }
+    ags_json_arr_end(j);
+    ags_json_obj_end(j);
+}
+
+static void rescan(ags_node *app)
+{
+    size_t i;
+
+    for (i = 0; i < app->local_count; i++) {
+        free_local(app->local[i]);
+        app->local[i] = NULL;
+    }
+    app->local_count = 0;
+    scan_share(app);
+}
+
+/* Fills `j` and returns the HTTP status. Every endpoint accepts GET and POST: POST is the
+ * documented form for actions, GET is accepted for script hosts that only offer GET. The
+ * listener is bound to 127.0.0.1, so only software on this machine can reach it. */
+static int route(ags_node *app, const ags_http_req *req, ags_json *j)
+{
+    const char *path = req->path;
+
+    if (strcmp(req->method, "GET") != 0 && strcmp(req->method, "POST") != 0) {
+        ags_api_error(j, "use GET or POST");
+        return 405;
+    }
+    if (strcmp(path, "/api/status") == 0) {
+        api_status(app, j);
+    } else if (strcmp(path, "/api/peers") == 0) {
+        ags_api_peers(j, &app->peers, ags_plat_now_ms());
+    } else if (strcmp(path, "/api/games") == 0) {
+        ags_game recs[AGS_MAX_LOCAL];
+        size_t i;
+        for (i = 0; i < app->local_count; i++) {
+            recs[i] = app->local[i]->rec;
+        }
+        ags_api_catalog(j, &app->peers, recs, app->local_count,
+                        dl_busy(app) ? app->want_id : NULL);
+    } else if (strcmp(path, "/api/local") == 0) {
+        api_local(app, j);
+    } else if (strcmp(path, "/api/download") == 0) {
+        api_download(app, j);
+    } else if (strcmp(path, "/api/download/start") == 0) {
+        char hex[AGS_GAME_ID_LEN * 2u + 1u];
+        uint8_t id[AGS_GAME_ID_LEN];
+        ags_seed seeds[AGS_MAX_PEERS];
+        size_t seed_count = 0;
+        const ags_game *game;
+
+        if (ags_http_param(req->params, "id", hex, sizeof(hex)) != 0 ||
+            ags_id_from_hex(id, hex) != 0) {
+            ags_api_error(j, "id must be a 32-character lowercase hex game id");
+            return 400;
+        }
+        if (dl_busy(app)) {
+            ags_api_error(j, "a download is already running");
+            return 409;
+        }
+        if (find_local(app, id) != NULL) {
+            ags_api_error(j, "that game is already in the share");
+            return 409;
+        }
+        game = ags_peers_game(&app->peers, id, seeds, &seed_count);
+        if (game == NULL || seed_count == 0u) {
+            ags_api_error(j, "no console is sharing that game");
+            return 404;
+        }
+        if (start_download(app, id) != 0) {
+            ags_api_error(j, "cannot start the download");
+            return 500;
+        }
+        app->want = *game;
+        api_download(app, j);
+    } else if (strcmp(path, "/api/download/cancel") == 0) {
+        cancel_download(app);
+        api_download(app, j);
+    } else if (strcmp(path, "/api/rescan") == 0) {
+        rescan(app);
+        api_local(app, j);
+    } else {
+        ags_api_error(j, "unknown endpoint");
+        return 404;
+    }
+    return 200;
+}
+
+static void http_close(ags_node *app, size_t index)
+{
+    ags_http_conn *h = app->http[index];
+
+    if (h == NULL) {
+        return;
+    }
+    ags_sock_close(h->sock);
+    ags_free(h->out);
+    ags_free(h);
+    app->http[index] = NULL;
+}
+
+/* Queues the whole response; it is written as the socket allows. */
+static void http_respond(ags_http_conn *h, int status, ags_json *j)
+{
+    static const char oom[] = "{\"error\":\"out of memory\"}";
+    const char *body = j->buf;
+    size_t body_len = j->len;
+    char head[256];
+    size_t head_len;
+
+    if (j->failed || body == NULL) {
+        status = 500;
+        body = oom;
+        body_len = sizeof(oom) - 1u;
+    }
+    head_len = ags_http_head(head, sizeof(head), status, "application/json", body_len + 1u);
+    h->out = (char *)ags_malloc(head_len + body_len + 1u);
+    if (h->out == NULL) {
+        return;
+    }
+    memcpy(h->out, head, head_len);
+    memcpy(h->out + head_len, body, body_len);
+    h->out[head_len + body_len] = '\n';
+    h->out_len = head_len + body_len + 1u;
+    h->out_off = 0;
+}
+
+/* Returns -1 when the connection is finished or broken. */
+static int http_io(ags_node *app, ags_http_conn *h)
+{
+    if (h->out == NULL) {
+        ags_http_req req;
+        ags_json j;
+        long n = ags_tcp_recv(h->sock, h->in + h->in_len, sizeof(h->in) - h->in_len);
+        int rc;
+
+        if (n <= 0) {
+            return (int)n;
+        }
+        h->in_len += (size_t)n;
+        rc = ags_http_parse(h->in, h->in_len, &req);
+        if (rc == 0 && h->in_len < sizeof(h->in)) {
+            return 0;
+        }
+        ags_json_init(&j);
+        if (rc <= 0) {
+            ags_api_error(&j, "malformed request");
+            http_respond(h, 400, &j);
+        } else {
+            int status = route(app, &req, &j);
+            http_respond(h, status, &j);
+        }
+        ags_json_free(&j);
+        if (h->out == NULL) {
+            return -1;
+        }
+    }
+    while (h->out_off < h->out_len) {
+        long n = ags_tcp_send(h->sock, h->out + h->out_off, h->out_len - h->out_off);
+        if (n <= 0) {
+            return (int)n;
+        }
+        h->out_off += (size_t)n;
+    }
+    return -1;
+}
+
+static void http_accept(ags_node *app)
+{
+    for (;;) {
+        ags_sock fd = ags_tcp_accept(app->http_sock);
+        size_t i;
+
+        if (fd == AGS_SOCK_NONE) {
+            return;
+        }
+        for (i = 0; i < AGS_MAX_HTTP; i++) {
+            if (app->http[i] == NULL) {
+                break;
+            }
+        }
+        if (i == AGS_MAX_HTTP) {
+            /* Full: drop the oldest so stalled or leaked clients cannot lock out the UI. */
+            size_t oldest = 0;
+            size_t k;
+            for (k = 1; k < AGS_MAX_HTTP; k++) {
+                if ((int32_t)(app->http[k]->start_ms - app->http[oldest]->start_ms) < 0) {
+                    oldest = k;
+                }
+            }
+            http_close(app, oldest);
+            i = oldest;
+        }
+        app->http[i] = (ags_http_conn *)ags_calloc(1, sizeof(ags_http_conn));
+        if (app->http[i] == NULL) {
+            ags_sock_close(fd);
+            continue;
+        }
+        app->http[i]->sock = fd;
+        app->http[i]->start_ms = ags_plat_now_ms();
+    }
+}
+
+static int open_http(ags_node *app)
+{
+    if (app->http_port == 0u) {
+        return 0;
+    }
+    app->http_sock = ags_tcp_listen(app->http_ip, app->http_port);
+    if (app->http_sock == AGS_SOCK_NONE) {
+        ags_logf("cannot listen on the control API port %u", (unsigned)app->http_port);
+        return -1;
+    }
+    ags_logf("control API on http://127.0.0.1:%u/api/status", (unsigned)app->http_port);
+    return 0;
+}
+
+/* ---- lifecycle ---- */
+
+void ags_logf(const char *fmt, ...)
+{
+    char line[512];
+    va_list ap;
+
+    va_start(ap, fmt);
+    ags_vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    ags_plat_log(line);
+}
+
+void ags_node_config_defaults(ags_node_config *cfg)
+{
+    memset(cfg, 0, sizeof(*cfg));
+    ags_snprintf(cfg->name, sizeof(cfg->name), "ags");
+    ags_snprintf(cfg->share, sizeof(cfg->share), ".");
+    cfg->udp_port = AGS_UDP_PORT;
+    cfg->tcp_port = AGS_TCP_PORT;
+    cfg->http_port = AGS_HTTP_PORT;
+    cfg->http_ip = AGS_LOOPBACK;
+    cfg->broadcast = 0xffffffffu;
+}
+
+static ags_node *node_alloc(const ags_node_config *cfg)
+{
+    ags_node *app = (ags_node *)ags_calloc(1, sizeof(*app));
+
+    if (app == NULL) {
+        return NULL;
+    }
+    memcpy(app->name, cfg->name, sizeof(app->name));
+    app->name[sizeof(app->name) - 1u] = '\0';
+    memcpy(app->share, cfg->share, sizeof(app->share));
+    memcpy(app->share_display, cfg->share_display, sizeof(app->share_display));
+    app->udp_port = cfg->udp_port;
+    app->tcp_port = cfg->tcp_port;
+    app->http_port = cfg->http_port;
+    app->http_ip = cfg->http_ip;
+    app->broadcast = cfg->broadcast;
+    app->seed_count = cfg->seed_count > AGS_MAX_SEEDS ? AGS_MAX_SEEDS : cfg->seed_count;
+    memcpy(app->seeds, cfg->seeds, app->seed_count * sizeof(app->seeds[0]));
+    app->throttle_ms = cfg->throttle_ms;
+    app->udp = AGS_SOCK_NONE;
+    app->listener = AGS_SOCK_NONE;
+    app->http_sock = AGS_SOCK_NONE;
+    app->id = make_id(app->name);
+    ags_peers_init(&app->peers);
+    ags_transfer_init(&app->xfer);
+    ags_manifest_init(&app->dl_manifest);
+    scan_share(app);
+    return app;
+}
+
+ags_node *ags_node_create_offline(const ags_node_config *cfg)
+{
+    return node_alloc(cfg);
+}
+
+ags_node *ags_node_create(const ags_node_config *cfg)
+{
+    ags_node *app = node_alloc(cfg);
+
+    if (app == NULL) {
+        return NULL;
+    }
+    app->udp = ags_udp_open(app->udp_port);
+    app->listener = ags_tcp_listen(0u, app->tcp_port);
+    if (app->udp == AGS_SOCK_NONE || app->listener == AGS_SOCK_NONE) {
+        ags_logf("cannot open the discovery (udp %u) or transfer (tcp %u) port",
+                 (unsigned)app->udp_port, (unsigned)app->tcp_port);
+        ags_node_destroy(app);
+        return NULL;
+    }
+    if (open_http(app) != 0) {
+        ags_node_destroy(app);
+        return NULL;
+    }
+    return app;
+}
+
+int ags_node_start_download(ags_node *app, const uint8_t *id)
+{
+    return start_download(app, id);
+}
+
+const ags_game *ags_node_local_game(const ags_node *app, size_t index)
+{
+    return index < app->local_count ? &app->local[index]->rec : NULL;
+}
+
+/* Timers first, then one wait for socket readiness, then the ready sockets. */
+void ags_node_step(ags_node *app, unsigned max_wait_ms)
+{
+    ags_pollent ents[2 + AGS_MAX_CONNS + 1 + AGS_MAX_HTTP];
+    size_t conn_slot[AGS_MAX_CONNS];
+    size_t http_slot[AGS_MAX_HTTP];
+    size_t conn_first;
+    size_t conn_count = 0;
+    size_t http_listen = (size_t)-1;
+    size_t http_first;
+    size_t http_count = 0;
+    size_t n = 0;
+    uint32_t now = ags_plat_now_ms();
+    size_t i;
+
+    ags_peers_prune(&app->peers, now, AGS_PEER_TIMEOUT_MS);
+    if ((int32_t)(now - app->next_announce) >= 0) {
+        announce(app);
+        app->next_announce = now + AGS_ANNOUNCE_MS;
+    }
+    if ((app->dl_state == AGS_DL_SEARCHING || app->dl_state == AGS_DL_ACTIVE) &&
+        (int32_t)(now - app->next_search) >= 0) {
+        search_seeders(app);
+        app->next_search = now + AGS_SEARCH_MS;
+    }
+    if (app->dl_state == AGS_DL_ACTIVE && (int32_t)(now - app->next_timeout_check) >= 0) {
+        check_timeouts(app);
+        app->next_timeout_check = now + AGS_TIMEOUT_CHECK_MS;
+    }
+    if (app->dl_state == AGS_DL_VERIFYING) {
+        finish_download(app);
+    } else if (app->dl_state == AGS_DL_FAILED && client_count(app) > 0u) {
+        close_clients(app);
+    }
+    pump_download(app);
+    update_rate(app, now);
+    for (i = 0; i < AGS_MAX_HTTP; i++) {
+        if (app->http[i] != NULL &&
+            (uint32_t)(now - app->http[i]->start_ms) > AGS_HTTP_TIMEOUT_MS) {
+            http_close(app, i);
+        }
+    }
+
+    memset(ents, 0, sizeof(ents));
+    ents[n].sock = app->udp;
+    ents[n++].want_read = 1;
+    ents[n].sock = app->listener;
+    ents[n++].want_read = 1;
+    conn_first = n;
+    for (i = 0; i < AGS_MAX_CONNS; i++) {
+        const ags_conn *c = app->conns[i];
+        if (c == NULL) {
+            continue;
+        }
+        ents[n].sock = c->sock;
+        ents[n].want_read = c->state != AGS_CONN_CONNECTING;
+        ents[n].want_write = c->state == AGS_CONN_CONNECTING;
+        conn_slot[conn_count++] = i;
+        n++;
+    }
+    if (app->http_sock != AGS_SOCK_NONE) {
+        http_listen = n;
+        ents[n].sock = app->http_sock;
+        ents[n++].want_read = 1;
+    }
+    http_first = n;
+    for (i = 0; i < AGS_MAX_HTTP; i++) {
+        const ags_http_conn *h = app->http[i];
+        if (h == NULL) {
+            continue;
+        }
+        ents[n].sock = h->sock;
+        ents[n].want_read = h->out == NULL;
+        ents[n].want_write = h->out != NULL;
+        http_slot[http_count++] = i;
+        n++;
+    }
+
+    if (ags_poll(ents, n, max_wait_ms) <= 0) {
+        return;
+    }
+    if (ents[0].readable) {
+        handle_udp(app);
+    }
+    if (ents[1].readable) {
+        accept_conns(app);
+    }
+    for (i = 0; i < conn_count; i++) {
+        const ags_pollent *e = &ents[conn_first + i];
+        size_t slot = conn_slot[i];
+        ags_conn *c = app->conns[slot];
+
+        if (c == NULL || c->sock != e->sock || (!e->readable && !e->writable)) {
+            continue;
+        }
+        if (c->state == AGS_CONN_CONNECTING) {
+            if (ags_tcp_connect_result(c->sock) != 0) {
+                conn_close(app, slot);
+                continue;
+            }
+            c->state = AGS_CONN_ACTIVE;
+            if (send_want(app, c) != 0) {
+                conn_close(app, slot);
+            }
+        } else if (conn_read(app, c) != 0) {
+            conn_close(app, slot);
+        }
+    }
+    for (i = 0; i < http_count; i++) {
+        const ags_pollent *e = &ents[http_first + i];
+        size_t slot = http_slot[i];
+        ags_http_conn *h = app->http[slot];
+
+        if (h != NULL && h->sock == e->sock && (e->readable || e->writable) &&
+            http_io(app, h) != 0) {
+            http_close(app, slot);
+        }
+    }
+    if (http_listen != (size_t)-1 && ents[http_listen].readable) {
+        http_accept(app);
+    }
+}
+
+void ags_node_destroy(ags_node *app)
+{
+    size_t i;
+
+    if (app == NULL) {
+        return;
+    }
+    if (app->udp != AGS_SOCK_NONE) {
+        send_bye(app);
+    }
+    for (i = 0; i < AGS_MAX_CONNS; i++) {
+        conn_close(app, i);
+    }
+    for (i = 0; i < AGS_MAX_HTTP; i++) {
+        http_close(app, i);
+    }
+    if (app->http_sock != AGS_SOCK_NONE) {
+        ags_sock_close(app->http_sock);
+    }
+    if (app->listener != AGS_SOCK_NONE) {
+        ags_sock_close(app->listener);
+    }
+    if (app->udp != AGS_SOCK_NONE) {
+        ags_sock_close(app->udp);
+    }
+    for (i = 0; i < app->local_count; i++) {
+        free_local(app->local[i]);
+    }
+    ags_transfer_free(&app->xfer);
+    ags_manifest_free(&app->dl_manifest);
+    ags_free(app);
+}

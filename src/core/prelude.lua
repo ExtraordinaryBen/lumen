@@ -15,6 +15,7 @@ local lumen = {
 	list = C.list,
 	mkdir = C.mkdir,
 	rescan = C.rescan,
+	gameshare = C.gameshare,
 }
 
 -- The plugin whose code is running, so a callback's errors are put down to the plugin that registered it.

@@ -1,13 +1,8 @@
--- gameshare: Game Share's UI. Game Share (../aurora-game-share) shares games between consoles on a LAN: each runs a
--- node that finds the others, lists their games and downloads a game folder from every console that has it at once.
--- On the console the node is a system DLL (ags.xex, loaded by DashLaunch), so it keeps sharing while a game runs; on
--- a PC it's agsd. This plugin only drives the node's control API (docs/API.md there), over HTTP on loopback, so a
--- download carries on whatever Lumen does.
---
--- api.txt in this folder, when it's there, names the API's address instead of http://127.0.0.1:49702.
+-- gameshare: Game Share's UI (docs/GAMESHARE.md). Game Share shares games between the consoles on a LAN running
+-- Lumen: each runs a node, inside Lumen while it runs, that finds the others, lists their games and downloads a game
+-- folder from every console that has it at once. This plugin drives the node's control API (docs/gameshare/API.md)
+-- over HTTP on loopback, at the address lumen.gameshare() gives.
 
-local DEFAULT_API = "http://127.0.0.1:49702"
-local PORT = 49702
 local ACTIVE = { searching = true, downloading = true, verifying = true }
 
 -- JSON, as much as the API sends: objects, arrays, strings, numbers, true, false, null.
@@ -156,29 +151,6 @@ end
 
 -- The control API
 
-local base -- the address that answered last
-
-local function addresses()
-	local list = {}
-	local file = io.open(lumen.join(PLUGIN.dir, "api.txt"), "rb")
-	if file then
-		local url = (file:read("l") or ""):match("^%s*(.-)/*%s*$")
-		file:close()
-		if url ~= "" then
-			list[1] = url
-		end
-	end
-	if not list[1] then
-		list[1] = DEFAULT_API
-		-- XNet may have no loopback: the node then listens on the LAN address too (http_bind=any in ags.ini).
-		local address = lumen.address()
-		if address and address ~= "127.0.0.1" and address ~= "0.0.0.0" then
-			list[2] = ("http://%s:%d"):format(address, PORT)
-		end
-	end
-	return list
-end
-
 -- path's object, or nil and why. form, when given, is POSTed (id=...).
 local function request(url, path, form)
 	local options = { timeout_ms = 5000 }
@@ -189,7 +161,7 @@ local function request(url, path, form)
 	end
 	local response, err = lumen.http(url .. path, options)
 	if not response then
-		return nil, err, true
+		return nil, "Game Share isn't answering: " .. err
 	end
 	local data = json(response.body)
 	if type(data) == "table" and data.error then
@@ -200,41 +172,32 @@ local function request(url, path, form)
 	return data
 end
 
--- Inside a task: the API's answer to path, trying each address until one answers. nil and why when none does.
+-- Inside a task: the API's answer to path, or nil and why: Game Share off, its node not running yet, or no answer.
 local function call(path, form)
-	if base then
-		local data, err, unreachable = request(base, path, form)
-		if not unreachable then
-			return data, err
-		end
-		base = nil
+	local node, why = lumen.gameshare()
+	if not node then
+		return nil, why
+	elseif not node.running then
+		return nil, "Game Share is " .. node.state
 	end
-	for _, url in ipairs(addresses()) do
-		local data, err, unreachable = request(url, path, form)
-		if not unreachable then
-			base = url
-			return data, err
-		end
-	end
-	return nil, "Game Share isn't running"
+	return request(node.api, path, form)
 end
 
+-- A page's items while Game Share can't answer, and how soon to ask again.
 local function not_running(err)
-	local how = lumen.platform == "xbox360" and "Install ags.xex as a DashLaunch plugin and restart the console"
-		or "Start agsd (make in aurora-game-share, then build/agsd)"
-	return { { label = err, detail = "trying again" }, how }
+	return { err }, 500
 end
 
--- A page whose items build() makes, inside a task, again every every_ms while it's open.
+-- A page whose items build() makes, inside a task, again every every_ms while it's open, or as soon as build says.
 local function live(page, every_ms, build)
 	lumen.spawn(function()
 		while page:is_open() do
-			local items = build()
+			local items, again_ms = build()
 			if not page:is_open() then
 				return
 			end
 			page:set_items(items)
-			lumen.sleep(every_ms)
+			lumen.sleep(again_ms or every_ms)
 		end
 	end)
 end
@@ -254,9 +217,9 @@ local function finished(d)
 			return
 		end
 	end
-	local status = call("/api/status")
+	local node = lumen.gameshare()
 	lumen.notify(("%s downloaded: add %s in System > Game folders to see it"):format(d.title,
-		status and status.share or "Game Share's folder"))
+		node and node.folder or "Game Share's folder"))
 end
 
 -- Follows the download until it ends, telling how it ended, whichever page is open. A download that had ended before

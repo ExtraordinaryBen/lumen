@@ -19,6 +19,8 @@
 enum {
 	REPEAT_DELAY_MS = 400,
 	REPEAT_EVERY_MS = 90,
+	/* How long a game asked for during a download waits to be asked for again. */
+	CONFIRM_LAUNCH_MS = 5000,
 };
 
 static const uint32_t REPEATING = LM_IN_UP | LM_IN_DOWN | LM_IN_LB | LM_IN_RB | LM_IN_LEFT | LM_IN_RIGHT;
@@ -617,7 +619,8 @@ static void read_config(lm_app *app)
 			app->scan_set = 1;
 			if (*value && lm_library_add_root(&app->library, value) != 0)
 				lm_log("config: too many scan folders, %s left out", value);
-		} else if (!lm_settings_read(app->settings, key, value)) {
+		} else if (!lm_gameshare_read(&app->gameshare_config, key, value) &&
+			!lm_settings_read(app->settings, key, value)) {
 			lm_log("config: unknown setting %s", key);
 		}
 	}
@@ -646,6 +649,7 @@ int lm_app_init(lm_app *app, const char *base)
 	app->now_ms = lm_now_ms();
 	lm_log("lumen %s on %s, from %s", LM_VERSION, lm_platform_name, app->base);
 	lm_settings_init(app->settings);
+	lm_gameshare_config_init(&app->gameshare_config);
 	read_config(app);
 	app->covers = app->settings[LM_SET_GAMES_VIEW] == 1;
 	if (!app->scan_set)
@@ -663,6 +667,7 @@ int lm_app_init(lm_app *app, const char *base)
 		if (app->library.games[i].favorite)
 			app->show_all = 0;
 	app->disc = lm_disc_open(lm_disc_root());
+	lm_app_gameshare_apply(app);
 	app->lua = lm_lua_open(app);
 	if (app->lua) {
 		lm_lua_load_plugins(app->lua);
@@ -681,8 +686,22 @@ int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes
 		lm_log("launch: %s, once the Guide closes", path);
 		return 0;
 	}
+	if (lm_gameshare_busy(app->gameshare) &&
+		(strcmp(app->confirm_launch, path) != 0 || app->now_ms >= app->confirm_until_ms)) {
+		snprintf(app->confirm_launch, sizeof app->confirm_launch, "%s", path);
+		app->confirm_until_ms = app->now_ms + CONFIRM_LAUNCH_MS;
+		snprintf(error, error_bytes, "a download is running. Start it again to stop the download");
+		lm_log("launch: %s waits, as a download is running", path);
+		return -1;
+	}
+	app->confirm_launch[0] = '\0';
 	lm_log("launch: %s", path);
-	return lm_launch(path, error, error_bytes);
+	/* Nothing is shared while a game runs. */
+	lm_gameshare_stop(app->gameshare);
+	app->gameshare = NULL;
+	const int result = lm_launch(path, error, error_bytes);
+	lm_app_gameshare_apply(app);
+	return result;
 }
 
 void lm_app_exit(lm_app *app)
@@ -693,7 +712,21 @@ void lm_app_exit(lm_app *app)
 		return;
 	}
 	lm_log("exit: to the Xbox dashboard");
+	lm_gameshare_stop(app->gameshare);
+	app->gameshare = NULL;
 	lm_exit();
+}
+
+void lm_app_gameshare_apply(lm_app *app)
+{
+	const int on = app->settings[LM_SET_GAMESHARE] == 1;
+	if (on && app->gameshare == NULL) {
+		const char *folder = app->library.root_count ? app->library.roots[0] : app->base;
+		app->gameshare = lm_gameshare_start(&app->gameshare_config, folder);
+	} else if (!on && app->gameshare) {
+		lm_gameshare_stop(app->gameshare);
+		app->gameshare = NULL;
+	}
 }
 
 /* What's in the disc drive changed: its game put in the library, or taken out, and a notification. */
@@ -816,6 +849,8 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 
 void lm_app_free(lm_app *app)
 {
+	lm_gameshare_stop(app->gameshare);
+	app->gameshare = NULL;
 	if (app->lua)
 		lm_lua_close(app->lua);
 	app->lua = NULL;

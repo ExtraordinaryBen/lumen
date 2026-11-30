@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lm_gameshare.h"
 #include "lm_library.h"
 #include "lm_settings.h"
 
@@ -186,6 +187,12 @@ typedef struct lm_app {
 	int system_ui;
 	char pending_launch[LM_PATH_BYTES];
 	int pending_exit;
+	/* Game Share's node while it runs (the Game Share setting), and lumen.ini's gameshare_* lines. */
+	struct lm_gameshare *gameshare;
+	lm_gameshare_config gameshare_config;
+	/* A game asked for during a download, which stops it: started if it's asked for again before then. */
+	char confirm_launch[LM_PATH_BYTES];
+	uint64_t confirm_until_ms;
 	/* Text being asked for: until it's given, the buttons do nothing. */
 	struct {
 		int active;
@@ -224,6 +231,8 @@ void lm_app_ask_text(lm_app *app, const char *title, const char *initial, size_t
 int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes);
 /* Ends Lumen, back to the dashboard: at once, or once the Guide closes. */
 void lm_app_exit(lm_app *app);
+/* Game Share's node started or stopped, as its setting says. */
+void lm_app_gameshare_apply(lm_app *app);
 /* The library scanned again, with a notification of how many games were found. */
 void lm_app_rescan(lm_app *app);
 /* As if the buttons were pressed this frame, for tests. */

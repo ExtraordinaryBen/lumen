@@ -16,3 +16,14 @@ scan = hdd:\Content\0000000000000000
 # clock = 24h
 # Whether the games are scanned at each start, rather than taken from lumen.db: no or yes.
 # scan_at_start = no
+# Game Share, sharing games with the other consoles on the LAN while Lumen runs: off or on (docs/GAMESHARE.md).
+# gameshare = off
+
+# Game Share's other lines, which only lumen.ini sets. How the other consoles see this one ("Xbox 360 (<the last number
+# of its address>)" when unset), the shared folder, each folder in it a game and where downloads go (the first game
+# folder when unset), the ports (discovery on it, transfers on the next, the control API on the one after, loopback
+# only), and consoles to announce to directly, for a LAN that drops broadcasts, as an address and its port.
+# gameshare_name = Living room
+# gameshare_folder = hdd:\Games
+# gameshare_port = 49700
+# gameshare_peer = 192.168.1.20

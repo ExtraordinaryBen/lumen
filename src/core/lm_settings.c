@@ -23,6 +23,8 @@ static const setting_def SETTINGS[LM_SETTING_COUNT] = {
 	[LM_SET_CLOCK] = { "clock", "Clock", { "24h", "12h" }, { "24-hour", "12-hour" }, 2, "The clock: 24h or 12h." },
 	[LM_SET_SCAN_AT_START] = { "scan_at_start", "Scan for games at start", { "no", "yes" }, { "No", "Yes" }, 2,
 		"Whether the games are scanned at each start, rather than taken from lumen.db: no or yes." },
+	[LM_SET_GAMESHARE] = { "gameshare", "Game Share", { "off", "on" }, { "Off", "On" }, 2,
+		"Game Share, sharing games with the other consoles on the LAN while Lumen runs: off or on." },
 };
 
 void lm_settings_init(int settings[LM_SETTING_COUNT])
@@ -100,6 +102,8 @@ static void cycle(lm_app *app, lm_page *page, int id)
 		lm_app_notify(app, "Couldn't save lumen.ini");
 	if (id == LM_SET_GAMES_VIEW)
 		app->covers = app->settings[id] == 1;
+	else if (id == LM_SET_GAMESHARE)
+		lm_app_gameshare_apply(app);
 	fill_settings(app, page);
 }
 
