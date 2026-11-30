@@ -24,8 +24,9 @@ OGG on a PC and copy the folders over (by FTP, or on a USB drive).
 
 ## Music CDs
 
-A music CD in the drive is told ("Music CD: 12 tracks, in Music") and shows first in Music, as an album of its tracks,
-named by number, with their lengths. It plays as any album does, read from the disc as it plays; taken out, the
+A music CD in the drive is told ("Music CD: 12 tracks, in Music") and shows first in the games, as a game disc does
+(amber, in every view; as covers, a picture of a CD, `ui/images/music-cd.png`, which `tools/make_music_cd.py` draws),
+and first in Music: A on either opens it as an album of its tracks, named by number, with their lengths. It plays as any album does, read from the disc as it plays; taken out, the
 music stops. A CD with music tracks besides its data plays its music tracks. System's Disc drive row says it's there.
 
 Lumen reads the disc's table of contents and its audio sectors through the kernel's CD-ROM requests on

@@ -292,6 +292,14 @@ struct Shell::State {
 			return cover_src[game_index];
 		cover_found[game_index] = Cover::None;
 		const lm_game& game = app->library.games[game_index];
+		// A music CD: the bundled picture of one.
+		if (strcmp(game.path, LM_MUSIC_CD_PATH) == 0) {
+			cover_found[game_index] = Cover::Found;
+			cover_src[game_index] = "images/music-cd.png";
+			cover_file[game_index] = cover_src[game_index];
+			FromCache(game_index);
+			return cover_src[game_index];
+		}
 		Rml::String candidates[6];
 		char path_text[LM_PATH_BYTES];
 		if (lm_path_join(path_text, sizeof path_text, game.dir, "cover.jpg") == 0)

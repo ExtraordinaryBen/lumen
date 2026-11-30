@@ -640,6 +640,13 @@ void lm_music_frame(lm_app *app)
 		fill_music(app, m, list);
 }
 
+void lm_music_open_cd(lm_app *app)
+{
+	lm_music *m = music_of(app);
+	if (m)
+		open_cd(app, m);
+}
+
 void lm_music_disc_changed(lm_app *app)
 {
 	lm_music *m = app->music;

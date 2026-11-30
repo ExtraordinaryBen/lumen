@@ -26,7 +26,8 @@ typedef enum lm_game_kind {
 	LM_GAME_GOD,
 	LM_GAME_ARCADE,
 	LM_GAME_XBOX,
-	/* The game in the disc drive (lm_disc.c): first in the list, and never kept in the cache. */
+	/* The game in the disc drive (lm_disc.c), or a music CD (path LM_MUSIC_CD_PATH): first in the list, and never kept
+	 * in the cache. */
 	LM_GAME_DISC,
 } lm_game_kind;
 
@@ -51,7 +52,12 @@ typedef struct lm_game {
 	int64_t file_mtime;
 	/* One of the player's favorites, as lumen.db keeps them. */
 	int favorite;
+	/* A music CD's tracks. */
+	int tracks;
 } lm_game;
+
+/* The path of the disc entry that's a music CD, which Music plays rather than the system starting it. */
+#define LM_MUSIC_CD_PATH "cdda:"
 
 typedef struct lm_library {
 	char roots[LM_MAX_ROOTS][LM_PATH_BYTES];

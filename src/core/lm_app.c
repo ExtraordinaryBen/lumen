@@ -197,8 +197,11 @@ static void fill_games(lm_app *app, lm_page *page)
 			snprintf(disc, sizeof disc, "disc %u of %u", (unsigned)game->disc_number, (unsigned)game->disc_count);
 		if (game->title_id)
 			snprintf(title_id, sizeof title_id, "%08X", (unsigned)game->title_id);
-		const char *parts[] = { app->show_all && game->favorite ? "favorite" : "", lm_game_kind_label(game->kind), disc,
-			title_id };
+		char tracks[32] = "";
+		if (game->tracks)
+			snprintf(tracks, sizeof tracks, "%d track%s", game->tracks, game->tracks == 1 ? "" : "s");
+		const char *parts[] = { app->show_all && game->favorite ? "favorite" : "",
+			game->tracks ? "Music CD" : lm_game_kind_label(game->kind), tracks, disc, title_id };
 		for (size_t p = 0; p < sizeof parts / sizeof parts[0]; p++)
 			if (parts[p][0])
 				append_part(detail, sizeof detail, parts[p]);
@@ -470,6 +473,10 @@ static void activate(lm_app *app, lm_page *page)
 		if ((size_t)item.arg >= app->library.count)
 			break;
 		const lm_game *game = &app->library.games[item.arg];
+		if (strcmp(game->path, LM_MUSIC_CD_PATH) == 0) {
+			lm_music_open_cd(app);
+			break;
+		}
 		char error[LM_LABEL_BYTES];
 		if (lm_app_launch(app, game->path, error, sizeof error) != 0) {
 			char text[LM_LABEL_BYTES + 32];
@@ -691,6 +698,10 @@ int lm_app_init(lm_app *app, const char *base)
 
 int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes)
 {
+	if (strcmp(path, LM_MUSIC_CD_PATH) == 0) {
+		snprintf(error, error_bytes, "a music CD plays in Music, not as a game");
+		return -1;
+	}
 	if (app->system_ui) {
 		snprintf(app->pending_launch, sizeof app->pending_launch, "%s", path);
 		lm_log("launch: %s, once the Guide closes", path);
@@ -745,7 +756,16 @@ static void disc_changed(lm_app *app, const lm_disc_info *info)
 {
 	const int had = app->disc_kind != LM_DISC_NONE;
 	app->disc_kind = info->kind;
-	if (info->kind == LM_DISC_360 || info->kind == LM_DISC_XBOX) {
+	if (info->kind == LM_DISC_AUDIO) {
+		lm_game game;
+		memset(&game, 0, sizeof game);
+		snprintf(game.path, sizeof game.path, "%s", LM_MUSIC_CD_PATH);
+		snprintf(game.dir, sizeof game.dir, "%s", lm_disc_root());
+		snprintf(game.folder, sizeof game.folder, "Music CD");
+		snprintf(game.given_name, sizeof game.given_name, "Music CD");
+		game.tracks = info->track_count;
+		lm_library_set_disc(&app->library, &game);
+	} else if (info->kind == LM_DISC_360 || info->kind == LM_DISC_XBOX) {
 		lm_game game;
 		memset(&game, 0, sizeof game);
 		snprintf(game.path, sizeof game.path, "%s", info->path);

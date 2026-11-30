@@ -29,6 +29,8 @@ int lm_music_press(struct lm_app *app, struct lm_page *page, unsigned pressed);
 const unsigned char *lm_music_visual(struct lm_app *app);
 /* Once a frame: the pages showing the player brought up to date. */
 void lm_music_frame(struct lm_app *app);
+/* The music CD in the drive, as an album's page, as A on it in the games opens. */
+void lm_music_open_cd(struct lm_app *app);
 /* What's in the disc drive changed: the Music page shows the music CD, or doesn't. */
 void lm_music_disc_changed(struct lm_app *app);
 /* The music stopped, as a game starts. */

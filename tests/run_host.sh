@@ -900,6 +900,15 @@ PY
 	runcd --lua "lumen.after(3500, function() os.rename('$CD/toc.txt', '$CD/toc.out') end)" real:2500 back a a real:5000 screen
 	mv "$CD/toc.out" "$CD/toc.txt" 2>/dev/null
 	check "taken out while it plays, the music stops" bash -c "grep -qE '^\|  1 track|^\|  2 tracks +Stopped' '$WORK/out' && grep -qF 'notify: The disc in the drive isn'\''t a game' '$WORK/out'"
+	runcd real:2500 screen a screen
+	check "a music CD is first in the games, before the others" bash -c "grep -qE '^\|> Music CD +Music CD · 2 tracks' '$WORK/out' && grep -qE '^\|  Game' '$WORK/out'"
+	check "and A on it opens its tracks" bash -c "grep -qE '^\|All games > Music CD' '$WORK/out' && grep -qE '^\|  Track 2 +0:01' '$WORK/out'"
+	runcd --lua "lumen.after(3000, function() lumen.log('cd launch', lumen.launch('cdda:')) end)" real:3500
+	check "it isn't started as a game" has "cd launch nil a music CD plays in Music, not as a game"
+	printf 'games_view = covers\n' >"$MU/lumen.ini"
+	runcd real:2500 wait:500 shot:"$WORK/cd_covers.png"
+	check "as covers, it shows as a CD" has "ui: cover ui/images/music-cd.png: made from 300x420"
+	rm -f "$MU/lumen.ini"
 	runcd real:2500 start down down a screen
 	check "System says a music CD is in the drive" bash -c "grep -qE 'Disc drive +a music CD, 2 tracks' '$WORK/out'"
 
