@@ -25,7 +25,17 @@ static const setting_def SETTINGS[LM_SETTING_COUNT] = {
 		"Whether the games are scanned at each start, rather than taken from lumen.db: no or yes." },
 	[LM_SET_GAMESHARE] = { "gameshare", "Game Share", { "off", "on" }, { "Off", "On" }, 2,
 		"Game Share, sharing games with the other consoles on the LAN while Lumen runs: off or on." },
+	[LM_SET_ONLINE] = { "online", "Covers and names online", { "yes", "no" }, { "Yes", "No" }, 2,
+		"Whether games' covers and names, and music CDs' names and covers, are fetched online: yes or no." },
 };
+
+const char *lm_settings_value(const int settings[LM_SETTING_COUNT], const char *key)
+{
+	for (int i = 0; i < LM_SETTING_COUNT; i++)
+		if (strcmp(key, SETTINGS[i].key) == 0)
+			return SETTINGS[i].values[settings[i]];
+	return NULL;
+}
 
 void lm_settings_init(int settings[LM_SETTING_COUNT])
 {

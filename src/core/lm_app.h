@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lm_cd.h"
 #include "lm_gameshare.h"
 #include "lm_library.h"
 #include "lm_music.h"
@@ -195,6 +196,10 @@ typedef struct lm_app {
 	/* The disc drive, watched (lm_disc.c); NULL on a PC without one. What was in it last, an lm_disc_kind. */
 	struct lm_disc *disc;
 	int disc_kind;
+	/* The music CD in the drive's details, as far as they're known (its disc_id empty without one). */
+	lm_cd_info cd;
+	/* Goes up when covers may have changed (a plugin fetched some, or a CD's details came), so the UI looks again. */
+	uint32_t art_version;
 	/* The Guide or a dialog of XAM's is showing (lm_system_ui_open): a launch or an exit waits for it to close. */
 	int system_ui;
 	char pending_launch[LM_PATH_BYTES];
@@ -248,6 +253,8 @@ void lm_app_ask_text(lm_app *app, const char *title, const char *initial, size_t
 int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes);
 /* Ends Lumen, back to the dashboard: at once, or once the Guide closes. */
 void lm_app_exit(lm_app *app);
+/* A music CD's details, from a plugin: kept in lumen.db, and shown at once when it's the CD in the drive. */
+void lm_app_set_cd_info(lm_app *app, const lm_cd_info *info);
 /* Game Share's node started or stopped, as its setting says. */
 void lm_app_gameshare_apply(lm_app *app);
 /* The library scanned again, with a notification of how many games were found. */

@@ -21,6 +21,8 @@ scan = hdd:\Content\0000000000000000
 # clock = 24h
 # Whether the games are scanned at each start, rather than taken from lumen.db: no or yes.
 # scan_at_start = no
+# Whether games' covers and names, and music CDs' names and covers, are fetched online: yes or no.
+# online = yes
 # Game Share, sharing games with the other consoles on the LAN while Lumen runs: off or on (docs/GAMESHARE.md).
 # gameshare = off
 

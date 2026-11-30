@@ -116,17 +116,21 @@ static void look(const char *root, lm_disc_info *info)
 	}
 cd:;
 	/* A music CD has no files to open; a CD with music tracks besides its data has both. */
-	const int tracks = lm_cd_tracks(info->tracks, LM_CD_MAX_TRACKS);
+	lm_cd_toc toc;
+	if (lm_cd_read_toc(&toc) != 0)
+		return;
+	const int tracks = lm_cd_music(&toc, info->tracks, LM_CD_MAX_TRACKS);
 	if (tracks > 0) {
 		info->kind = LM_DISC_AUDIO;
 		info->track_count = tracks;
+		lm_cd_disc_id(&toc, info->disc_id, info->toc_text, sizeof info->toc_text);
 	}
 }
 
 static int same(const lm_disc_info *a, const lm_disc_info *b)
 {
 	return a->kind == b->kind && a->title_id == b->title_id && a->media_id == b->media_id &&
-		strcmp(a->path, b->path) == 0 && strcmp(a->name, b->name) == 0 && a->track_count == b->track_count &&
+		strcmp(a->path, b->path) == 0 && strcmp(a->name, b->name) == 0 && strcmp(a->disc_id, b->disc_id) == 0 && a->track_count == b->track_count &&
 		(a->track_count == 0 || (a->tracks[0].start == b->tracks[0].start &&
 			a->tracks[a->track_count - 1].sectors == b->tracks[b->track_count - 1].sectors));
 }

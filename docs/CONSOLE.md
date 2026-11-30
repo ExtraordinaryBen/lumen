@@ -103,9 +103,11 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    - `HTTPS example.com` and `HTTPS refuses an expired certificate`: `lumen.http`, curl and Mbed TLS, with
      `cacert.pem` beside `lumen.xex`. Certificates are checked against the console's clock: if the first fails
      naming a certificate's date, check the clock in the console's settings.
-9. **Fetching covers.** Once step 8's HTTPS checks pass, choose "Fetch covers" in Settings. It lists each game
-   without a cover as it goes, and the log has a `[covers] <title ID> <name> fetched cover <n>` or `not fetched <why>`
-   line for each, then `covers: <n> fetched, <m> without one`. Go back to the games: the covers show. Retail games (title IDs from their `.xex`) and packages are both covered.
+9. **Fetching covers.** Once step 8's HTTPS checks pass, the covers plugin fetches the missing covers by itself a few
+   seconds after start (a notification says how many came), and names retail games that showed their folder's name;
+   the covers show on the games as they come. The log has a `[covers] <title ID> <name> fetched cover <n>` or
+   `not fetched <why>` line for each, a `named` line for each game named, then `covers: <n> fetched, <m> without one`.
+   "Fetch covers" in Settings does the same on a page; with nothing left to fetch, it says so.
 10. **How it runs.** Every 30 s the log has a `frames:` line: frame and update times, memory, textures and draws.
    Leave Lumen on the games as a list for a minute, then as covers for a minute, scrolling, so the log has both.
    A frame of about 16.7 ms is 60 frames a second; "draws skipped" should stay 0.
@@ -156,7 +158,9 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     - Listed, but silent, or a `cd: reading sector <n> failed, <status>` line: the raw read (0x2403E) isn't taken, or
       wants its buffer otherwise. Send the line.
     - Loud hiss in place of music: the samples come byte-swapped. Say so.
-    Then take the CD out while it plays: the music stops. Send the `cd:`, `disc:` and `music:` lines.
+    With the network up, the CD's album and artist should replace "Music CD" within a few seconds, its cover the
+    picture of a CD, and its tracks be named (the cdinfo plugin, from MusicBrainz). Then take the CD out while it
+    plays: the music stops. Send the `cd:`, `disc:`, `music:` and `[cdinfo]` lines.
 
 ## Known gaps
 

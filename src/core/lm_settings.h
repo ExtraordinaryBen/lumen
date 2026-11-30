@@ -15,6 +15,8 @@ typedef enum lm_setting_id {
 	LM_SET_SCAN_AT_START,
 	/* Game Share, sharing and downloading games with the LAN's other consoles while Lumen runs: "off" or "on". */
 	LM_SET_GAMESHARE,
+	/* Covers and names fetched online by the bundled plugins (covers, cdinfo): "yes" or "no". */
+	LM_SET_ONLINE,
 	LM_SETTING_COUNT,
 } lm_setting_id;
 
@@ -22,6 +24,8 @@ struct lm_app;
 struct lm_page;
 struct lm_item;
 
+/* A setting's value as lumen.ini has it ("yes"), by its key; NULL for a key that isn't one. */
+const char *lm_settings_value(const int settings[LM_SETTING_COUNT], const char *key);
 /* The settings at their defaults. */
 void lm_settings_init(int settings[LM_SETTING_COUNT]);
 /* A lumen.ini line's key and value: 1 when key is a setting's, set from value. */

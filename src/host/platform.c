@@ -248,8 +248,8 @@ void lm_audio_close(void)
 	audio_out = NULL;
 }
 
-/* Music CDs: the drive's, in lumen_sdl, or an image's. $LUMEN_CD names a folder holding toc.txt, a line per track ("<number> audio|data <first sector>
- * <sectors>"), and image.bin, the disc's sectors from the first, LM_CD_SECTOR bytes each. */
+/* Music CDs: the drive's, in lumen_sdl, or an image's. $LUMEN_CD names a folder holding toc.txt, a line per track
+ * ("<number> audio|data <first sector> <sectors>", the last's end the lead-out), and image.bin, the disc's sectors from the first, LM_CD_SECTOR bytes each. */
 static int cd_path(char *path, size_t bytes, const char *name)
 {
 	const char *folder = getenv("LUMEN_CD");
@@ -274,7 +274,7 @@ static int drive_open(void)
 	return fd;
 }
 
-static int drive_tracks(lm_cd_track *tracks, int max)
+static int drive_toc(lm_cd_toc *toc)
 {
 	const int fd = drive_open();
 	if (fd < 0)
@@ -284,24 +284,28 @@ static int drive_tracks(lm_cd_track *tracks, int max)
 		close(fd);
 		return -1;
 	}
-	int count = 0;
-	for (int t = header.cdth_trk0; t <= header.cdth_trk1 && count < max; t++) {
-		struct cdrom_tocentry entry = { 0 }, next = { 0 };
-		entry.cdte_track = (uint8_t)t;
+	memset(toc, 0, sizeof *toc);
+	toc->first = header.cdth_trk0;
+	toc->last = header.cdth_trk1;
+	int ok = 1;
+	for (int t = header.cdth_trk0; t <= header.cdth_trk1 + 1 && ok; t++) {
+		struct cdrom_tocentry entry = { 0 };
+		entry.cdte_track = t > header.cdth_trk1 ? CDROM_LEADOUT : (uint8_t)t;
 		entry.cdte_format = CDROM_LBA;
-		next.cdte_track = t == header.cdth_trk1 ? CDROM_LEADOUT : (uint8_t)(t + 1);
-		next.cdte_format = CDROM_LBA;
-		if (ioctl(fd, CDROMREADTOCENTRY, &entry) != 0 || ioctl(fd, CDROMREADTOCENTRY, &next) != 0)
+		ok = ioctl(fd, CDROMREADTOCENTRY, &entry) == 0;
+		if (!ok)
 			break;
-		if ((entry.cdte_ctrl & CDROM_DATA_TRACK) || next.cdte_addr.lba <= entry.cdte_addr.lba)
-			continue;
-		tracks[count].number = (uint8_t)t;
-		tracks[count].start = (uint32_t)entry.cdte_addr.lba;
-		tracks[count].sectors = (uint32_t)(next.cdte_addr.lba - entry.cdte_addr.lba);
-		count++;
+		if (t > header.cdth_trk1) {
+			toc->leadout = (uint32_t)entry.cdte_addr.lba;
+		} else if (toc->count < LM_CD_MAX_TRACKS) {
+			toc->tracks[toc->count].number = (uint8_t)t;
+			toc->tracks[toc->count].data = (entry.cdte_ctrl & CDROM_DATA_TRACK) != 0;
+			toc->tracks[toc->count].start = (uint32_t)entry.cdte_addr.lba;
+			toc->count++;
+		}
 	}
 	close(fd);
-	return count;
+	return ok ? 0 : -1;
 }
 
 static int drive_read(uint32_t sector, uint32_t count, void *out)
@@ -325,10 +329,9 @@ static int drive_read(uint32_t sector, uint32_t count, void *out)
 	return ok ? 0 : -1;
 }
 #else
-static int drive_tracks(lm_cd_track *tracks, int max)
+static int drive_toc(lm_cd_toc *toc)
 {
-	(void)tracks;
-	(void)max;
+	(void)toc;
 	return -1;
 }
 
@@ -341,27 +344,30 @@ static int drive_read(uint32_t sector, uint32_t count, void *out)
 }
 #endif
 
-int lm_cd_tracks(lm_cd_track *tracks, int max)
+int lm_cd_read_toc(lm_cd_toc *toc)
 {
 	char path[512];
 	if (cd_path(path, sizeof path, "toc.txt") != 0)
-		return drive_tracks(tracks, max);
-	FILE *toc = fopen(path, "r");
-	if (toc == NULL)
+		return drive_toc(toc);
+	FILE *file = fopen(path, "r");
+	if (file == NULL)
 		return -1;
-	int count = 0;
+	memset(toc, 0, sizeof *toc);
 	unsigned number, start, sectors;
 	char kind[8];
-	while (count < max && fscanf(toc, "%u %7s %u %u", &number, kind, &start, &sectors) == 4) {
-		if (strcmp(kind, "audio") != 0)
-			continue;
-		tracks[count].number = (uint8_t)number;
-		tracks[count].start = start;
-		tracks[count].sectors = sectors;
-		count++;
+	while (toc->count < LM_CD_MAX_TRACKS && fscanf(file, "%u %7s %u %u", &number, kind, &start, &sectors) == 4) {
+		if (toc->count == 0)
+			toc->first = (uint8_t)number;
+		toc->last = (uint8_t)number;
+		toc->tracks[toc->count].number = (uint8_t)number;
+		toc->tracks[toc->count].data = strcmp(kind, "audio") != 0;
+		toc->tracks[toc->count].start = start;
+		toc->count++;
+		if (start + sectors > toc->leadout)
+			toc->leadout = start + sectors;
 	}
-	fclose(toc);
-	return count;
+	fclose(file);
+	return toc->count > 0 ? 0 : -1;
 }
 
 int lm_cd_read(uint32_t sector, uint32_t count, void *out)

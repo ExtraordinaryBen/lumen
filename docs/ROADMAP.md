@@ -56,5 +56,9 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
    - Done on a PC, console run pending: music CDs, through the kernel's CD-ROM requests on `\Device\Cdrom0`, which
      xsdk's imports already reach (`ObReferenceObjectByName`, `IoSynchronousDeviceIoControlRequest`), as Windows numbers
      them; on a PC, an image of a CD.
-   - Later: CD tracks' names (CD-Text, or a lookup), album art on the pages, tags (ID3, Vorbis comments) for titles and artists, music folders chosen on screen.
+   - Done on a PC, console run pending: names and covers fetched by themselves (the "Covers and names online"
+     setting): a music CD's album, artist and track titles from MusicBrainz by its disc ID, and its cover from the
+     Cover Art Archive, through the bundled cdinfo plugin, kept in lumen.db; games' covers, and names for titles
+     nothing else names, through the covers plugin, a few seconds after start and after a scan.
+   - Later: CD-Text, album art for ripped albums on the pages, tags (ID3, Vorbis comments) for titles and artists, music folders chosen on screen.
 7. **Later.** Themes as RCSS stylesheets and RML layouts, title updates, a web interface, a plugin catalogue.

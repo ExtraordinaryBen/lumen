@@ -113,6 +113,8 @@ struct Shell::State {
 	// What the page shows now, to change only what the app changed.
 	int page_id = -1;
 	uint32_t version = 0;
+	// The app's art_version the covers were last looked for at.
+	uint32_t art_version = 0;
 	bool covers = false;
 	std::vector<std::pair<std::string, std::string>> rows;
 	size_t selected = SIZE_MAX;
@@ -292,10 +294,20 @@ struct Shell::State {
 			return cover_src[game_index];
 		cover_found[game_index] = Cover::None;
 		const lm_game& game = app->library.games[game_index];
-		// A music CD: the bundled picture of one.
+		// A music CD: its cover when a plugin has fetched one (covers/cd-<disc ID>.jpg), else the bundled picture of one.
 		if (strcmp(game.path, LM_MUSIC_CD_PATH) == 0) {
 			cover_found[game_index] = Cover::Found;
 			cover_src[game_index] = "images/music-cd.png";
+			for (const char* ext : { ".jpg", ".png" }) {
+				const Rml::String fetched = Rml::String("../covers/cd-") + app->cd.disc_id + ext;
+				if (!app->cd.disc_id[0])
+					break;
+				if (Rml::FileHandle handle = Rml::GetFileInterface()->Open(PageFile(fetched))) {
+					Rml::GetFileInterface()->Close(handle);
+					cover_src[game_index] = fetched;
+					break;
+				}
+			}
 			cover_file[game_index] = cover_src[game_index];
 			FromCache(game_index);
 			return cover_src[game_index];
@@ -534,7 +546,10 @@ struct Shell::State {
 			return;
 		const lm_page& page = *top;
 		const bool want_covers = page.kind == LM_PAGE_GAMES && app->covers;
-		const bool new_page = page.id != page_id || want_covers != covers;
+		// Covers that may have changed are looked for again, the page remade as if new.
+		const bool new_art = app->art_version != art_version;
+		art_version = app->art_version;
+		const bool new_page = page.id != page_id || want_covers != covers || new_art;
 		bool remade = false;
 		if (new_page || page.version != version) {
 			Rml::Element* list = Get("list");

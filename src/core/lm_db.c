@@ -23,7 +23,16 @@ static const char *const CREATE =
 	"  source TEXT NOT NULL,"
 	"  icon BLOB,"
 	"  updated INTEGER NOT NULL);"
-	"CREATE TABLE IF NOT EXISTS favorites(path TEXT PRIMARY KEY);";
+	"CREATE TABLE IF NOT EXISTS favorites(path TEXT PRIMARY KEY);"
+	/* A music CD's tracks' titles, a line each. */
+	"CREATE TABLE IF NOT EXISTS cds("
+	"  disc_id TEXT PRIMARY KEY,"
+	"  album TEXT NOT NULL,"
+	"  artist TEXT NOT NULL,"
+	"  year TEXT NOT NULL,"
+	"  release TEXT NOT NULL,"
+	"  titles TEXT NOT NULL,"
+	"  updated INTEGER NOT NULL);";
 
 static const char *const CREATE_GAMES =
 	"CREATE TABLE IF NOT EXISTS games("
@@ -321,6 +330,54 @@ int lm_db_is_favorite(lm_db *db, const char *path)
 	const int found = sqlite3_step(statement) == SQLITE_ROW;
 	sqlite3_finalize(statement);
 	return found;
+}
+
+int lm_db_cd(lm_db *db, const char *disc_id, lm_cd_info *info)
+{
+	sqlite3_stmt *statement = prepare(db, "SELECT album, artist, year, release, titles FROM cds WHERE disc_id = ?");
+	if (statement == NULL)
+		return -1;
+	sqlite3_bind_text(statement, 1, disc_id, -1, SQLITE_STATIC);
+	int result = -1;
+	if (sqlite3_step(statement) == SQLITE_ROW) {
+		memset(info, 0, sizeof *info);
+		snprintf(info->disc_id, sizeof info->disc_id, "%s", disc_id);
+		snprintf(info->album, sizeof info->album, "%s", (const char *)sqlite3_column_text(statement, 0));
+		snprintf(info->artist, sizeof info->artist, "%s", (const char *)sqlite3_column_text(statement, 1));
+		snprintf(info->year, sizeof info->year, "%s", (const char *)sqlite3_column_text(statement, 2));
+		snprintf(info->release, sizeof info->release, "%s", (const char *)sqlite3_column_text(statement, 3));
+		const char *titles = (const char *)sqlite3_column_text(statement, 4);
+		while (titles && *titles && info->title_count < LM_CD_MAX_TRACKS) {
+			const size_t length = strcspn(titles, "\n");
+			snprintf(info->titles[info->title_count++], LM_CD_NAME_BYTES, "%.*s", (int)length, titles);
+			titles += length + (titles[length] == '\n');
+		}
+		result = 0;
+	}
+	sqlite3_finalize(statement);
+	return result;
+}
+
+int lm_db_set_cd(lm_db *db, const lm_cd_info *info)
+{
+	char titles[LM_CD_MAX_TRACKS * LM_CD_NAME_BYTES];
+	size_t used = 0;
+	titles[0] = '\0';
+	for (int i = 0; i < info->title_count && used < sizeof titles; i++)
+		used += (size_t)snprintf(titles + used, sizeof titles - used, "%s%s", i ? "\n" : "", info->titles[i]);
+	sqlite3_stmt *statement = prepare(db, "INSERT OR REPLACE INTO cds(disc_id, album, artist, year, release, titles, updated)"
+										  " VALUES(?, ?, ?, ?, ?, ?, strftime('%s', 'now'))");
+	if (statement == NULL)
+		return -1;
+	sqlite3_bind_text(statement, 1, info->disc_id, -1, SQLITE_STATIC);
+	sqlite3_bind_text(statement, 2, info->album, -1, SQLITE_STATIC);
+	sqlite3_bind_text(statement, 3, info->artist, -1, SQLITE_STATIC);
+	sqlite3_bind_text(statement, 4, info->year, -1, SQLITE_STATIC);
+	sqlite3_bind_text(statement, 5, info->release, -1, SQLITE_STATIC);
+	sqlite3_bind_text(statement, 6, titles, -1, SQLITE_STATIC);
+	const int result = sqlite3_step(statement) == SQLITE_DONE ? 0 : -1;
+	sqlite3_finalize(statement);
+	return result;
 }
 
 int lm_db_set_favorite(lm_db *db, const char *path, int favorite)

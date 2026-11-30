@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "lm_library.h"
+#include "lm_cd.h"
 #include "lm_platform.h"
 
 /* The disc drive, watched on a thread of its own, as reading a disc that's spinning up can take seconds: every 2 s it
@@ -34,9 +35,11 @@ typedef struct lm_disc_info {
 	uint8_t disc_count;
 	/* The name an original Xbox game's certificate gives; empty for a 360 game, whose .xex is encrypted. */
 	char name[LM_NAME_BYTES];
-	/* A music CD's audio tracks. */
+	/* A music CD's audio tracks, its MusicBrainz disc ID, and its table of contents as MusicBrainz takes it. */
 	int track_count;
 	lm_cd_track tracks[LM_CD_MAX_TRACKS];
+	char disc_id[LM_CD_ID_BYTES];
+	char toc_text[LM_CD_TOC_TEXT_BYTES];
 } lm_disc_info;
 
 typedef struct lm_disc lm_disc;

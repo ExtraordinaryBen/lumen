@@ -108,10 +108,12 @@ set_target_properties(gameshare PROPERTIES C_STANDARD 11)
 target_compile_options(gameshare PRIVATE -Wall -Wextra -Werror)
 
 set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/core/lm_disc.c src/core/lm_editor.c
-	src/core/lm_decoder.c src/core/lm_gameshare.c src/core/lm_music.c src/core/lm_native.c src/core/lm_player.c src/core/lm_visual.c
+	src/core/lm_cd.c src/core/lm_decoder.c src/core/lm_gameshare.c src/core/lm_music.c src/core/lm_native.c src/core/lm_player.c src/core/lm_visual.c
 	src/core/lm_fileops.c
 	src/core/lm_files.c src/core/lm_folders.c src/core/lm_http.c src/core/lm_library.c src/core/lm_lua.c
 	src/core/lm_resolve.c src/core/lm_settings.c src/core/lm_stfs.c src/core/lm_vfs.c src/core/lm_xex.c)
+# The CD's disc ID (src/core/lm_cd.c) is SHA-1 through Mbed TLS.
+set_source_files_properties(src/core/lm_cd.c PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/mbedtls/include")
 # The music decoders, dr_mp3, dr_flac and dr_wav (third_party/dr_libs) and stb_vorbis, are compiled into
 # lm_decoder.c alone, without warnings.
 set_source_files_properties(src/core/lm_decoder.c PROPERTIES COMPILE_OPTIONS "-w"
@@ -122,7 +124,7 @@ set(WARNINGS -Wall -Wextra -Werror -Wno-format-truncation)
 if(XSDK)
 	add_executable(lumen ${CORE_SOURCES} src/xbox/main.cpp src/xbox/render_xsdk.cpp src/xbox/platform.c src/xbox/syscalls.c)
 	target_include_directories(lumen PRIVATE src/core src/xbox)
-	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl)
+	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto)
 	set_target_properties(lumen PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen PRIVATE ${WARNINGS})
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -135,7 +137,7 @@ if(XSDK)
 else()
 	add_executable(lumen_host ${CORE_SOURCES} src/host/platform.c src/host/main.cpp src/host/render_soft.cpp)
 	target_include_directories(lumen_host PRIVATE src/core src/host)
-	target_link_libraries(lumen_host PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl m ${CMAKE_DL_LIBS})
+	target_link_libraries(lumen_host PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto m ${CMAKE_DL_LIBS})
 	set_target_properties(lumen_host PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen_host PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -148,7 +150,7 @@ else()
 	if(SDL3_FOUND)
 		add_executable(lumen_sdl ${CORE_SOURCES} src/host/platform.c src/host/sdl_main.cpp src/host/render_sdl.cpp)
 		target_include_directories(lumen_sdl PRIVATE src/core src/host)
-		target_link_libraries(lumen_sdl PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl SDL3::SDL3 m ${CMAKE_DL_LIBS})
+		target_link_libraries(lumen_sdl PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto SDL3::SDL3 m ${CMAKE_DL_LIBS})
 		set_target_properties(lumen_sdl PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 		target_compile_options(lumen_sdl PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	else()
@@ -157,7 +159,7 @@ else()
 endif()
 
 # dist/Lumen: the folder as it goes on the console: ui/ (the page, its fonts and images), lib/ with LuaSocket's Lua
-# modules, the bundled plugins, and cacert.pem, the roots HTTPS is checked against.
+# modules and Lumen's own (lib/), the bundled plugins, and cacert.pem, the roots HTTPS is checked against.
 # A target of its own, run at every build, so a change to a plugin or the page reaches dist without a relink.
 add_custom_target(dist ALL
 	COMMAND ${CMAKE_COMMAND} -E make_directory ${DIST}/lib/socket
@@ -165,6 +167,7 @@ add_custom_target(dist ALL
 		${DIST}/lib/
 	COMMAND ${CMAKE_COMMAND} -E copy ${LUASOCKET_DIR}/http.lua ${LUASOCKET_DIR}/url.lua ${LUASOCKET_DIR}/tp.lua
 		${LUASOCKET_DIR}/ftp.lua ${LUASOCKET_DIR}/smtp.lua ${LUASOCKET_DIR}/headers.lua ${DIST}/lib/socket/
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/lib ${DIST}/lib
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/plugins ${DIST}/plugins
 	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/ui ${DIST}/ui
 	COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/lumen.ini.example ${CMAKE_SOURCE_DIR}/LICENSE

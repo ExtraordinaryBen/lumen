@@ -11,6 +11,7 @@
 #include "lualib.h"
 
 #include "lm_app.h"
+#include "lm_disc.h"
 #include "lm_db.h"
 #include "lm_http.h"
 #include "lm_native.h"
@@ -336,6 +337,116 @@ static int c_rescan(lua_State *L)
 	return 1;
 }
 
+/* setting(key): a setting's value as lumen.ini has it, or nil. */
+static int c_setting(lua_State *L)
+{
+	const char *value = lm_settings_value(lua_of(L)->app->settings, luaL_checkstring(L, 1));
+	if (value)
+		lua_pushstring(L, value);
+	else
+		lua_pushnil(L);
+	return 1;
+}
+
+/* disc(): what's in the disc drive, { kind, ... }, or nil for nothing (or no drive). */
+static int c_disc(lua_State *L)
+{
+	lm_app *app = lua_of(L)->app;
+	if (app->disc == NULL)
+		return 0;
+	lm_disc_info *info = malloc(sizeof *info);
+	if (info == NULL)
+		return 0;
+	lm_disc_current(app->disc, info);
+	static const char *const kinds[] = { NULL, "xbox360", "xbox", "other", "audio" };
+	if (info->kind == LM_DISC_NONE || (size_t)info->kind >= sizeof kinds / sizeof kinds[0]) {
+		free(info);
+		return 0;
+	}
+	lua_createtable(L, 0, 8);
+	lua_pushstring(L, kinds[info->kind]);
+	lua_setfield(L, -2, "kind");
+	if (info->kind == LM_DISC_AUDIO) {
+		lua_pushstring(L, info->disc_id);
+		lua_setfield(L, -2, "disc_id");
+		lua_pushstring(L, info->toc_text);
+		lua_setfield(L, -2, "toc");
+		lua_pushinteger(L, info->track_count);
+		lua_setfield(L, -2, "tracks");
+		if (strcmp(app->cd.disc_id, info->disc_id) == 0 && app->cd.album[0]) {
+			lua_pushstring(L, app->cd.album);
+			lua_setfield(L, -2, "album");
+			lua_pushstring(L, app->cd.artist);
+			lua_setfield(L, -2, "artist");
+		}
+	} else if (info->kind != LM_DISC_OTHER) {
+		lua_pushstring(L, info->path);
+		lua_setfield(L, -2, "path");
+		if (info->title_id) {
+			char text[16];
+			snprintf(text, sizeof text, "%08X", (unsigned)info->title_id);
+			lua_pushstring(L, text);
+			lua_setfield(L, -2, "title_id");
+		}
+	}
+	free(info);
+	return 1;
+}
+
+/* The string on top of the stack into out, popped; "" for anything else. A line each in lumen.db: no line breaks. */
+static void pop_text(lua_State *L, char *out, size_t bytes)
+{
+	snprintf(out, bytes, "%s", lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "");
+	for (char *c = out; *c; c++)
+		if (*c == '\n' || *c == '\r')
+			*c = ' ';
+	lua_pop(L, 1);
+}
+
+static void field_text(lua_State *L, int table, const char *name, char *out, size_t bytes)
+{
+	lua_getfield(L, table, name);
+	pop_text(L, out, bytes);
+}
+
+/* set_disc_info(disc_id, { album, artist, year, release, tracks = { titles } }): a music CD's details. */
+static int c_set_disc_info(lua_State *L)
+{
+	const char *disc_id = luaL_checkstring(L, 1);
+	luaL_checktype(L, 2, LUA_TTABLE);
+	lm_cd_info *info = calloc(1, sizeof *info);
+	if (info == NULL)
+		return luaL_error(L, "out of memory");
+	snprintf(info->disc_id, sizeof info->disc_id, "%s", disc_id);
+	field_text(L, 2, "album", info->album, sizeof info->album);
+	field_text(L, 2, "artist", info->artist, sizeof info->artist);
+	field_text(L, 2, "year", info->year, sizeof info->year);
+	field_text(L, 2, "release", info->release, sizeof info->release);
+	lua_getfield(L, 2, "tracks");
+	if (lua_istable(L, -1)) {
+		const int tracks = lua_gettop(L);
+		for (int i = 1; i <= LM_CD_MAX_TRACKS && lua_rawgeti(L, tracks, i) != LUA_TNIL; i++) {
+			pop_text(L, info->titles[i - 1], LM_CD_NAME_BYTES);
+			info->title_count = i;
+		}
+		/* The nil that ended it, or nothing past the last. */
+		if (info->title_count < LM_CD_MAX_TRACKS)
+			lua_pop(L, 1);
+	}
+	lua_pop(L, 1);
+	lm_app_set_cd_info(lua_of(L)->app, info);
+	free(info);
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+/* art_changed(): covers may have changed, so the UI looks for them again. */
+static int c_art_changed(lua_State *L)
+{
+	lua_of(L)->app->art_version++;
+	return 0;
+}
+
 /* gameshare(): Game Share's node, { running, state, name, folder, api }, or nil and why when it's off. */
 static int c_gameshare(lua_State *L)
 {
@@ -570,6 +681,10 @@ static const luaL_Reg primitives[] = {
 	{ "mkdir", c_mkdir },
 	{ "rescan", c_rescan },
 	{ "gameshare", c_gameshare },
+	{ "setting", c_setting },
+	{ "disc", c_disc },
+	{ "set_disc_info", c_set_disc_info },
+	{ "art_changed", c_art_changed },
 	{ "error", c_error },
 	{ "page_push", c_page_push },
 	{ "page_set", c_page_set },
@@ -769,6 +884,12 @@ void lm_lua_load_plugins(struct lm_lua *lua)
 		lua_pop(lua->L, 2);
 		lm_log("plugin %s: %s", plugin->name, plugin->ok ? "loaded" : plugin->message);
 	}
+}
+
+void lm_lua_event(struct lm_lua *lua, const char *name)
+{
+	lua_pushstring(lua->L, name);
+	call_lumen(lua, "_event", 1, 0);
 }
 
 void lm_lua_tick(struct lm_lua *lua)

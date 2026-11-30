@@ -26,13 +26,29 @@ OGG on a PC and copy the folders over (by FTP, or on a USB drive).
 
 A music CD in the drive is told ("Music CD: 12 tracks, in Music") and shows first in the games, as a game disc does
 (amber, in every view; as covers, a picture of a CD, `ui/images/music-cd.png`, which `tools/make_music_cd.py` draws),
-and first in Music: A on either opens it as an album of its tracks, named by number, with their lengths. It plays as any album does, read from the disc as it plays; taken out, the
-music stops. A CD with music tracks besides its data plays its music tracks. System's Disc drive row says it's there.
+and first in Music: A on either opens it as an album of its tracks, with their lengths. It plays as any album does,
+read from the disc as it plays; taken out, the music stops. A CD with music tracks besides its data plays its music
+tracks. System's Disc drive row says it's there.
 
 Lumen reads the disc's table of contents and its audio sectors through the kernel's CD-ROM requests on
 `\Device\Cdrom0` (`lm_cd_tracks` and `lm_cd_read`, `src/xbox/platform.c`), numbered and laid out as Windows' CD-ROM
 interface has them, which the console's kernel is taken to share. That's untried on a console (docs/CONSOLE.md,
-step 17). Tracks' names (CD-Text, or an online lookup) are for later.
+step 17).
+
+### Names and covers
+
+As a CD goes in, the bundled cdinfo plugin looks it up on [MusicBrainz](https://musicbrainz.org) by its disc ID, a
+fingerprint of its table of contents (`src/core/lm_cd.c`; https://musicbrainz.org/doc/Disc_ID_Calculation), and
+gets its album, artist, year and track titles: the games show the album and artist ("Scribbling in the Sand",
+"Michael Card · Music CD · 17 tracks"), and its page and Now Playing its tracks' titles. Its cover comes from the
+[Cover Art Archive](https://coverartarchive.org), the release's own or, when it has none, its release group's (any
+edition of the album), into `covers\cd-<disc ID>.jpg`, which the games show in place of the picture of a CD.
+
+What it finds is kept in `lumen.db` (its `cds` table), so a CD is looked up once and named at once, offline, ever
+after. A disc MusicBrainz doesn't know is matched by its table of contents to a close one, or found as a CD stub
+(album, artist and titles someone entered); one neither knows stays "Music CD", its tracks by number. MusicBrainz's data
+is CC0; the plugin asks it at most once a second, as it asks, naming itself in its User-Agent. Nothing's fetched while
+Settings' "Covers and names online" is No.
 
 lumen_sdl plays the PC's own drive's music CDs (Linux's CD-ROM requests on `/dev/sr0`, or the device
 `$LUMEN_CD_DEVICE` names). lumen_host never reads the drive, so the tests don't see what's in it. On a PC, `$LUMEN_CD`

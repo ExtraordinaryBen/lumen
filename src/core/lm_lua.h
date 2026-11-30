@@ -24,6 +24,9 @@ void lm_lua_closed(struct lm_lua *lua, int page_id);
 /* The plugins' menu entries, for the Settings page, into app->menu. */
 void lm_lua_read_menu(struct lm_lua *lua);
 void lm_lua_menu_select(struct lm_lua *lua, size_t index);
+/* Something plugins may listen for with lumen.on happened: "library" (the games scanned again) or "disc" (what's
+ * in the disc drive changed). */
+void lm_lua_event(struct lm_lua *lua, const char *name);
 /* Runs a chunk of Lua in the plugins' state, as tests do; 0 when it ran without error. */
 int lm_lua_run(struct lm_lua *lua, const char *code, const char *name);
 

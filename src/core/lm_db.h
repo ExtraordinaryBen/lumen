@@ -4,11 +4,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lm_cd.h"
 #include "lm_library.h"
 
 /* lumen.db, Lumen's SQLite database in its folder:
  * - games: the library as last scanned, so start-up doesn't scan again;
- * - titles: what's known about each title ID, its name and icon, from the games' files or from plugins.
+ * - titles: what's known about each title ID, its name and icon, from the games' files or from plugins;
+ * - cds: what's known about each music CD, by its disc ID (lm_cd.h).
  * Lumen runs without it, scanning at each start, when it can't be opened. */
 
 typedef struct lm_db lm_db;
@@ -38,6 +40,11 @@ int lm_db_set_title(lm_db *db, uint32_t title_id, const char *name, lm_title_sou
 /* The title's icon, malloc'd; NULL when there's none. */
 unsigned char *lm_db_title_icon(lm_db *db, uint32_t title_id, size_t *icon_bytes);
 long lm_db_title_count(lm_db *db);
+
+/* A music CD's details, by info->disc_id; 0 when they're known. */
+int lm_db_cd(lm_db *db, const char *disc_id, lm_cd_info *info);
+/* Stores a music CD's details, replacing what was known; 0 on success. */
+int lm_db_set_cd(lm_db *db, const lm_cd_info *info);
 
 /* The player's favorite games, by the path of the file each launches. */
 int lm_db_is_favorite(lm_db *db, const char *path);

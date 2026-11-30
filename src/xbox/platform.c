@@ -203,7 +203,7 @@ static uint32_t cd_device(void)
 	return object;
 }
 
-int lm_cd_tracks(lm_cd_track *tracks, int max)
+int lm_cd_read_toc(lm_cd_toc *out)
 {
 	const uint32_t device = cd_device();
 	if (device == 0)
@@ -223,22 +223,27 @@ int lm_cd_tracks(lm_cd_track *tracks, int max)
 		free(toc);
 		return -1;
 	}
-	/* Each entry's start, and the lead-out's after the last, give each track's length. */
+	/* Each entry's start in minutes, seconds and sectors; the lead-out's after the last track's. */
+	memset(out, 0, sizeof *out);
+	out->first = toc->first_track;
+	out->last = toc->last_track;
 	const int entries = toc->last_track - toc->first_track + 1;
-	int count = 0;
-	for (int i = 0; i < entries && i + 1 < TOC_ENTRIES && count < max; i++) {
-		const uint8_t *a = toc->tracks[i].address, *b = toc->tracks[i + 1].address;
+	for (int i = 0; i <= entries && i < TOC_ENTRIES; i++) {
+		const uint8_t *a = toc->tracks[i].address;
 		const int32_t start = (a[1] * 60 + a[2]) * 75 + a[3] - MSF_START;
-		const int32_t end = (b[1] * 60 + b[2]) * 75 + b[3] - MSF_START;
-		if ((toc->tracks[i].control_adr & CONTROL_DATA) || start < 0 || end <= start)
+		if (start < 0)
 			continue;
-		tracks[count].number = toc->tracks[i].number;
-		tracks[count].start = (uint32_t)start;
-		tracks[count].sectors = (uint32_t)(end - start);
-		count++;
+		if (i == entries) {
+			out->leadout = (uint32_t)start;
+		} else if (out->count < LM_CD_MAX_TRACKS) {
+			out->tracks[out->count].number = toc->tracks[i].number;
+			out->tracks[out->count].data = (toc->tracks[i].control_adr & CONTROL_DATA) != 0;
+			out->tracks[out->count].start = (uint32_t)start;
+			out->count++;
+		}
 	}
 	free(toc);
-	return count;
+	return out->count > 0 ? 0 : -1;
 }
 
 int lm_cd_read(uint32_t sector, uint32_t count, void *out)

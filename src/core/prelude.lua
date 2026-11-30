@@ -16,6 +16,10 @@ local lumen = {
 	mkdir = C.mkdir,
 	rescan = C.rescan,
 	gameshare = C.gameshare,
+	setting = C.setting,
+	disc = C.disc,
+	set_disc_info = C.set_disc_info,
+	art_changed = C.art_changed,
 }
 
 -- The plugin whose code is running, so a callback's errors are put down to the plugin that registered it.
@@ -332,6 +336,22 @@ end
 
 function lumen._closed(id)
 	pages[id] = nil
+end
+
+-- Events: what plugins listen for with lumen.on, which Lumen sends with lumen._event.
+
+local listeners = {}
+
+function lumen.on(name, fn)
+	assert(type(name) == "string" and type(fn) == "function", "lumen.on needs an event's name and a function")
+	listeners[name] = listeners[name] or {}
+	table.insert(listeners[name], { fn = fn, plugin = current })
+end
+
+function lumen._event(name)
+	for _, listener in ipairs(listeners[name] or {}) do
+		call(listener.plugin, listener.fn)
+	end
 end
 
 -- The menu: entries plugins add to the Settings page, above Lumen's own.

@@ -200,8 +200,9 @@ static void fill_games(lm_app *app, lm_page *page)
 		char tracks[32] = "";
 		if (game->tracks)
 			snprintf(tracks, sizeof tracks, "%d track%s", game->tracks, game->tracks == 1 ? "" : "s");
-		const char *parts[] = { app->show_all && game->favorite ? "favorite" : "",
-			game->tracks ? "Music CD" : lm_game_kind_label(game->kind), tracks, disc, title_id };
+		const int cd = strcmp(game->path, LM_MUSIC_CD_PATH) == 0;
+		const char *parts[] = { app->show_all && game->favorite ? "favorite" : "", cd ? app->cd.artist : "",
+			cd ? "Music CD" : lm_game_kind_label(game->kind), tracks, disc, title_id };
 		for (size_t p = 0; p < sizeof parts / sizeof parts[0]; p++)
 			if (parts[p][0])
 				append_part(detail, sizeof detail, parts[p]);
@@ -405,6 +406,8 @@ void lm_app_rescan(lm_app *app)
 	lm_app_notify(app, text);
 	library_changed(app);
 	refresh_system(app);
+	if (app->lua)
+		lm_lua_event(app->lua, "library");
 }
 
 int lm_app_set_title(lm_app *app, uint32_t title_id, const char *name)
@@ -751,20 +754,49 @@ void lm_app_gameshare_apply(lm_app *app)
 	}
 }
 
+/* The music CD in the library, named as its details have it. */
+static void set_cd_game(lm_app *app, int tracks)
+{
+	lm_game game;
+	memset(&game, 0, sizeof game);
+	snprintf(game.path, sizeof game.path, "%s", LM_MUSIC_CD_PATH);
+	snprintf(game.dir, sizeof game.dir, "%s", lm_disc_root());
+	snprintf(game.folder, sizeof game.folder, "Music CD");
+	snprintf(game.given_name, sizeof game.given_name, "%s", app->cd.album[0] ? app->cd.album : "Music CD");
+	game.tracks = tracks;
+	lm_library_set_disc(&app->library, &game);
+}
+
+void lm_app_set_cd_info(lm_app *app, const lm_cd_info *info)
+{
+	if (app->db && lm_db_set_cd(app->db, info) != 0)
+		lm_log("db: the CD's details couldn't be saved");
+	if (strcmp(info->disc_id, app->cd.disc_id) != 0)
+		return;
+	app->cd = *info;
+	lm_log("disc: %s is %s by %s", info->disc_id, info->album, info->artist);
+	int tracks = 0;
+	for (size_t i = 0; i < app->library.count; i++)
+		if (strcmp(app->library.games[i].path, LM_MUSIC_CD_PATH) == 0)
+			tracks = app->library.games[i].tracks;
+	set_cd_game(app, tracks);
+	library_changed(app);
+	lm_music_disc_changed(app);
+	app->art_version++;
+}
+
 /* What's in the disc drive changed: its game put in the library, or taken out, and a notification. */
 static void disc_changed(lm_app *app, const lm_disc_info *info)
 {
 	const int had = app->disc_kind != LM_DISC_NONE;
 	app->disc_kind = info->kind;
+	memset(&app->cd, 0, sizeof app->cd);
 	if (info->kind == LM_DISC_AUDIO) {
-		lm_game game;
-		memset(&game, 0, sizeof game);
-		snprintf(game.path, sizeof game.path, "%s", LM_MUSIC_CD_PATH);
-		snprintf(game.dir, sizeof game.dir, "%s", lm_disc_root());
-		snprintf(game.folder, sizeof game.folder, "Music CD");
-		snprintf(game.given_name, sizeof game.given_name, "Music CD");
-		game.tracks = info->track_count;
-		lm_library_set_disc(&app->library, &game);
+		snprintf(app->cd.disc_id, sizeof app->cd.disc_id, "%s", info->disc_id);
+		lm_log("disc: music CD %s, toc %s", info->disc_id, info->toc_text);
+		if (app->db && info->disc_id[0] && lm_db_cd(app->db, info->disc_id, &app->cd) == 0)
+			lm_log("disc: %s is %s by %s", info->disc_id, app->cd.album, app->cd.artist);
+		set_cd_game(app, info->track_count);
 	} else if (info->kind == LM_DISC_360 || info->kind == LM_DISC_XBOX) {
 		lm_game game;
 		memset(&game, 0, sizeof game);
@@ -783,6 +815,8 @@ static void disc_changed(lm_app *app, const lm_disc_info *info)
 	}
 	library_changed(app);
 	lm_music_disc_changed(app);
+	if (app->lua)
+		lm_lua_event(app->lua, "disc");
 	char text[LM_LABEL_BYTES + 16];
 	if (info->kind == LM_DISC_360 || info->kind == LM_DISC_XBOX)
 		snprintf(text, sizeof text, "Disc: %s", app->library.games[0].name);

@@ -56,19 +56,27 @@ enum { LM_AUDIO_RATE = 48000 };
 int lm_audio_open(void);
 void lm_audio_write(const float *frames, size_t count);
 void lm_audio_close(void);
-/* Music CDs in the disc drive. A sector of CD audio is 2352 bytes, 1/75 s of 44.1 kHz 16-bit stereo, little-endian;
- * sectors are counted from the disc's start. lm_cd_tracks fills tracks with the disc's audio tracks, in order, and
- * returns how many (0 for a disc without any), or -1 when there's no CD to read; lm_cd_read reads count sectors from
- * sector into out, 0 when it could. Either may take a while, so they're called from threads of their own: the disc's
- * watcher and the music player's. The console's drive through the kernel's CD-ROM requests; on a PC, the image in the
- * folder $LUMEN_CD names (tests/run_host.sh, "Music CDs"). */
+/* CDs in the disc drive. A sector of CD audio is 2352 bytes, 1/75 s of 44.1 kHz 16-bit stereo, little-endian;
+ * sectors are counted from the disc's start. lm_cd_read_toc reads the disc's table of contents, 0 when there's a CD
+ * to read; lm_cd_read reads count sectors from sector into out, 0 when it could. Either may take a while, so they're
+ * called from threads of their own: the disc's watcher and the music player's. The console's drive through the
+ * kernel's CD-ROM requests; on a PC, the image in the folder $LUMEN_CD names (tests/run_host.sh, "Music CDs"), or in
+ * lumen_sdl the PC's drive. lm_cd.h makes the music tracks and the disc's MusicBrainz ID of it. */
 enum { LM_CD_SECTOR = 2352, LM_CD_MAX_TRACKS = 99, LM_CD_FRAMES_PER_SECTOR = LM_CD_SECTOR / 4 };
-typedef struct lm_cd_track {
-	uint8_t number;
-	uint32_t start;
-	uint32_t sectors;
-} lm_cd_track;
-int lm_cd_tracks(lm_cd_track *tracks, int max);
+typedef struct lm_cd_toc {
+	/* The first and last tracks' numbers, and the sector after the last track: the lead-out. */
+	uint8_t first;
+	uint8_t last;
+	uint32_t leadout;
+	int count;
+	struct {
+		uint8_t number;
+		/* A data track, not music. */
+		uint8_t data;
+		uint32_t start;
+	} tracks[LM_CD_MAX_TRACKS];
+} lm_cd_toc;
+int lm_cd_read_toc(lm_cd_toc *toc);
 int lm_cd_read(uint32_t sector, uint32_t count, void *out);
 /* Temperatures in degrees Celsius: the CPU, the GPU, the memory and the board; 0 when read, -1 when this platform
  * can't yet. */

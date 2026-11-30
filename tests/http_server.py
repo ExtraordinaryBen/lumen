@@ -6,8 +6,12 @@ file once both listen. Runs until killed.
 Paths: /hello (a body and an X-Test header), /echo (the method, the X-Thing header and the body back), /missing
 (404), /redirect (302 to /hello), /big (64 KB), /slow (answers after 5 s), /file (a small binary file); /dump/, laid
 out as the archive of XboxUnity's covers is, for plugins/covers: 58410001 has two covers, the official one 76 a PNG;
-4C410099 has none; 584111F0's one cover isn't an image; any other title isn't there."""
+4C410099 has none; 584111F0's one cover isn't an image; 415607E1's listing names it "Locked Away"; any other title
+isn't there. /mb/ws/2/discid/<disc ID>, as MusicBrainz answers for a disc, for plugins/cdinfo: any disc is "Test Album"
+by "Test Band & Friends", two tracks, its release with no cover of its own but its release group's, at
+/caa/release-group/rg-1/front-500, a redirect to a green PNG; /mb/agent, the User-Agent the last lookup came with."""
 import http.server
+import json
 import os
 import ssl
 import sys
@@ -28,11 +32,23 @@ def png(width, height, rgb):
             chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-def listing(title_id, covers):
+def listing(title_id, covers, name=""):
     return ("[" + ",".join(
-        f'{{"titleid":"{title_id}","official":{official},"rating":{rating},'
+        f'{{"titleid":"{title_id}","name":"{name}","official":{official},"rating":{rating},'
         f'"url":"http:\\/\\/XboxUnity.net\\/api\\/boxart\\/{cover}","uploaddate":"{date}"}}'
         for cover, official, rating, date in covers) + "]").encode()
+
+
+def disc_lookup(disc_id):
+    return json.dumps({"id": disc_id, "releases": [{
+        "id": "rel-1", "title": "Test Album", "date": "2001-05-06",
+        "artist-credit": [{"name": "Test Band", "joinphrase": " & "}, {"name": "Friends", "joinphrase": ""}],
+        "cover-art-archive": {"front": False}, "release-group": {"id": "rg-1"},
+        "media": [{"discs": [{"id": disc_id}], "track-count": 2, "tracks": [
+            {"position": 1, "title": "First Song"}, {"position": 2, "title": "Second Song"}]}]}]}).encode()
+
+
+last_agent = ["none"]
 
 
 DUMP = {
@@ -43,6 +59,9 @@ DUMP = {
     "/dump/4C410099.json": b"[]",
     "/dump/584111F0.json": listing("584111F0", [(5, "true", '"4"', "2015-01-01 00:00:00")]),
     "/dump/584111F0/5/front.png": b"<html>not an image</html>",
+    "/dump/415607E1.json": listing("415607E1", [(3, "true", '"5"', "2012-01-01 00:00:00")], "Locked Away"),
+    "/dump/415607E1/3/front.png": png(5, 7, (30, 200, 30)),
+    "/caa/img/rg-1.png": png(5, 5, (0, 200, 0)),
 }
 
 
@@ -78,6 +97,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send(200, b"late")
         elif self.path == "/file":
             self.send(200, FILE, [("Content-Type", "application/octet-stream")])
+        elif self.path.startswith("/mb/ws/2/discid/"):
+            last_agent[0] = self.headers.get("User-Agent", "")
+            self.send(200, disc_lookup(self.path.split("/")[-1].split("?")[0]), [("Content-Type", "application/json")])
+        elif self.path == "/mb/agent":
+            self.send(200, last_agent[0].encode())
+        elif self.path == "/caa/release-group/rg-1/front-500":
+            self.send(307, b"", [("Location", "/caa/img/rg-1.png")])
         elif self.path in DUMP:
             self.send(200, DUMP[self.path])
         else:

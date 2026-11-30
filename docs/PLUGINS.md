@@ -14,7 +14,8 @@ a notification, and listed on the Plugins page; they never take the dashboard do
 ## Lua
 
 Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` reaches every drive: `game:\`,
-`hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib\` beside `lumen.xex`.
+`hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib\` beside `lumen.xex`, which has LuaSocket's and `json` (`require("json").decode(text)`:
+JSON as Lua values, null as nil).
 
 ## The lumen table
 
@@ -35,6 +36,11 @@ Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` r
 | `lumen.list(path)` | a folder: `{ { name, dir = true/false, size }, ... }`, or nil and why |
 | `lumen.mkdir(path)` | makes a folder (its parent must be there); true when it's there, made or as it was, or nil and why |
 | `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't. While the Guide is open it waits for it to close, as ending under it hangs the console |
+| `lumen.setting(key)` | a setting's value as `lumen.ini` has it, `"yes"` for `online`, or nil for a key that isn't one. A plugin fetching from the internet by itself waits while `online` is `"no"` |
+| `lumen.on(event, fn)` | `fn()` when it happens: `"library"`, the games scanned again; `"disc"`, what's in the disc drive changed |
+| `lumen.disc()` | what's in the disc drive, or nil: `{ kind = "xbox360" \| "xbox" \| "other" \| "audio" }`; a game's `path` and `title_id`; a music CD's `disc_id` (MusicBrainz's), `toc` (as MusicBrainz's `toc` parameter takes it) and `tracks`, and its `album` and `artist` once they're known |
+| `lumen.set_disc_info(disc_id, info)` | a music CD's details, `{ album, artist, year, release, tracks = { titles } }`: kept in `lumen.db` and shown at once, in the games, Music and Now Playing |
+| `lumen.art_changed()` | covers may have changed (a plugin wrote some in `covers\`): the games look for them again |
 | `lumen.menu(label, fn)` | adds an entry to Settings (Start on the games), above Lumen's own; `fn()` runs when it's chosen |
 
 ### HTTP and HTTPS
@@ -181,8 +187,12 @@ and the Lua modules (`socket.http`, `socket.url`, `ltn12`, `mime`). On the conso
 
 ## Bundled plugins
 
-- **covers**: "Fetch covers" in Settings fetches a cover for each game without one, through `lumen.http`, from
-  the archive.org copy of XboxUnity's covers (docs/UI.md, "Covers").
+- **cdinfo**: a music CD's album, artist, year and track titles from MusicBrainz, by its disc ID, as it goes in, and
+  its cover from the Cover Art Archive (docs/MUSIC.md, "Names and covers"), unless `online` is `no`.
+- **covers**: a cover for each game without one, and a name for each title nothing else names (retail games, whose
+  `.xex` is encrypted), through `lumen.http`, from the archive.org copy of XboxUnity's covers (docs/UI.md, "Covers"):
+  by itself a few seconds after start, after a scan and as a disc goes in, unless `online` is `no`; "Fetch covers" in
+  Settings runs it on a page that shows each title.
 - **gameshare**: Game Share's UI, "Game Share" in Settings (docs/GAMESHARE.md): the games other consoles on the LAN
   share, downloading one (from every console that has it at once) with its progress, the consoles found, and this
   console's shared games. Lumen's node does the work; the plugin drives its control API at `lumen.gameshare().api`.

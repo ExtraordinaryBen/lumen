@@ -710,6 +710,55 @@ end)' real:1500
 	runpkg real:800 pixel:640,326
 	# (200, 30, 30) as DXT1 keeps it, in 5, 6 and 5 bits.
 	check "and the cover shows on the games' covers" bash -c "grep -qE '^pixel 640,326 = FFC[0-9A-F]1[0-9A-F][12][0-9A-F]' '$WORK/out'"
+
+	# Fetched by themselves (the "Covers and names online" setting, Yes unless lumen.ini says no): plugins/covers names a
+	# title nothing else names, an encrypted .xex's, and fetches its cover; a title the copy has nothing for is left a
+	# while before it's asked about again.
+	AUTO="$WORK/auto"
+	mkdir -p "$AUTO/plugins/covers" "$AUTO/games/locked" "$AUTO/games/empty"
+	cp -r "$DIST/lib" "$DIST/ui" "$AUTO/"
+	cp "$DIST/plugins/covers/main.lua" "$AUTO/plugins/covers/"
+	echo "$H/dump/" >"$AUTO/plugins/covers/source.txt"
+	$MAKE_XEX "$AUTO/games/locked/default.xex" 415607E1 "Secret" --encrypted
+	$MAKE_XEX "$AUTO/games/empty/default.xex" 4C410099 "Empty Listing" --encrypted
+	runauto() { HOST_BASE="$AUTO" runlib_base "$@"; }
+	runauto screen real:7000 screen
+	check "covers names a game nothing else names, by itself, from its listing" bash -c "grep -qF '[covers] 415607E1 named Locked Away' '$WORK/out' && grep -qE '^\|  Locked Away' '$WORK/out'"
+	check "and fetches its cover" bash -c "grep -qF '[covers] 415607E1 locked fetched cover 3' '$WORK/out' && test -s '$AUTO/covers/415607E1.png'"
+	check "telling what came" has "notify: Covers: 1 fetched, 1 games named"
+	check "a title the copy has nothing for is noted" bash -c "grep -qE '^4C410099 [0-9]+$' '$AUTO/covers/misses.txt'"
+	runauto real:7000
+	check "and isn't asked about again on the next start" lacks "4C410099"
+	check "nor is a title it's named and found a cover for" lacks "415607E1"
+	rm -rf "$AUTO/covers" "$AUTO/lumen.db"
+	printf 'online = no\n' >"$AUTO/lumen.ini"
+	runauto real:7000 screen
+	check "with the setting No, nothing's fetched" bash -c "! grep -qF '[covers]' '$WORK/out' && ! test -e '$AUTO/covers/415607E1.png' && grep -qE '^\|  locked' '$WORK/out'"
+
+	# plugins/cdinfo: a music CD looked up on MusicBrainz (the test server's) by its disc ID, its cover from its release
+	# group's on the Cover Art Archive, through a redirect.
+	CDI="$WORK/cdinfo"
+	mkdir -p "$CDI/plugins/cdinfo" "$CDI/cd" "$CDI/drive"
+	cp -r "$DIST/lib" "$DIST/ui" "$CDI/"
+	cp "$DIST/plugins/cdinfo/main.lua" "$CDI/plugins/cdinfo/"
+	printf 'musicbrainz = http://127.0.0.1:%s/mb/ws/2\ncoverart = http://127.0.0.1:%s/caa\n' "$HTTP_PORT" "$HTTP_PORT" \
+		>"$CDI/plugins/cdinfo/sources.txt"
+	printf '1 audio 0 15000\n2 audio 15000 7500\n' >"$CDI/cd/toc.txt"
+	: >"$CDI/cd/image.bin"
+	runcdi() { LUMEN_DISC="$CDI/drive" LUMEN_CD="$CDI/cd" HOST_BASE="$CDI" runlib_base "$@"; }
+	runcdi real:4500 screen a screen
+	CDI_ID=$(grep -oE 'music CD [A-Za-z0-9._-]{28}' "$WORK/out" | head -1 | cut -d' ' -f3)
+	check "a music CD is looked up by its disc ID as it goes in" bash -c "test -n '$CDI_ID' && grep -qF '[cdinfo] $CDI_ID is Test Album by Test Band & Friends' '$WORK/out'"
+	check "and named in the games, with its artist" bash -c "grep -qE '^\|> Test Album +Test Band & Friends · Music CD · 2 tracks' '$WORK/out'"
+	check "its tracks named on its page" bash -c "grep -qE '^\|  First Song +3:20' '$WORK/out' && grep -qE '^\|  Second Song +1:40' '$WORK/out'"
+	check "its release group's cover fetched, through a redirect" bash -c "grep -qF '[cdinfo] $CDI_ID cover fetched' '$WORK/out' && head -c 4 '$CDI/covers/cd-$CDI_ID.png' | grep -q PNG"
+	check "asking MusicBrainz as Lumen" bash -c "curl -s http://127.0.0.1:$HTTP_PORT/mb/agent | grep -qF 'Lumen/'"
+	runcdi real:4500 screen
+	check "the next time, it's known from lumen.db, without asking" bash -c "grep -qF 'disc: $CDI_ID is Test Album by Test Band & Friends' '$WORK/out' && ! grep -qF '[cdinfo]' '$WORK/out' && grep -qE '^\|> Test Album' '$WORK/out'"
+	rm -rf "$CDI/covers" "$CDI/lumen.db"
+	printf 'online = no\n' >"$CDI/lumen.ini"
+	runcdi real:4500 screen
+	check "with the setting No, a CD isn't looked up" bash -c "! grep -qF '[cdinfo]' '$WORK/out' && grep -qE '^\|> Music CD' '$WORK/out'"
 else
 	echo "SKIP: lumen.http's tests need openssl"
 fi
@@ -881,9 +930,9 @@ image, toc, at = b"", [], 0
 for number in (1, 2):
     pcm = open(os.path.join(cd, "%d.pcm" % number), "rb").read()
     sectors = (len(pcm) + 2351) // 2352
-    image += pcm.ljust(sectors * 2352, b"\0") + b"\0" * 2352 * 10
+    image += pcm.ljust(sectors * 2352, b"\0")
     toc.append("%d audio %d %d" % (number, at, sectors))
-    at += sectors + 10
+    at += sectors
 toc.append("3 data %d 100" % at)
 image += b"\0" * 2352 * 100
 open(os.path.join(cd, "image.bin"), "wb").write(image)
