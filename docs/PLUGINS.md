@@ -28,6 +28,7 @@ Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` r
 | `lumen.now()` | milliseconds since a fixed point, for timing |
 | `lumen.address()` | the console's IP address, or nil |
 | `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package, or `"disc"` for the game in the disc drive, which comes and goes; `path` is the file `lumen.launch` takes, the `default.xex` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
+| `lumen.rescan()` | scans the game folders again, as X on the games does, and returns how many games there are now |
 | `lumen.title(id)` | a title's name from Lumen's database, or nil; `id` is eight hex digits or a number |
 | `lumen.set_title(id, name)` | names a title: stored in `lumen.db`, and the library renamed; true, or nil and why. A name a game's `.xex` or package gives never replaces it |
 | `lumen.list(path)` | a folder: `{ { name, dir = true/false, size }, ... }`, or nil and why |
@@ -181,6 +182,11 @@ and the Lua modules (`socket.http`, `socket.url`, `ltn12`, `mime`). On the conso
 
 - **covers**: "Fetch covers" in Settings fetches a cover for each game without one, through `lumen.http`, from
   the archive.org copy of XboxUnity's covers (docs/UI.md, "Covers").
+- **gameshare**: Game Share's UI, "Game Share" in Settings: the games other consoles on the LAN share, downloading
+  one (from every console that has it at once) with its progress, the consoles found, and this console's shared
+  games. Game Share's node does the work, `ags.xex` (a system DLL, so it shares while a game runs) on the console and
+  `agsd` on a PC, both from aurora-game-share; the plugin drives its control API on `http://127.0.0.1:49702`, or the
+  address `api.txt` in its folder names. A finished download scans the games again (`lumen.rescan`).
 - **hello**: the API in one page: a ticking clock, a notification, a counting task.
 - **netcheck**: tests LuaSocket and `lumen.http` on the console at start-up and logs `PASS`/`FAIL` for each step: UDP
   broadcast, TCP over loopback and over the LAN address, DNS, and HTTPS (a good certificate, and an expired one

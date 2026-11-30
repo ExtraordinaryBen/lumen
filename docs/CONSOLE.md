@@ -92,8 +92,8 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    you have: a folder game, a Games on Demand one, an arcade one and an original Xbox one. Lumen hands a package's
    file to the system's loader as it is, which is untested: if one doesn't start, send the log's
    `launch:` and `exit:` lines and say what the screen did.
-7. **Plugins.** `plugin covers: loaded`, `plugin hello: loaded` and `plugin netcheck: loaded`. Hello shows a clock
-   that ticks each second.
+7. **Plugins.** `plugin covers: loaded`, `plugin gameshare: loaded`, `plugin hello: loaded` and
+   `plugin netcheck: loaded`. Hello shows a clock that ticks each second.
 8. **Sockets.** netcheck logs `PASS:`/`FAIL:` lines a few seconds after start, then `checks: <n> passed, <m> failed`.
    "Network check" in Settings shows the same. These say what XAM's sockets do for a title:
    - `UDP broadcast send`: broadcasts leave the console (Game Share's discovery needs this).
@@ -126,6 +126,14 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     and System's Disc drive row gives its title ID. Choose it: the game should start from the disc. Take it out: "The
     disc is out". Try an original Xbox disc too, which should give its name, and a DVD or data disc ("isn't a game").
     Send the log's `disc:` and `launch:` lines, and say how long the disc took to show.
+15. **Game Share.** Needs Game Share's own service, `ags.xex`, installed as a DashLaunch plugin (aurora-game-share's
+    docs/CONSOLE.md, whose bring-up comes first), and a second console or a PC running `agsd` on the LAN. Game Share
+    in Settings should name this console and count the others; "Games on the network" lists what they share.
+    Download a small game: the progress page counts up, and once it's done a notification says `<name> downloaded`.
+    If Game Share's folder (`Hdd:\Games` by default) is one of System > Game folders, the game is in the games at
+    once; if not, the notification says to add it. If the page says "Game Share isn't running" while `ags.xex` is,
+    XNet may have no loopback: set `http_bind=any` in `Hdd:\AGS\ags.ini`, and the plugin tries the console's own
+    address.
 
 ## Known gaps
 

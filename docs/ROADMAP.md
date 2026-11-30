@@ -40,4 +40,10 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
      (docs/xsdk-plugin-exports.md, a draft for xsdk).
 5. **Game Share** as a plugin: its node as a native plugin and a system DLL for sharing while a game runs, and its
    UI as a Lua page.
+   - Done on a PC, console run pending: the UI, the bundled gameshare plugin, driving the node's control API: the
+     node is `ags.xex`, aurora-game-share's DashLaunch plugin, on the console, and `agsd` on a PC (built for the
+     tests from `../aurora-game-share`, `GAMESHARE_DIR`). Browsing, downloading with progress, stopping, the
+     consoles and the shared games; a finished download is in the games at once when its folder is scanned.
+   - Later: the node in Lumen as a native plugin, for a console without `ags.xex` (it shares only while Lumen runs),
+     once native plugins load on the console; Game Share's folder offered as a game folder.
 6. **Later.** Themes as RCSS stylesheets and RML layouts, title updates, a web interface, a plugin catalogue.

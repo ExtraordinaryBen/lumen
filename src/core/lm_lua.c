@@ -327,6 +327,15 @@ static int c_mkdir(lua_State *L)
 	return 1;
 }
 
+/* rescan(): scans the game folders again, as X on the games does. */
+static int c_rescan(lua_State *L)
+{
+	lm_log("library: rescanned for a plugin");
+	lm_app_rescan(lua_of(L)->app);
+	lua_pushinteger(L, (lua_Integer)lua_of(L)->app->library.count);
+	return 1;
+}
+
 /* native_load(path): a native plugin's table of functions, or nil and why. */
 static int c_native_load(lua_State *L)
 {
@@ -534,6 +543,7 @@ static const luaL_Reg primitives[] = {
 	{ "set_title", c_set_title },
 	{ "list", c_list },
 	{ "mkdir", c_mkdir },
+	{ "rescan", c_rescan },
 	{ "error", c_error },
 	{ "page_push", c_page_push },
 	{ "page_set", c_page_set },
