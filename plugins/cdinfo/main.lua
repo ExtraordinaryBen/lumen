@@ -29,17 +29,26 @@ local covers_dir = lumen.join(lumen.base, "covers")
 local asked = {}
 local last_request = -GAP_MS
 
--- Inside a task: url's response, at most one a second.
+-- Inside a task: url's response, at most one a second. MusicBrainz says 503 when it's asked too often, from here or
+-- from everyone: asked again after 2, 4 and 8 s.
 local function get(url, options)
-	local wait = last_request + GAP_MS - lumen.now()
-	if wait > 0 then
-		lumen.sleep(wait)
-	end
-	last_request = lumen.now()
 	options = options or {}
 	options.headers = { ["User-Agent"] = AGENT, ["Accept"] = "application/json" }
 	options.timeout_ms = options.timeout_ms or 20000
-	return lumen.http(url, options)
+	local response, err
+	for attempt = 1, 4 do
+		local wait = last_request + GAP_MS - lumen.now()
+		if wait > 0 then
+			lumen.sleep(wait)
+		end
+		last_request = lumen.now()
+		response, err = lumen.http(url, options)
+		if not response or response.status ~= 503 or attempt == 4 then
+			break
+		end
+		lumen.sleep(1000 * 2 ^ attempt)
+	end
+	return response, err
 end
 
 local function artist_of(credits)
@@ -180,6 +189,10 @@ local function check()
 		local info, release = lookup(disc)
 		if not info then
 			lumen.log(disc.disc_id, release)
+			-- No answer, rather than an answer of nothing: asked again the next time it goes in.
+			if release ~= "not in MusicBrainz" and release ~= "no release in MusicBrainz matches it" then
+				asked[disc.disc_id] = nil
+			end
 			return
 		end
 		if not disc.album then
