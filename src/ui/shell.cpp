@@ -20,6 +20,7 @@ extern "C" {
 #include "lm_app.h"
 #include "lm_db.h"
 #include "lm_platform.h"
+#include "lm_visual.h"
 }
 
 namespace lumen {
@@ -47,6 +48,41 @@ Rml::String escape(const char* text)
 	}
 	return out;
 }
+
+// <visualizer>: the music's visualizer (src/core/lm_visual.c), its frame made a texture each time it's drawn and
+// stretched over the element, while Now Playing is the top page.
+class Visualizer final : public Rml::Element {
+public:
+	explicit Visualizer(const Rml::String& tag) : Rml::Element(tag) {}
+	static inline lm_app* app = nullptr;
+
+protected:
+	void OnRender() override
+	{
+		const unsigned char* frame = app ? lm_music_visual(app) : nullptr;
+		Rml::RenderManager* render = GetRenderManager();
+		if (!frame || !render)
+			return;
+		std::vector<Rml::byte> pixels(frame, frame + size_t(LM_VISUAL_WIDTH) * LM_VISUAL_HEIGHT * 4);
+		texture = render->MakeCallbackTexture([pixels = std::move(pixels)](const Rml::CallbackTextureInterface& out) {
+			return out.GenerateTexture(pixels, Rml::Vector2i(LM_VISUAL_WIDTH, LM_VISUAL_HEIGHT));
+		});
+		const Rml::Vector2f size = GetBox().GetSize(Rml::BoxArea::Padding);
+		if (size != geometry_size || !geometry) {
+			Rml::Mesh mesh;
+			Rml::MeshUtilities::GenerateQuad(mesh, Rml::Vector2f(0.0f), size, Rml::ColourbPremultiplied(255, 255, 255, 255),
+				Rml::Vector2f(0.0f), Rml::Vector2f(1.0f));
+			geometry = render->MakeGeometry(std::move(mesh));
+			geometry_size = size;
+		}
+		geometry.Render(GetAbsoluteOffset(Rml::BoxArea::Padding), Rml::Texture(texture));
+	}
+
+private:
+	Rml::CallbackTexture texture;
+	Rml::Geometry geometry;
+	Rml::Vector2f geometry_size;
+};
 
 Rml::String id_of(const char* prefix, size_t index)
 {
@@ -159,6 +195,7 @@ struct Shell::State {
 			hint("a", "A", "pause");
 			hint("bumper", "LB RB", "track");
 			hint("bumper", "Left Right", "seek");
+			hint("bumper", "Up Down", "visualizer");
 			hint("x", "X", "shuffle");
 			hint("y", "Y", "stop");
 			hint("b", "B", "back");
@@ -509,8 +546,10 @@ struct Shell::State {
 					SetText("cover-row", "");
 					FillList(page);
 				}
-				if (Rml::Element* content = Get("content"))
+				if (Rml::Element* content = Get("content")) {
 					content->SetClass("covers", covers);
+					content->SetClass("player", page.kind == LM_PAGE_PLAYER);
+				}
 				ShowHints(page);
 				remade = true;
 				settle = true;
@@ -599,6 +638,9 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 		lm_log("ui: the fonts in ui/fonts didn't load");
 		return false;
 	}
+	static Rml::ElementInstancerGeneric<Visualizer> visualizer_instancer;
+	Rml::Factory::RegisterElementInstancer("visualizer", &visualizer_instancer);
+	Visualizer::app = &app;
 	s.context = Rml::CreateContext("main", Rml::Vector2i(width, height));
 	s.document = s.context ? s.context->LoadDocument("ui/shell.rml") : nullptr;
 	if (!s.document) {

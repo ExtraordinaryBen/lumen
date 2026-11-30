@@ -12,6 +12,7 @@
 #include "lm_decoder.h"
 #include "lm_platform.h"
 #include "lm_player.h"
+#include "lm_visual.h"
 
 enum {
 	/* How deep under a music folder albums are looked for: <artist>\<album>\<disc> at most. */
@@ -41,6 +42,7 @@ typedef struct lm_music {
 	album playing;
 	char **titles;
 	lm_player *player;
+	lm_visual *visual;
 	int music_page;
 	int now_page;
 	/* What the pages last showed, to remake them only when it changes. */
@@ -340,6 +342,7 @@ static void fill_now(lm_music *m, lm_page *page, const lm_player_status *s)
 		snprintf(label, sizeof label, "%d track%s", s->count, s->count == 1 ? "" : "s");
 	snprintf(detail, sizeof detail, "%s%s", state_name(s->state), s->shuffle ? " · shuffle" : "");
 	lm_page_add(page, label, detail, LM_ACT_NONE, 0);
+	lm_page_add(page, "Visualizer", m->visual ? lm_visual_preset_name(m->visual) : "", LM_ACT_NONE, 0);
 	if (s->error[0]) {
 		snprintf(label, sizeof label, "A track couldn't play: %s", s->error);
 		lm_page_add(page, label, "", LM_ACT_NONE, 0);
@@ -357,6 +360,8 @@ static void open_now(lm_app *app, lm_music *m)
 		return;
 	page->kind = LM_PAGE_PLAYER;
 	m->now_page = page->id;
+	if (m->visual == NULL)
+		m->visual = lm_visual_open();
 	lm_player_status s;
 	memset(&s, 0, sizeof s);
 	if (m->player)
@@ -507,6 +512,14 @@ int lm_music_press(lm_app *app, lm_page *page, unsigned pressed)
 		lm_player_shuffle(m->player, !s.shuffle);
 	} else if (pressed & LM_IN_Y) {
 		lm_player_stop(m->player);
+	} else if (pressed & (LM_IN_UP | LM_IN_DOWN)) {
+		if (m->visual) {
+			lm_visual_preset(m->visual, (pressed & LM_IN_UP) ? -1 : 1);
+			lm_log("music: visualizer %s", lm_visual_preset_name(m->visual));
+			lm_player_status s;
+			lm_player_status_get(m->player, &s);
+			fill_now(m, page, &s);
+		}
 	} else {
 		return 0;
 	}
@@ -535,6 +548,20 @@ void lm_music_frame(lm_app *app)
 		fill_music(app, m, list);
 }
 
+const unsigned char *lm_music_visual(lm_app *app)
+{
+	lm_music *m = app->music;
+	lm_page *top = lm_app_top(app);
+	if (m == NULL || m->visual == NULL || top == NULL || top->id != m->now_page)
+		return NULL;
+	float samples[LM_VISUAL_SAMPLES];
+	if (m->player)
+		lm_player_samples(m->player, samples, LM_VISUAL_SAMPLES);
+	else
+		memset(samples, 0, sizeof samples);
+	return lm_visual_frame(m->visual, samples, app->now_ms);
+}
+
 void lm_music_stop(lm_app *app)
 {
 	if (app->music == NULL || app->music->player == NULL)
@@ -553,6 +580,7 @@ void lm_music_free(lm_app *app)
 	if (m == NULL)
 		return;
 	lm_player_close(m->player);
+	lm_visual_close(m->visual);
 	free_albums(m);
 	free_album(&m->view);
 	if (m->titles)

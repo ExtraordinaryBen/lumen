@@ -109,6 +109,42 @@ body {
 	background-color: #e8a33c;
 }
 
+/* Now Playing: the visualizer fills the page, the track's rows over its lower left. */
+#visualizer {
+	display: none;
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+	border-radius: 8dp;
+}
+
+#content.player #visualizer {
+	display: block;
+}
+
+#content.player #list {
+	position: absolute;
+	left: 16dp;
+	bottom: 16dp;
+	width: 640dp;
+	height: auto;
+	overflow-y: hidden;
+	padding-right: 0;
+}
+
+#content.player .row,
+#content.player .row.selected {
+	background-color: #0e1420b0;
+	color: #e6edf5;
+	border-radius: 0;
+}
+
+#content.player .row.selected .detail {
+	color: #8a97a8;
+}
+
 #empty {
 	display: none;
 	padding: 8dp 16dp;

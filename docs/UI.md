@@ -35,7 +35,8 @@ The shell finds these by id and fills them; everything else in `shell.rml` and a
 | --- | --- |
 | `path` | the open pages' titles, separated by `›`; the top one in `<span class="here">` |
 | `clock` | the time, `HH:MM` |
-| `content` | gets the classes `covers` (the games as covers) and `empty` (a page without items) |
+| `content` | gets the classes `covers` (the games as covers), `player` (Now Playing) and `empty` (a page without items) |
+| `visualizer` | a `<visualizer>` element, which draws the music's visualizer stretched over its box while Now Playing is the top page; hide it otherwise |
 | `list` | a `div.row#r<n>` per item, each holding `div.label` and `div.detail`; the selected row has `selected` |
 | `empty` | the page's text for when it has no items |
 | `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |

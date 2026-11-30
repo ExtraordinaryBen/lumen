@@ -49,9 +49,10 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
    Lumen's own (docs/MUSIC.md).
    - Done on a PC, console run pending: albums from the music folders (MP3, FLAC, OGG, WAV), played on a thread of
      their own, Now Playing with pause, tracks, seeking, shuffle and stop; stopped as a game starts.
-   - Next: the visualizer, a Milkdrop-style one written for Lumen (waveform, spectrum and a feedback warp). projectM
-     itself can't run on the console (OpenGL only, and its presets' shaders compiled as it runs, where xsdk builds
-     them with the title), though it could in lumen_sdl as a native plugin.
-   - Then: music CDs, which need reading a CD's audio sectors through xsdk (a draft for xsdk, like plugins' exports).
+   - Done on a PC, console run pending: the visualizer, Milkdrop-style and Lumen's own (a feedback warp, the waveform
+     or the spectrum over it), five presets. projectM itself can't run on the console (OpenGL only, and its presets'
+     shaders compiled as it runs, where xsdk builds them with the title), though it could in lumen_sdl as a native
+     plugin.
+   - Next: music CDs, which need reading a CD's audio sectors through xsdk (a draft for xsdk, like plugins' exports).
    - Later: album art on the pages, tags (ID3, Vorbis comments) for titles and artists, music folders chosen on screen.
 7. **Later.** Themes as RCSS stylesheets and RML layouts, title updates, a web interface, a plugin catalogue.

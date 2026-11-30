@@ -800,7 +800,7 @@ if command -v ffmpeg >/dev/null && ffmpeg -hide_banner -encoders 2>/dev/null | g
 	MU="$WORK/music"
 	ALBUM="$MU/music/Test Artist/First Album"
 	mkdir -p "$ALBUM" "$MU/music/Other Band - Second" "$MU/music/Empty" "$MU/games/Game" "$MU/plugins"
-	cp -r "$DIST/lib" "$MU/"
+	cp -r "$DIST/lib" "$DIST/ui" "$MU/"
 	touch "$MU/games/Game/default.xex"
 	tone() { ffmpeg -loglevel error -f lavfi -i "sine=frequency=$1:duration=2" "${@:2}"; }
 	tone 440 -ar 44100 "$ALBUM/01 - Sine Wave.wav"
@@ -859,6 +859,14 @@ PY
 	check "with the album chosen still chosen" bash -c "grep -qE '^\|> First Album' '$WORK/out'"
 	runmu --lua "lumen.after(1500, function() lumen.log('launch', lumen.launch('$MU/games/Game/default.xex')) end)" back down a a real:2000
 	check "the music stops as a game starts" bash -c "grep -qF 'music: stopped, as a game starts' '$WORK/out' && grep -qF 'launched: $MU/games/Game/default.xex' '$WORK/out'"
+
+	# The visualizer: paused, its sound is silence, so Tunnel's ring is round, a quarter of its height across, in a
+	# colour with one channel full; black within it.
+	runmu back down a a real:800 a real:300 pixel:806,371 pixel:640,368 down screen up up screen b pixel:806,371
+	check "Now Playing shows the visualizer, Tunnel's ring drawn" bash -c "grep -qE '^pixel 806,371 = FF(FF....|..FF..|....FF)$' '$WORK/out'"
+	check "over black" has "pixel 640,368 = FF000000"
+	check "down and up change its preset, round the list" bash -c "grep -qE '^\|  Visualizer +Ripple' '$WORK/out' && grep -qE '^\|  Visualizer +Spectrum' '$WORK/out' && grep -qF 'music: visualizer Ripple' '$WORK/out'"
+	check "and it's gone with Now Playing" has "pixel 806,371 = FF0E1420"
 
 	printf 'music = %s\n' "$MU/music/Empty" >"$MU/lumen.ini"
 	runmu back screen

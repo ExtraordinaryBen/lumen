@@ -1,7 +1,8 @@
 # Music
 
 Lumen plays albums ripped to the hard drive or a USB drive, while you browse: the music plays on whichever page is
-open, and stops when a game starts. Music CDs and a visualizer are next (docs/ROADMAP.md, milestone 6).
+open, and stops when a game starts. Now Playing shows it with a visualizer of Lumen's own. Music CDs are next
+(docs/ROADMAP.md, milestone 6).
 
 ## Albums
 
@@ -25,16 +26,41 @@ OGG on a PC and copy the folders over (by FTP, or on a USB drive).
 ## Playing
 
 **Back** on the games, or Settings > **Music**, lists the albums, by artist; an album's page has **Play**, **Shuffle**,
-and its tracks, each playing the album from there. **Now Playing** shows the track, how far it's got, the album and the track number:
+and its tracks, each playing the album from there. **Now Playing** shows the visualizer, and over it the track, how far it's got, the album,
+the track number and the visualizer's preset:
 
 | Button | |
 | --- | --- |
 | A | pause, or play again |
 | LB, RB | the track before (or this one's start, after its first three seconds), the next |
 | Left, Right | back or on ten seconds |
+| Up, Down | the visualizer's preset before, or the next |
 | X | shuffle the tracks after this one, or put them back in order |
 | Y | stop |
 | B | back: the music plays on, and the Music page shows it at its top |
+
+## Visualizer
+
+Lumen's own, after Milkdrop's way of working rather than its code: each frame is the last one warped and faded, with
+the sound drawn over it, so what's drawn leaves trails that the music pushes about. The warp zooms, turns and ripples
+the picture through a 32 by 18 mesh, as Milkdrop's does, and the bass zooms it further each beat (against how loud the
+bass has been lately, so quiet music moves it too). Five presets:
+
+| Preset | |
+| --- | --- |
+| Tunnel | a ring that the waveform bends, falling away into a turning tunnel |
+| Ripple | the waveform across, rippling outward |
+| Bloom | dots round a ring, blooming out and turning |
+| Kaleidoscope | the waveform, its trails mirrored left to right |
+| Spectrum | the spectrum, bass in the middle, mirrored out to the treble, drifting into the middle |
+
+It's drawn in software at 256 by 144 and stretched over the page, so it looks the same on the console, in lumen_sdl and
+in the tests; it takes under a millisecond a frame on a PC, and the console run (docs/CONSOLE.md, step 16) is to say
+what it takes there. It draws only while Now Playing is the top page.
+
+projectM, the open-source Milkdrop, can't run on the console: it draws only through OpenGL, and compiles each preset's
+shaders as it loads them, where xsdk builds shaders with the title. It could run in lumen_sdl, as a native plugin
+(docs/PLUGINS.md), which its licence, the LGPL 2.1, allows as a library loaded apart from Lumen.
 
 ## How it's built
 
@@ -43,6 +69,7 @@ and its tracks, each playing the album from there. **Now Playing** shows the tra
 | The albums and the pages | `src/core/lm_music.c` |
 | The player: a thread decoding the tracks in turn, made stereo at 48 kHz | `src/core/lm_player.c` |
 | The decoders: dr_mp3, dr_flac, dr_wav (`third_party/dr_libs`) and stb_vorbis (`third_party/stb`), public domain | `src/core/lm_decoder.c` |
+| The visualizer | `src/core/lm_visual.c`, and `<visualizer>` in `src/ui/shell.cpp` |
 | The sound: xsdk's audio on the console, SDL's in lumen_sdl, a file in lumen_host | `lm_audio_*` in `src/xbox/platform.c`, `src/host/` |
 
 The player decodes about 23 ms at a time and hands it to the sound, which holds about 43 ms on the console, so a pause

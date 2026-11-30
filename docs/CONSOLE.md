@@ -145,7 +145,9 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     Play one: it should be heard from the front speakers within a moment, and Now Playing's time counts up. Try A
     (pause, and again), RB and LB, Right and Left, X and Y, then B back to the games while it plays: it should play
     on without stutters while Lumen draws. Start a game while it plays: the log says `music: stopped, as a game
-    starts`. Send the `music:` and `audio:` lines, and say whether it ever stuttered, and on which format.
+    starts`. On Now Playing the visualizer should move with the music; try each preset (Up, Down), and leave it on
+    Now Playing for a minute so the log's `frames:` line shows what it costs. Send the `music:` and `audio:` lines,
+    and say whether the sound ever stuttered, and on which format.
 
 ## Known gaps
 
