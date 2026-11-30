@@ -5,7 +5,8 @@
 #include <stdint.h>
 
 /* A music file read as samples: MP3 (dr_mp3), FLAC (dr_flac), WAV (dr_wav) and Ogg Vorbis (stb_vorbis), by what its
- * name ends in. Frames are interleaved floats from -1 to 1, one sample per channel. */
+ * name ends in; or a music CD's track, "cdda:<its number>", read from the drive (lm_cd_read in lm_platform.h).
+ * Frames are interleaved floats from -1 to 1, one sample per channel. */
 
 typedef struct lm_decoder lm_decoder;
 

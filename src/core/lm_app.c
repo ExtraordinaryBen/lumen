@@ -329,6 +329,8 @@ static void open_system(lm_app *app)
 		snprintf(text, sizeof text, "no disc");
 	else if (disc.kind == LM_DISC_OTHER)
 		snprintf(text, sizeof text, "a disc that isn't a game");
+	else if (disc.kind == LM_DISC_AUDIO)
+		snprintf(text, sizeof text, "a music CD, %d track%s", disc.track_count, disc.track_count == 1 ? "" : "s");
 	else
 		snprintf(text, sizeof text, "%s game, %08X", disc.kind == LM_DISC_360 ? "an Xbox 360" : "an original Xbox",
 			(unsigned)disc.title_id);
@@ -760,11 +762,15 @@ static void disc_changed(lm_app *app, const lm_disc_info *info)
 		lm_library_set_disc(&app->library, NULL);
 	}
 	library_changed(app);
+	lm_music_disc_changed(app);
 	char text[LM_LABEL_BYTES + 16];
 	if (info->kind == LM_DISC_360 || info->kind == LM_DISC_XBOX)
 		snprintf(text, sizeof text, "Disc: %s", app->library.games[0].name);
 	else if (info->kind == LM_DISC_OTHER)
 		snprintf(text, sizeof text, "The disc in the drive isn't a game");
+	else if (info->kind == LM_DISC_AUDIO)
+		snprintf(text, sizeof text, "Music CD: %d track%s, in Music", info->track_count,
+			info->track_count == 1 ? "" : "s");
 	else if (had)
 		snprintf(text, sizeof text, "The disc is out");
 	else

@@ -236,3 +236,50 @@ void lm_audio_close(void)
 		fclose(audio_out);
 	audio_out = NULL;
 }
+
+/* A music CD's image: $LUMEN_CD names a folder holding toc.txt, a line per track ("<number> audio|data <first sector>
+ * <sectors>"), and image.bin, the disc's sectors from the first, LM_CD_SECTOR bytes each. */
+static int cd_path(char *path, size_t bytes, const char *name)
+{
+	const char *folder = getenv("LUMEN_CD");
+	if (folder == NULL || folder[0] == '\0')
+		return -1;
+	return snprintf(path, bytes, "%s/%s", folder, name) < (int)bytes ? 0 : -1;
+}
+
+int lm_cd_tracks(lm_cd_track *tracks, int max)
+{
+	char path[512];
+	if (cd_path(path, sizeof path, "toc.txt") != 0)
+		return -1;
+	FILE *toc = fopen(path, "r");
+	if (toc == NULL)
+		return -1;
+	int count = 0;
+	unsigned number, start, sectors;
+	char kind[8];
+	while (count < max && fscanf(toc, "%u %7s %u %u", &number, kind, &start, &sectors) == 4) {
+		if (strcmp(kind, "audio") != 0)
+			continue;
+		tracks[count].number = (uint8_t)number;
+		tracks[count].start = start;
+		tracks[count].sectors = sectors;
+		count++;
+	}
+	fclose(toc);
+	return count;
+}
+
+int lm_cd_read(uint32_t sector, uint32_t count, void *out)
+{
+	char path[512];
+	if (cd_path(path, sizeof path, "image.bin") != 0)
+		return -1;
+	FILE *image = fopen(path, "rb");
+	if (image == NULL)
+		return -1;
+	const int ok = fseeko(image, (off_t)sector * LM_CD_SECTOR, SEEK_SET) == 0 &&
+		fread(out, LM_CD_SECTOR, count, image) == count;
+	fclose(image);
+	return ok ? 0 : -1;
+}

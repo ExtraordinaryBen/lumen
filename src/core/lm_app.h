@@ -89,6 +89,8 @@ typedef enum lm_action {
 	LM_ACT_MUSIC_PLAY,
 	LM_ACT_MUSIC_SHUFFLE,
 	LM_ACT_MUSIC_NOW,
+	/* The music CD in the drive, as an album. */
+	LM_ACT_MUSIC_CD,
 } lm_action;
 
 typedef struct lm_item {

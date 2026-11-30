@@ -53,6 +53,8 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
      or the spectrum over it), five presets. projectM itself can't run on the console (OpenGL only, and its presets'
      shaders compiled as it runs, where xsdk builds them with the title), though it could in lumen_sdl as a native
      plugin.
-   - Next: music CDs, which need reading a CD's audio sectors through xsdk (a draft for xsdk, like plugins' exports).
-   - Later: album art on the pages, tags (ID3, Vorbis comments) for titles and artists, music folders chosen on screen.
+   - Done on a PC, console run pending: music CDs, through the kernel's CD-ROM requests on `\Device\Cdrom0`, which
+     xsdk's imports already reach (`ObReferenceObjectByName`, `IoSynchronousDeviceIoControlRequest`), as Windows numbers
+     them; on a PC, an image of a CD.
+   - Later: CD tracks' names (CD-Text, or a lookup), album art on the pages, tags (ID3, Vorbis comments) for titles and artists, music folders chosen on screen.
 7. **Later.** Themes as RCSS stylesheets and RML layouts, title updates, a web interface, a plugin catalogue.

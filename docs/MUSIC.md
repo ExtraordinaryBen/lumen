@@ -1,8 +1,7 @@
 # Music
 
-Lumen plays albums ripped to the hard drive or a USB drive, while you browse: the music plays on whichever page is
-open, and stops when a game starts. Now Playing shows it with a visualizer of Lumen's own. Music CDs are next
-(docs/ROADMAP.md, milestone 6).
+Lumen plays albums ripped to the hard drive or a USB drive, and music CDs, while you browse: the music plays on
+whichever page is open, and stops when a game starts. Now Playing shows it with a visualizer of Lumen's own.
 
 ## Albums
 
@@ -22,6 +21,21 @@ Files that aren't music (cover art, playlists) are left out.
 
 The console's own dashboard rips CDs to WMA, inside its content store, which Lumen doesn't read: rip to MP3, FLAC or
 OGG on a PC and copy the folders over (by FTP, or on a USB drive).
+
+## Music CDs
+
+A music CD in the drive is told ("Music CD: 12 tracks, in Music") and shows first in Music, as an album of its tracks,
+named by number, with their lengths. It plays as any album does, read from the disc as it plays; taken out, the
+music stops. A CD with music tracks besides its data plays its music tracks. System's Disc drive row says it's there.
+
+Lumen reads the disc's table of contents and its audio sectors through the kernel's CD-ROM requests on
+`\Device\Cdrom0` (`lm_cd_tracks` and `lm_cd_read`, `src/xbox/platform.c`), numbered and laid out as Windows' CD-ROM
+interface has them, which the console's kernel is taken to share. That's untried on a console (docs/CONSOLE.md,
+step 17). Tracks' names (CD-Text, or an online lookup) are for later.
+
+On a PC, `$LUMEN_CD` names a folder holding an image of a CD: `image.bin`, its sectors from the first, 2352 bytes each,
+and `toc.txt`, a line per track, `<number> audio|data <first sector> <sectors>`; `$LUMEN_DISC` has to name a folder too,
+for the drive. The tests make one (tests/run_host.sh, "Music CDs").
 
 ## Playing
 
@@ -70,6 +84,7 @@ shaders as it loads them, where xsdk builds shaders with the title. It could run
 | The player: a thread decoding the tracks in turn, made stereo at 48 kHz | `src/core/lm_player.c` |
 | The decoders: dr_mp3, dr_flac, dr_wav (`third_party/dr_libs`) and stb_vorbis (`third_party/stb`), public domain | `src/core/lm_decoder.c` |
 | The visualizer | `src/core/lm_visual.c`, and `<visualizer>` in `src/ui/shell.cpp` |
+| Music CDs: the disc watcher's table of contents, the decoder's `cdda:<track>` | `src/core/lm_disc.c`, `lm_decoder.c`, `lm_cd_*` in `src/xbox/platform.c` and `src/host/platform.c` |
 | The sound: xsdk's audio on the console, SDL's in lumen_sdl, a file in lumen_host | `lm_audio_*` in `src/xbox/platform.c`, `src/host/` |
 
 The player decodes about 23 ms at a time and hands it to the sound, which holds about 43 ms on the console, so a pause

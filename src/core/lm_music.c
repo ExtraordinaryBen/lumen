@@ -10,6 +10,7 @@
 
 #include "lm_app.h"
 #include "lm_decoder.h"
+#include "lm_disc.h"
 #include "lm_platform.h"
 #include "lm_player.h"
 #include "lm_visual.h"
@@ -27,9 +28,12 @@ typedef struct album {
 	char name[LM_LABEL_BYTES];
 	char artist[LM_LABEL_BYTES];
 	char dir[LM_PATH_BYTES];
-	/* The music files' names, sorted. */
+	/* The music files' names, sorted; for a music CD, its tracks as "cdda:<number>". */
 	char **files;
 	size_t count;
+	/* A music CD, and its tracks' lengths in seconds. */
+	int cd;
+	uint32_t *seconds;
 } album;
 
 typedef struct lm_music {
@@ -87,6 +91,7 @@ static void free_album(album *a)
 	for (size_t i = 0; i < a->count; i++)
 		free(a->files[i]);
 	free(a->files);
+	free(a->seconds);
 	memset(a, 0, sizeof *a);
 }
 
@@ -96,9 +101,19 @@ static int copy_album(album *to, const album *from)
 	memcpy(to->name, from->name, sizeof to->name);
 	memcpy(to->artist, from->artist, sizeof to->artist);
 	memcpy(to->dir, from->dir, sizeof to->dir);
+	to->cd = from->cd;
 	to->files = calloc(from->count ? from->count : 1, sizeof *to->files);
 	if (to->files == NULL)
 		return -1;
+	if (from->seconds) {
+		to->seconds = calloc(from->count ? from->count : 1, sizeof *to->seconds);
+		if (to->seconds == NULL) {
+			free(to->files);
+			to->files = NULL;
+			return -1;
+		}
+		memcpy(to->seconds, from->seconds, from->count * sizeof *to->seconds);
+	}
 	for (size_t i = 0; i < from->count; i++) {
 		to->files[i] = strdup(from->files[i]);
 		if (to->files[i] == NULL) {
@@ -259,6 +274,29 @@ static void track_title(char *out, size_t bytes, const char *file)
 	snprintf(out, bytes, "%.*s", length, start);
 }
 
+/* A music CD's track's title, from "cdda:<number>". */
+static void cd_title(char *out, size_t bytes, const char *file)
+{
+	snprintf(out, bytes, "Track %ld", strtol(file + 5, NULL, 10));
+}
+
+static void album_title(const album *a, size_t i, char *out, size_t bytes)
+{
+	if (a->cd)
+		cd_title(out, bytes, a->files[i]);
+	else
+		track_title(out, bytes, a->files[i]);
+}
+
+/* The music CD in the drive, or 0 tracks. */
+static int disc_tracks(lm_app *app, lm_disc_info *disc)
+{
+	memset(disc, 0, sizeof *disc);
+	if (app->disc)
+		lm_disc_current(app->disc, disc);
+	return disc->kind == LM_DISC_AUDIO ? disc->track_count : 0;
+}
+
 static void format_time(char *out, size_t bytes, uint64_t ms)
 {
 	const unsigned seconds = (unsigned)(ms / 1000);
@@ -296,6 +334,14 @@ static void fill_music(lm_app *app, lm_music *m, lm_page *page)
 			snprintf(label, sizeof label, "Now playing: %s", playing_title(m, &s));
 			lm_page_add(page, label, state_name(s.state), LM_ACT_MUSIC_NOW, 0);
 		}
+	}
+	lm_disc_info *disc = malloc(sizeof *disc);
+	const int cd_tracks = disc ? disc_tracks(app, disc) : 0;
+	free(disc);
+	if (cd_tracks > 0) {
+		char detail[32];
+		snprintf(detail, sizeof detail, "%d track%s", cd_tracks, cd_tracks == 1 ? "" : "s");
+		lm_page_add(page, "Music CD", detail, LM_ACT_MUSIC_CD, 0);
 	}
 	for (size_t i = 0; i < m->count; i++) {
 		const album *a = &m->albums[i];
@@ -371,13 +417,9 @@ static void open_now(lm_app *app, lm_music *m)
 	m->shown_second = s.position_ms / 1000;
 }
 
-static void open_album(lm_app *app, lm_music *m, size_t index)
+/* The album in m->view, on a page of its own. */
+static void show_view(lm_app *app, lm_music *m)
 {
-	if (index >= m->count)
-		return;
-	free_album(&m->view);
-	if (copy_album(&m->view, &m->albums[index]) != 0)
-		return;
 	lm_page *page = lm_app_push_page(app, m->view.name, 0);
 	if (page == NULL)
 		return;
@@ -385,11 +427,55 @@ static void open_album(lm_app *app, lm_music *m, size_t index)
 	lm_page_add(page, "Play", m->view.artist, LM_ACT_MUSIC_PLAY, 0);
 	lm_page_add(page, "Shuffle", "", LM_ACT_MUSIC_SHUFFLE, 0);
 	for (size_t i = 0; i < m->view.count; i++) {
-		char title[LM_LABEL_BYTES], number[16];
-		track_title(title, sizeof title, m->view.files[i]);
-		snprintf(number, sizeof number, "%u", (unsigned)i + 1);
-		lm_page_add(page, title, number, LM_ACT_MUSIC_PLAY, (int)i);
+		char title[LM_LABEL_BYTES], detail[32];
+		album_title(&m->view, i, title, sizeof title);
+		if (m->view.seconds)
+			format_time(detail, sizeof detail, (uint64_t)m->view.seconds[i] * 1000);
+		else
+			snprintf(detail, sizeof detail, "%u", (unsigned)i + 1);
+		lm_page_add(page, title, detail, LM_ACT_MUSIC_PLAY, (int)i);
 	}
+}
+
+static void open_album(lm_app *app, lm_music *m, size_t index)
+{
+	if (index >= m->count)
+		return;
+	free_album(&m->view);
+	if (copy_album(&m->view, &m->albums[index]) != 0)
+		return;
+	show_view(app, m);
+}
+
+/* The music CD in the drive as an album: its tracks, and their lengths from its table of contents. */
+static void open_cd(lm_app *app, lm_music *m)
+{
+	lm_disc_info *disc = malloc(sizeof *disc);
+	const int count = disc ? disc_tracks(app, disc) : 0;
+	free_album(&m->view);
+	if (count > 0) {
+		m->view.files = calloc((size_t)count, sizeof *m->view.files);
+		m->view.seconds = calloc((size_t)count, sizeof *m->view.seconds);
+	}
+	if (count <= 0 || m->view.files == NULL || m->view.seconds == NULL) {
+		free_album(&m->view);
+		free(disc);
+		lm_app_notify(app, "The music CD is out");
+		return;
+	}
+	snprintf(m->view.name, sizeof m->view.name, "Music CD");
+	m->view.cd = 1;
+	for (int i = 0; i < count; i++) {
+		char file[16];
+		snprintf(file, sizeof file, "cdda:%u", (unsigned)disc->tracks[i].number);
+		m->view.files[i] = strdup(file);
+		if (m->view.files[i] == NULL)
+			break;
+		m->view.seconds[i] = disc->tracks[i].sectors / 75;
+		m->view.count++;
+	}
+	free(disc);
+	show_view(app, m);
 }
 
 /* The album whose page is open, played from track first; shuffled, from a random one. */
@@ -414,10 +500,12 @@ static void play_view(lm_app *app, lm_music *m, int first, int shuffle)
 	for (size_t i = 0; i < copy.count; i++) {
 		paths[i] = malloc(LM_PATH_BYTES);
 		titles[i] = malloc(LM_LABEL_BYTES);
-		if (paths[i] && lm_path_join(paths[i], LM_PATH_BYTES, copy.dir, copy.files[i]) != 0)
+		if (paths[i] && copy.cd)
+			snprintf(paths[i], LM_PATH_BYTES, "%s", copy.files[i]);
+		else if (paths[i] && lm_path_join(paths[i], LM_PATH_BYTES, copy.dir, copy.files[i]) != 0)
 			paths[i][0] = '\0';
 		if (titles[i])
-			track_title(titles[i], LM_LABEL_BYTES, copy.files[i]);
+			album_title(&copy, i, titles[i], LM_LABEL_BYTES);
 	}
 	int ok = 1;
 	for (size_t i = 0; i < copy.count; i++)
@@ -486,6 +574,10 @@ int lm_music_activate(lm_app *app, lm_page *page, const lm_item *item)
 		if (app->music)
 			open_now(app, app->music);
 		return 1;
+	case LM_ACT_MUSIC_CD:
+		if (app->music)
+			open_cd(app, app->music);
+		return 1;
 	default:
 		return 0;
 	}
@@ -544,6 +636,22 @@ void lm_music_frame(lm_app *app)
 	if (now)
 		fill_now(m, now, &s);
 	lm_page *list = changed ? lm_app_find_page(app, m->music_page) : NULL;
+	if (list)
+		fill_music(app, m, list);
+}
+
+void lm_music_disc_changed(lm_app *app)
+{
+	lm_music *m = app->music;
+	if (m == NULL)
+		return;
+	lm_disc_info *disc = malloc(sizeof *disc);
+	const int cd = disc ? disc_tracks(app, disc) : 0;
+	free(disc);
+	/* The CD that was playing is out. */
+	if (m->playing.cd && cd == 0 && m->player)
+		lm_player_stop(m->player);
+	lm_page *list = lm_app_find_page(app, m->music_page);
 	if (list)
 		fill_music(app, m, list);
 }

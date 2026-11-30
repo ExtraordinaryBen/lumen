@@ -868,6 +868,41 @@ PY
 	check "down and up change its preset, round the list" bash -c "grep -qE '^\|  Visualizer +Ripple' '$WORK/out' && grep -qE '^\|  Visualizer +Spectrum' '$WORK/out' && grep -qF 'music: visualizer Ripple' '$WORK/out'"
 	check "and it's gone with Now Playing" has "pixel 806,371 = FF0E1420"
 
+	# Music CDs: an image of one, $LUMEN_CD, in a drive that $LUMEN_DISC stands for: two audio tracks, 440 Hz for 2 s and
+	# 660 Hz for 1 s, and a data track after them, which isn't music.
+	CD="$MU/cd"
+	mkdir -p "$CD" "$MU/drive"
+	ffmpeg -loglevel error -f lavfi -i "sine=frequency=440:duration=2" -ac 2 -ar 44100 -f s16le "$CD/1.pcm"
+	ffmpeg -loglevel error -f lavfi -i "sine=frequency=660:duration=1" -ac 2 -ar 44100 -f s16le "$CD/2.pcm"
+	python3 - "$CD" <<'PY'
+import os, sys
+cd = sys.argv[1]
+image, toc, at = b"", [], 0
+for number in (1, 2):
+    pcm = open(os.path.join(cd, "%d.pcm" % number), "rb").read()
+    sectors = (len(pcm) + 2351) // 2352
+    image += pcm.ljust(sectors * 2352, b"\0") + b"\0" * 2352 * 10
+    toc.append("%d audio %d %d" % (number, at, sectors))
+    at += sectors + 10
+toc.append("3 data %d 100" % at)
+image += b"\0" * 2352 * 100
+open(os.path.join(cd, "image.bin"), "wb").write(image)
+open(os.path.join(cd, "toc.txt"), "w").write("\n".join(toc) + "\n")
+PY
+	runcd() { LUMEN_DISC="$MU/drive" LUMEN_CD="$CD" runmu "$@"; }
+	runcd real:2500 back screen a screen
+	check "a music CD in the drive is told" has "notify: Music CD: 2 tracks, in Music"
+	check "and is an album, first in Music" bash -c "grep -qE '^\|> Music CD +2 tracks' '$WORK/out'"
+	check "its tracks, with their lengths from its table of contents, the data track left out" bash -c "grep -qE '^\|  Track 1 +0:02' '$WORK/out' && grep -qE '^\|  Track 2 +0:01' '$WORK/out' && ! grep -qE 'Track 3' '$WORK/out'"
+	runcd real:2500 back a a real:4000 screen
+	check "a CD's tracks play in turn, at their pitches" pitches_are '^3\.0 440 440 660$'
+	check "and Now Playing names them" bash -c "grep -qF 'music: playing cdda:1, 44100 Hz, 2 channels' '$WORK/out' && grep -qF 'music: playing cdda:2' '$WORK/out'"
+	runcd --lua "lumen.after(3500, function() os.rename('$CD/toc.txt', '$CD/toc.out') end)" real:2500 back a a real:5000 screen
+	mv "$CD/toc.out" "$CD/toc.txt" 2>/dev/null
+	check "taken out while it plays, the music stops" bash -c "grep -qE '^\|  1 track|^\|  2 tracks +Stopped' '$WORK/out' && grep -qF 'notify: The disc in the drive isn'\''t a game' '$WORK/out'"
+	runcd real:2500 start down down a screen
+	check "System says a music CD is in the drive" bash -c "grep -qE 'Disc drive +a music CD, 2 tracks' '$WORK/out'"
+
 	printf 'music = %s\n' "$MU/music/Empty" >"$MU/lumen.ini"
 	runmu back screen
 	check "no albums says where they go" has "No albums: folders of MP3, FLAC, OGG or WAV files go in $MU/music/Empty"

@@ -157,6 +157,109 @@ void lm_audio_close(void)
 	audio_frame = NULL;
 }
 
+/* Music CDs through \Device\Cdrom0 and the kernel's CD-ROM requests, as Windows' CD-ROM interface (ntddcdrm.h)
+ * numbers and lays them out, which the console's NT-derived kernel is taken to share: unconfirmed until a console run
+ * (docs/CONSOLE.md, step 17). Fields are the console's own byte order; the audio comes as the disc holds it,
+ * little-endian. */
+enum {
+	IOCTL_CDROM_READ_TOC = 0x00024000,
+	IOCTL_CDROM_RAW_READ = 0x0002403E,
+	/* RAW_READ_INFO's TrackMode for audio. */
+	CDDA = 2,
+	/* A TOC's track entries, and a track's control bit for data. */
+	TOC_ENTRIES = 100,
+	CONTROL_DATA = 0x04,
+	/* The first track starts 2 s (150 sectors) into the disc's minutes, seconds and sectors. */
+	MSF_START = 150,
+};
+
+typedef struct {
+	uint8_t length[2];
+	uint8_t first_track;
+	uint8_t last_track;
+	struct {
+		uint8_t reserved;
+		uint8_t control_adr;
+		uint8_t number;
+		uint8_t reserved1;
+		uint8_t address[4];
+	} tracks[TOC_ENTRIES];
+} cdrom_toc;
+
+typedef struct {
+	/* The first sector times 2048, as Windows has it. */
+	uint64_t disk_offset;
+	uint32_t sector_count;
+	uint32_t track_mode;
+} raw_read_info;
+
+static uint32_t cd_device(void)
+{
+	static const char device[] = "\\Device\\Cdrom0";
+	const ANSI_STRING name = { sizeof device - 1, sizeof device, device };
+	uint32_t object = 0;
+	if (ObReferenceObjectByName(&name, 0, IoDeviceObjectType, NULL, &object) < 0)
+		return 0;
+	return object;
+}
+
+int lm_cd_tracks(lm_cd_track *tracks, int max)
+{
+	const uint32_t device = cd_device();
+	if (device == 0)
+		return -1;
+	cdrom_toc *toc = calloc(1, sizeof *toc);
+	uint32_t returned = 0;
+	const NTSTATUS status = toc ? IoSynchronousDeviceIoControlRequest(IOCTL_CDROM_READ_TOC, device, NULL, 0, toc,
+		sizeof *toc, &returned) : -1;
+	ObDereferenceObject(device);
+	/* Logged as it changes, for the console run: what the drive answers with no disc, a game and a music CD. */
+	static NTSTATUS last = 1;
+	if (status != last)
+		lm_log("cd: the TOC request gave %08X, tracks %u to %u", (unsigned)status, toc ? toc->first_track : 0u,
+			toc ? toc->last_track : 0u);
+	last = status;
+	if (status < 0 || toc->last_track < toc->first_track) {
+		free(toc);
+		return -1;
+	}
+	/* Each entry's start, and the lead-out's after the last, give each track's length. */
+	const int entries = toc->last_track - toc->first_track + 1;
+	int count = 0;
+	for (int i = 0; i < entries && i + 1 < TOC_ENTRIES && count < max; i++) {
+		const uint8_t *a = toc->tracks[i].address, *b = toc->tracks[i + 1].address;
+		const int32_t start = (a[1] * 60 + a[2]) * 75 + a[3] - MSF_START;
+		const int32_t end = (b[1] * 60 + b[2]) * 75 + b[3] - MSF_START;
+		if ((toc->tracks[i].control_adr & CONTROL_DATA) || start < 0 || end <= start)
+			continue;
+		tracks[count].number = toc->tracks[i].number;
+		tracks[count].start = (uint32_t)start;
+		tracks[count].sectors = (uint32_t)(end - start);
+		count++;
+	}
+	free(toc);
+	return count;
+}
+
+int lm_cd_read(uint32_t sector, uint32_t count, void *out)
+{
+	const uint32_t device = cd_device();
+	if (device == 0)
+		return -1;
+	const raw_read_info info = { (uint64_t)sector * 2048, count, CDDA };
+	uint32_t returned = 0;
+	const NTSTATUS status = IoSynchronousDeviceIoControlRequest(IOCTL_CDROM_RAW_READ, device, &info, sizeof info, out,
+		count * LM_CD_SECTOR, &returned);
+	ObDereferenceObject(device);
+	if (status < 0) {
+		static int logged;
+		if (!logged++)
+			lm_log("cd: reading sector %u failed, %08X", (unsigned)sector, (unsigned)status);
+		return -1;
+	}
+	return 0;
+}
+
 /* Native plugins are system DLLs, loaded with XexLoadImage and their table found as export 1, which waits on xsdk:
  * loading a plugin from a title and plugins' exports are an xsdk milestone yet to come (docs/xsdk-plugin-exports.md). */
 const char lm_native_suffix[] = ".xex";

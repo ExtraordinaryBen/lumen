@@ -148,6 +148,15 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     starts`. On Now Playing the visualizer should move with the music; try each preset (Up, Down), and leave it on
     Now Playing for a minute so the log's `frames:` line shows what it costs. Send the `music:` and `audio:` lines,
     and say whether the sound ever stuttered, and on which format.
+17. **A music CD.** Watch the log as you go: each `cd: the TOC request gave <status>, tracks <first> to <last>` line
+    is what the drive answered. With no disc, then with a game disc, then with a music CD in: within a few seconds a
+    notification says `Music CD: <n> tracks, in Music`, and Music shows it first. Play it.
+    - No notification, and the TOC line's status is negative: the kernel doesn't take Windows' TOC request (0x24000)
+      as it is. Send the status.
+    - Listed, but silent, or a `cd: reading sector <n> failed, <status>` line: the raw read (0x2403E) isn't taken, or
+      wants its buffer otherwise. Send the line.
+    - Loud hiss in place of music: the samples come byte-swapped. Say so.
+    Then take the CD out while it plays: the music stops. Send the `cd:`, `disc:` and `music:` lines.
 
 ## Known gaps
 
