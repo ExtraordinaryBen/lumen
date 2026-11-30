@@ -158,3 +158,81 @@ On the console the slot waits on two things:
 **Sources:** [XBMC-360](https://github.com/brentdc-nz/XBMC-360) at its latest commit (its `libraries/ffmpeg`,
 `libraries/libdvdread`, `libraries/libdvdnav`); [libdvdcss](https://www.videolan.org/developers/libdvdcss.html);
 [FFmpeg's licence](https://ffmpeg.org/legal.html).
+
+## Streaming games over the network: NetISO, ConnectX, and Lumen's Net Disc (2026-11-29)
+
+How a console can play a game whose disc is elsewhere on the LAN, from the tools that exist, and the way Lumen takes.
+
+### What exists
+
+- **ConnectX** (in Freestyle Dash 2.2; an Aurora module): mounts a PC's SMB1 share as a drive, extracted games only
+  (no ISOs). Slow, about 6 MB/s, which RetroNAS puts down to the console's side; needs SMB1, old and insecure, on the
+  PC. Closed, its author and licence unrecorded. It streams files rather than a disc, so games run from a network
+  folder.
+- **NetISO** (cOz's `NetISO.xex`, a DashLaunch plugin, closed): takes over the console's DVD device,
+  `\Device\Cdrom0`, and answers its reads from a PC, so a game sees a disc in the drive and reads it all the time it
+  plays; a faked tray open and close puts a disc in. Its protocol, **ISVR**, on TCP port 4323, is open in tuxuser's
+  Rust server, netiso-srv: each request is 20 bytes, big-endian, `"ISVR"`, a 16-bit command, a 16-bit ISO index, a
+  64-bit offset and a 32-bit length; commands 0 ping (`ISVRokOK`), 1 the mounted ISO's size (sectors and 2048), 2 a
+  "type 1 file" (always 0), 3 read (`length` bytes from `offset`), 4 an ISO's name by index (padded to `length`), 5
+  mount (the path follows, `length` bytes; `[Disable Current ISO]` unmounts; the answer a 32-bit 1 or 0). What
+  NetDisc360's author read from its binary: it reads 4 KB at a time and waits for each, about 7 MB/s; it calls
+  `XamAppUnloadSelf` after every mount, leaving the Guide dead until a reboot; its disc swap crashes some games.
+- **NetDisc360** (marcusisdahl, MIT, its own plugin since November 2026): NetISO's protocol, its own disc drive in
+  place of NetISO's. It takes over `\Device\Cdrom0`, fakes the tray through xam's `HalSendSMCMessage`, answers
+  `XeKeysGetMediaID` from the image's security sector, handles disc swaps (`XSwapDisc`), and makes a control device
+  (`\Device\NetDisc360`) to ask for a disc by name. Several reads in flight, 64 KB to 1 MB: about 26 MB/s through a
+  gigabit USB adapter, 12 at most on the built-in 100 Mbit port, against the DVD drive's 16. ISOs, extracted folders
+  (a disc built in memory) and Games on Demand; a small launcher per game with its real title and media IDs, so Aurora
+  takes it for installed, updates and DLC with it. Built with Visual Studio projects (the XDK, it seems): its
+  docs/how-it-works.md is a reference, its code likely not usable with xsdk as it is.
+- **muradbu/netiso** tried without a plugin and found why not: "the game cannot read additional disc sectors ...
+  without a kernel-level virtual DVD driver."
+
+What follows: the console needs a **system DLL** that stays loaded through the game, as Lumen doesn't, and is a
+**virtual disc drive**, not a mounted folder; speed comes from **reads in flight**, not bandwidth.
+
+### Net Disc, Lumen's way
+
+- **Serving:** an ISVR server in Game Share's node, so `agsd` on a PC or NAS, and a console sitting in Lumen, serve;
+  servers and plugins that exist (netiso-srv, NetDisc360, NetISO) work with Lumen's side and Lumen's with theirs.
+  ISOs first, extracted folders as a disc built on the fly later, Games on Demand after.
+- **Lumen:** network games in the games list ("Network"), with covers by title ID; A offers to play over the network
+  beside Game Share's download; Lumen asks the console's DLL for the disc and starts `dvd:\default.xex`.
+- **The console's DLL** (an xsdk plugin, DashLaunch-loaded): takes over `\Device\Cdrom0` while a network disc is in,
+  passes the drive's own through otherwise; reads in flight and read-ahead in the kernel pool; the tray, the media ID
+  and disc swaps; a control device; never unloads itself. To prove on a console: taking over `Cdrom0`'s dispatch from
+  an xsdk plugin, the import and export redirects, a game started from it. xsdk's exFAT work
+  (`plugins/exfat/kernel_seam.md`) has mapped the kernel's devices, drivers and requests already; the rest may be an
+  xsdk milestone, drafted as plugins' exports was.
+
+### A console playing and serving at once: no
+
+Two consoles running Lumen, Halo: Combat Evolved on the first only, both to play it over system link: could the
+first serve the second its disc while playing?
+
+- It would take a server in a system DLL through the first console's own game (Lumen, and Game Share with it, end as
+  a game starts), against Game Share's "nothing shared during play".
+- Both load the map as the match starts: the first console's drive feeding two loads at once, its head going between
+  them, both slower.
+- The built-in port is 100 Mbit; the second console's load could fill the first's upload, and system link's packets,
+  few but sensitive to delay (about 30 ms between host and client), queue behind it, at match start, when loading is
+  at its height.
+- Halo: Combat Evolved runs on the 360's emulator for original Xbox games, heavy on the CPU; serving takes a few per
+  cent of a hardware thread and memory beside it. Original Xbox games streamed as discs are experimental even in
+  NetDisc360.
+
+Judged, not measured: for Halo: Combat Evolved, which loads each map into memory and reads little after, served at a
+few MB/s, probably playable with slower loads and a hitch or two; for 360 games that stream all the time (Halo 3, GTA
+IV and V), poor; from a dedicated server, good. So **Net Disc serves only from a dedicated source**: `agsd` on a PC or
+NAS, or a console in Lumen and not playing. For two consoles and one game, Game Share's download first (a few GB, a
+few minutes at ~11 MB/s, the first console waiting in Lumen), then both play from their own drives. Serving while
+playing, if ever, comes later: off unless chosen, held to a few MB/s, and only once a console run shows system link's
+ping holds through loads.
+
+**Sources:** [ConsoleMods: Playing Games over Network (NetISO)](https://consolemods.org/wiki/Xbox_360:Playing_Games_over_Network_(NetISO)),
+[RetroNAS: Xbox 360](https://github.com/retronas/retronas/wiki/XBox360),
+[NetDisc360](https://github.com/marcusisdahl/NetDisc360) and its
+[how-it-works.md](https://github.com/marcusisdahl/NetDisc360/blob/main/docs/how-it-works.md),
+[tuxuser/netiso-srv](https://github.com/tuxuser/netiso-srv) (`src/main.rs`),
+[muradbu/netiso](https://github.com/muradbu/netiso), [NetISO-Manager](https://github.com/HB-Agadir/NetISO-Manager).
