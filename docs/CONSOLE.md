@@ -102,8 +102,12 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
 8. **Sockets.** netcheck logs `PASS:`/`FAIL:` lines a few seconds after start, then `checks: <n> passed, <m> failed`.
    "Network check" in Settings shows the same. These say what XAM's sockets do for a title:
    - `UDP broadcast send`: broadcasts leave the console (Game Share's discovery needs this).
-   - `TCP loopback round trip`: 127.0.0.1 works inside the console.
+   - `TCP loopback round trip`: 127.0.0.1 works inside the console, to a socket listening on every address (the 360
+     can't bind 127.0.0.1 or its own address: both gave `Address not available` on the first run).
    - `TCP on the LAN address round trip`: a title can listen and be connected to.
+   - Game Share's control API, which the gameshare plugin talks to, does the same: where 127.0.0.1 can't be bound the
+     log has `control API: 127.0.0.1 can't be bound here, ...` and it listens on every address, closing connections
+     from other machines (`control API: refused a connection from ...`).
    - `DNS example.com`: name lookups work (needs internet).
    - `HTTPS example.com` and `HTTPS refuses an expired certificate`: `lumen.http`, curl and Mbed TLS, with
      `cacert.pem` beside `lumen.xex`. Certificates are checked against the console's clock: if the first fails

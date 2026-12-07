@@ -56,7 +56,9 @@ local function check_udp_broadcast()
 	udp:close()
 end
 
--- A listening socket on host, a client connecting to it without blocking, and a line each way.
+-- A socket listening on every address, a client connecting to it at host without blocking, and a line each way. On
+-- every address because the 360 can't bind 127.0.0.1 or its own address (xsdk docs/GUIDE.md, "Loopback"); a listener
+-- on 0.0.0.0 takes connections to either.
 local function check_tcp(host, label)
 	local server, err = socket.tcp()
 	if not server then
@@ -64,7 +66,7 @@ local function check_tcp(host, label)
 	end
 	server:setoption("reuseaddr", true)
 	local ok
-	ok, err = server:bind(host, 0)
+	ok, err = server:bind("0.0.0.0", 0)
 	if ok then
 		ok, err = server:listen(4)
 	end

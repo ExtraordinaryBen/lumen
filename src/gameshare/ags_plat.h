@@ -38,6 +38,8 @@ int ags_udp_recv(ags_sock s, void *buf, size_t cap, uint32_t *ip, uint16_t *port
 ags_sock ags_tcp_listen(uint32_t ip, uint16_t port);
 /* AGS_SOCK_NONE when no connection is pending. */
 ags_sock ags_tcp_accept(ags_sock listener);
+/* The same, with the connecting end's IPv4 address in *peer and the address it reached in *local, host order. */
+ags_sock ags_tcp_accept_from(ags_sock listener, uint32_t *peer, uint32_t *local);
 /* Starts a non-blocking connect; completion is reported by ags_poll as writable. */
 ags_sock ags_tcp_connect(uint32_t ip, uint16_t port);
 /* After the connecting socket polls writable: 0 = connected, -1 = failed. */

@@ -133,15 +133,30 @@ ags_sock ags_tcp_listen(uint32_t ip, uint16_t port)
     return fd;
 }
 
-ags_sock ags_tcp_accept(ags_sock listener)
+ags_sock ags_tcp_accept_from(ags_sock listener, uint32_t *peer, uint32_t *local)
 {
-    int fd = accept((int)listener, NULL, NULL);
+    struct sockaddr_in addr;
+    socklen_t addr_len = sizeof(addr);
+    int fd;
 
+    memset(&addr, 0, sizeof(addr));
+    fd = accept((int)listener, (struct sockaddr *)&addr, &addr_len);
     if (fd < 0) {
         return AGS_SOCK_NONE;
     }
     set_nonblock(fd);
+    *peer = ntohl(addr.sin_addr.s_addr);
+    memset(&addr, 0, sizeof(addr));
+    addr_len = sizeof(addr);
+    *local = getsockname(fd, (struct sockaddr *)&addr, &addr_len) == 0 ? ntohl(addr.sin_addr.s_addr) : 0u;
     return fd;
+}
+
+ags_sock ags_tcp_accept(ags_sock listener)
+{
+    uint32_t peer, local;
+
+    return ags_tcp_accept_from(listener, &peer, &local);
 }
 
 ags_sock ags_tcp_connect(uint32_t ip, uint16_t port)

@@ -71,6 +71,9 @@ struct ags_node {
     char share[AGS_PATH_CAP];
     char share_display[AGS_PATH_CAP];
     uint32_t http_ip;
+    /* The API is meant for this machine alone but listens on every address, as the 360 can't bind 127.0.0.1
+     * (xsdk docs/GUIDE.md, "Loopback"): connections from elsewhere are closed as they come. */
+    int http_loopback_check;
     uint16_t udp_port;
     uint16_t tcp_port;
     uint32_t broadcast;
@@ -1563,11 +1566,19 @@ static int http_io(ags_node *app, ags_http_conn *h)
 static void http_accept(ags_node *app)
 {
     for (;;) {
-        ags_sock fd = ags_tcp_accept(app->http_sock);
+        uint32_t from = 0, to = 0;
+        ags_sock fd = ags_tcp_accept_from(app->http_sock, &from, &to);
         size_t i;
 
         if (fd == AGS_SOCK_NONE) {
             return;
+        }
+        /* This machine's own connections come from 127.x, or from the address they reached. */
+        if (app->http_loopback_check && (from >> 24) != 127u && from != to) {
+            ags_logf("control API: refused a connection from %u.%u.%u.%u", (unsigned)(from >> 24),
+                     (unsigned)((from >> 16) & 0xffu), (unsigned)((from >> 8) & 0xffu), (unsigned)(from & 0xffu));
+            ags_sock_close(fd);
+            continue;
         }
         for (i = 0; i < AGS_MAX_HTTP; i++) {
             if (app->http[i] == NULL) {
@@ -1602,6 +1613,14 @@ static int open_http(ags_node *app)
         return 0;
     }
     app->http_sock = ags_tcp_listen(app->http_ip, app->http_port);
+    if (app->http_sock == AGS_SOCK_NONE && app->http_ip == AGS_LOOPBACK) {
+        /* Where 127.0.0.1 can't be bound, every address, taking only this machine's connections. */
+        app->http_sock = ags_tcp_listen(0u, app->http_port);
+        app->http_loopback_check = app->http_sock != AGS_SOCK_NONE;
+        if (app->http_loopback_check) {
+            ags_logf("control API: 127.0.0.1 can't be bound here, so it listens on every address, for this machine alone");
+        }
+    }
     if (app->http_sock == AGS_SOCK_NONE) {
         ags_logf("cannot listen on the control API port %u", (unsigned)app->http_port);
         return -1;
