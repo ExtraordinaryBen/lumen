@@ -2,6 +2,32 @@
    inside the title-safe area. Only what Lumen's renderers draw: solid colours, borders, rounded corners, images,
    transforms and transitions; no gradients, shadows or filters (docs/UI.md). */
 
+/* The palette. A theme can change only these and keep the layout; docs/THEMES.md says what each colours. */
+body {
+	--background: #0e1420;
+	--text: #dfe6ee;
+	--text-dim: #8a97a8;
+	--text-soft: #a9b6c6;
+	--text-faint: #6f7d8f;
+	--accent: #4fc3b0;
+	--accent-soft: #4fc3b0a0;
+	--on-accent: #0e1420;
+	--disc: #e8a33c;
+	--disc-dim: #7a5a24;
+	--surface: #172133;
+	--border: #263347;
+	--card-text: #c4cfdc;
+	--toast: #1b2638f0;
+	--overlay: #0e1420b0;
+	--overlay-text: #e6edf5;
+	--track: #ffffff12;
+	--button-a: #5cc35c;
+	--button-b: #e05555;
+	--button-x: #4a90e2;
+	--button-y: #e8c03c;
+	--button-other: #c4cfdc;
+}
+
 body, div, p {
 	display: block;
 }
@@ -11,8 +37,8 @@ body {
 	height: 100%;
 	padding: 36dp 64dp;
 	box-sizing: border-box;
-	background-color: #0e1420;
-	color: #dfe6ee;
+	background-color: var(--background);
+	color: var(--text);
 	font-family: LatoLatin;
 	font-size: 22dp;
 }
@@ -40,14 +66,14 @@ body {
 	flex: 1;
 	margin-left: 24dp;
 	font-size: 24dp;
-	color: #8a97a8;
+	color: var(--text-dim);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
 #path .here {
-	color: #dfe6ee;
+	color: var(--text);
 }
 
 #clock {
@@ -79,8 +105,8 @@ body {
 }
 
 .row.selected {
-	background-color: #4fc3b0;
-	color: #0e1420;
+	background-color: var(--accent);
+	color: var(--on-accent);
 }
 
 .label {
@@ -94,19 +120,35 @@ body {
 	flex: 0 1 auto;
 	max-width: 560dp;
 	margin-left: 24dp;
-	color: #8a97a8;
+	color: var(--text-dim);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
 .row.selected .detail {
-	color: #0e1420;
+	color: var(--on-accent);
+}
+
+/* A colour, before a row's label: the theme editor's. The code sets its background-color. */
+.swatch {
+	display: inline-block;
+	width: 26dp;
+	height: 26dp;
+	margin: 9dp 14dp 0 0;
+	vertical-align: top;
+	box-sizing: border-box;
+	border: 2dp var(--border);
+	border-radius: 6dp;
+}
+
+.row.selected .swatch {
+	border-color: var(--on-accent);
 }
 
 /* The game in the disc drive: amber where the others are teal. */
 .row.disc.selected {
-	background-color: #e8a33c;
+	background-color: var(--disc);
 }
 
 /* Now Playing: the visualizer fills the page, the track's rows over its lower left. */
@@ -136,19 +178,19 @@ body {
 
 #content.player .row,
 #content.player .row.selected {
-	background-color: #0e1420b0;
-	color: #e6edf5;
+	background-color: var(--overlay);
+	color: var(--overlay-text);
 	border-radius: 0;
 }
 
 #content.player .row.selected .detail {
-	color: #8a97a8;
+	color: var(--text-dim);
 }
 
 #empty {
 	display: none;
 	padding: 8dp 16dp;
-	color: #8a97a8;
+	color: var(--text-dim);
 }
 
 #content.empty #empty {
@@ -161,12 +203,12 @@ scrollbarvertical {
 }
 
 scrollbarvertical slidertrack {
-	background-color: #ffffff12;
+	background-color: var(--track);
 	border-radius: 3dp;
 }
 
 scrollbarvertical sliderbar {
-	background-color: #4fc3b0a0;
+	background-color: var(--accent-soft);
 	border-radius: 3dp;
 }
 
@@ -216,24 +258,24 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	width: 100%;
 	height: 100%;
 	box-sizing: border-box;
-	border: 2dp #263347;
+	border: 2dp var(--border);
 	border-radius: 6dp;
-	background-color: #172133;
+	background-color: var(--surface);
 	opacity: 0.75;
 	transform-origin: center;
 	transition: transform opacity border-color 0.15s cubic-out;
 }
 
 .cell.disc .cover {
-	border-color: #7a5a24;
+	border-color: var(--disc-dim);
 }
 
 .cell.disc.selected .cover {
-	border-color: #e8a33c;
+	border-color: var(--disc);
 }
 
 .cell.selected .cover {
-	border-color: #4fc3b0;
+	border-color: var(--accent);
 	opacity: 1;
 	transform: scale(1.2);
 }
@@ -249,13 +291,13 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	height: 100%;
 	box-sizing: border-box;
 	padding: 64dp 12dp 0;
-	border-top: 6dp #4fc3b0;
+	border-top: 6dp var(--accent);
 	border-radius: 4dp;
 	text-align: center;
 	font-size: 22dp;
 	font-weight: bold;
 	line-height: 28dp;
-	color: #c4cfdc;
+	color: var(--card-text);
 }
 
 /* With the title's icon above the name. */
@@ -284,7 +326,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 
 #cover-count {
 	font-size: 18dp;
-	color: #a9b6c6;
+	color: var(--text-soft);
 }
 
 /* The footer: what the buttons do on this page. */
@@ -293,7 +335,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	display: flex;
 	margin-top: 22dp;
 	font-size: 18dp;
-	color: #a9b6c6;
+	color: var(--text-soft);
 }
 
 #hints {
@@ -305,7 +347,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	padding: 0 8dp;
 	margin: 0 6dp 0 18dp;
 	border-radius: 10dp;
-	color: #0e1420;
+	color: var(--on-accent);
 	font-weight: bold;
 }
 
@@ -314,28 +356,28 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 }
 
 .button.a {
-	background-color: #5cc35c;
+	background-color: var(--button-a);
 }
 
 .button.b {
-	background-color: #e05555;
+	background-color: var(--button-b);
 }
 
 .button.x {
-	background-color: #4a90e2;
+	background-color: var(--button-x);
 }
 
 .button.y {
-	background-color: #e8c03c;
+	background-color: var(--button-y);
 }
 
 .button.bumper,
 .button.start {
-	background-color: #c4cfdc;
+	background-color: var(--button-other);
 }
 
 #version {
-	color: #6f7d8f;
+	color: var(--text-faint);
 }
 
 /* Notifications, newest at the bottom, over the page's lower right. */
@@ -351,8 +393,8 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	margin-top: 10dp;
 	padding: 12dp 18dp;
 	border-radius: 8dp;
-	border-left: 4dp #4fc3b0;
-	background-color: #1b2638f0;
+	border-left: 4dp var(--accent);
+	background-color: var(--toast);
 	line-height: 28dp;
 	word-break: break-word;
 }

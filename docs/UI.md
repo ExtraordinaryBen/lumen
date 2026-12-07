@@ -30,6 +30,7 @@ RmlUi at all.
 ## What the page must have
 
 The shell finds these by id and fills them; everything else in `shell.rml` and all of `shell.rcss` is free to change.
+docs/THEMES.md has the classes the shell sets, the palette, and changing the look.
 
 | Id | Filled with |
 | --- | --- |
@@ -41,7 +42,7 @@ The shell finds these by id and fills them; everything else in `shell.rml` and a
 | `empty` | the page's text for when it has no items |
 | `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |
 | `cover-title`, `cover-count` | the selected game's name, and "6 of 16" |
-| `hints` | `span.button.<a|b|x|y>` and what each does on this page; the first also has `first` |
+| `hints` | `span.button.<a|b|x|y|bumper|start>` and what each does on this page; the first also has `first` |
 | `version` | "Lumen 0.2.0" |
 | `toasts` | a `div.toast` per notification showing, oldest first |
 
@@ -127,7 +128,8 @@ it on to its next value, saved to `lumen.ini` at once, its other lines left as t
 | Clock | `clock = 24h` or `12h` | "21:05", or "9:05 PM" |
 | Scan for games at start | `scan_at_start = no` or `yes` | scan at each start rather than taking the games from `lumen.db` |
 
-Game folders, below them, opens the page of that name. A value `lumen.ini` has that isn't one of a setting's is logged,
+Theme, below them, is the theme editor: the presets and a colour picker for each of the look's colours, shown as
+they're picked (docs/THEMES.md). Game folders opens the page of that name. A value `lumen.ini` has that isn't one of a setting's is logged,
 and the setting's default used.
 
 ## Game folders
@@ -141,7 +143,7 @@ With every folder removed, `lumen.ini` has `scan =`, so the defaults don't come 
 
 ## Covers
 
-On the games page, Y shows the games as a row of covers: the selected one larger and in the middle, its name and
+With Games show as set to Covers, the games page shows them as a row of covers: the selected one larger and in the middle, its name and
 place under the row. A game's cover is the first of these that exists:
 
 1. `cover.jpg` or `cover.png` in the game's folder (for a package, the title ID's folder, or the folder that holds

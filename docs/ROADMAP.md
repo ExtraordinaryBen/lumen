@@ -66,5 +66,6 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
      Cover Art Archive, through the bundled cdinfo plugin, kept in lumen.db; games' covers, and names for titles
      nothing else names, through the covers plugin, a few seconds after start and after a scan.
    - Later: CD-Text, album art for ripped albums on the pages, tags (ID3, Vorbis comments) for titles and artists, music folders chosen on screen.
-7. **Later.** Themes as RCSS stylesheets and RML layouts, title updates, a web interface, a plugin catalogue. DVD
+7. **Later.** Themes as RCSS stylesheets and RML layouts, chosen on screen (the palette is already RCSS variables,
+   changed on screen in Settings > Theme with presets and a colour picker, and docs/THEMES.md has what a theme can change and what it still needs from the code), title updates, a web interface, a plugin catalogue. DVD
    playback, researched and paused: docs/research.md, "DVD playback".

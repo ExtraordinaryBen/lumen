@@ -9,6 +9,7 @@
 #include "lm_library.h"
 #include "lm_music.h"
 #include "lm_settings.h"
+#include "lm_theme.h"
 
 /* Lumen's core: a stack of pages, each a list, which the controller moves through, the games at its bottom (the main
  * screen: favorites or all games, as covers or a list, by category); the built-in pages (Settings, which Start opens,
@@ -92,6 +93,17 @@ typedef enum lm_action {
 	LM_ACT_MUSIC_NOW,
 	/* The music CD in the drive, as an album. */
 	LM_ACT_MUSIC_CD,
+	/* The theme editor (lm_theme.c): its page; the presets' page; a preset applied, arg its index; a colour's picker,
+	 * arg its index; the picker's hue, saturation or lightness (left and right change it); typing a colour's code;
+	 * the colour's default; a swatch, arg its index. */
+	LM_ACT_THEME,
+	LM_ACT_THEME_PRESETS,
+	LM_ACT_THEME_PRESET,
+	LM_ACT_THEME_COLOR,
+	LM_ACT_THEME_HSL,
+	LM_ACT_THEME_TYPE,
+	LM_ACT_THEME_DEFAULT,
+	LM_ACT_THEME_SWATCH,
 } lm_action;
 
 typedef struct lm_item {
@@ -99,6 +111,9 @@ typedef struct lm_item {
 	char detail[LM_LABEL_BYTES];
 	lm_action action;
 	int arg;
+	/* A colour shown before the label (the theme editor's), 0xRRGGBBAA, when has_swatch is set. */
+	uint32_t swatch;
+	int has_swatch;
 } lm_item;
 
 typedef enum lm_page_kind {
@@ -115,6 +130,8 @@ typedef enum lm_page_kind {
 	LM_PAGE_EDITOR,
 	/* Now Playing: A pauses, LB and RB change track, left and right move within it, X shuffles, Y stops. */
 	LM_PAGE_PLAYER,
+	/* The theme editor's colour picker: left and right, LB and RB, change the hue, saturation or lightness. */
+	LM_PAGE_COLOR,
 } lm_page_kind;
 
 typedef struct lm_page {
@@ -188,6 +205,8 @@ typedef struct lm_app {
 	int scan_set;
 	/* Each setting's value, an index into its choices (lm_settings.c). */
 	int settings[LM_SETTING_COUNT];
+	/* The theme's colours, as changed on screen (lm_theme.c). */
+	lm_theme theme;
 	/* The folder browser's state while it's open (lm_folders.c). */
 	struct lm_browse *browse;
 	/* The file manager's (lm_files.c) and the text editor's (lm_editor.c). */

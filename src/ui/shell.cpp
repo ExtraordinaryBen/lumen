@@ -122,6 +122,8 @@ struct Shell::State {
 	Rml::String toasts;
 	time_t minute = 0;
 	bool clock_12h = false;
+	// The app's theme version the palette was last set on the page at.
+	uint32_t theme_version = UINT32_MAX;
 	// After a remake, once it's laid out: the list's scroll put back (or to the top), and the selection in view.
 	bool settle = false;
 	float keep_scroll = 0;
@@ -203,6 +205,11 @@ struct Shell::State {
 			hint("b", "B", "back");
 		} else if (page.kind == LM_PAGE_PROGRESS) {
 			hint("b", "B", "cancel");
+		} else if (page.kind == LM_PAGE_COLOR) {
+			hint("a", "A", "choose");
+			hint("bumper", "Left Right", "change");
+			hint("bumper", "LB RB", "more");
+			hint("b", "B", "done");
 		} else if (page.kind == LM_PAGE_EDITOR) {
 			hint("a", "A", "edit line");
 			hint("b", "B", "close");
@@ -216,6 +223,16 @@ struct Shell::State {
 		SetText("hints", rml);
 	}
 
+	// A row's label, after its colour's swatch when it has one.
+	static Rml::String LabelRml(const lm_item& item)
+	{
+		if (!item.has_swatch)
+			return escape(item.label);
+		char style[64];
+		snprintf(style, sizeof style, "background-color: #%08x;", (unsigned)item.swatch);
+		return Rml::String("<span class=\"swatch\" style=\"") + style + "\"></span>" + escape(item.label);
+	}
+
 	// The page's items as rows, all remade.
 	void FillList(const lm_page& page)
 	{
@@ -223,9 +240,9 @@ struct Shell::State {
 		rows.assign(page.count, {});
 		for (size_t i = 0; i < page.count; i++) {
 			const lm_item& item = page.items[i];
-			rows[i] = { item.label, item.detail };
+			rows[i] = { LabelRml(item), item.detail };
 			rml += Rml::String("<div class=\"row") + (IsDisc(page, i) ? " disc" : "") + "\" id=\"r" + std::to_string(i) +
-				"\"><div class=\"label\">" + escape(item.label) +
+				"\"><div class=\"label\">" + rows[i].first +
 				"</div><div class=\"detail\">" + escape(item.detail) + "</div></div>";
 		}
 		SetText("list", rml);
@@ -236,12 +253,13 @@ struct Shell::State {
 	{
 		for (size_t i = 0; i < page.count; i++) {
 			const lm_item& item = page.items[i];
-			if (rows[i].first == item.label && rows[i].second == item.detail)
+			const Rml::String label = LabelRml(item);
+			if (rows[i].first == label && rows[i].second == item.detail)
 				continue;
-			rows[i] = { item.label, item.detail };
+			rows[i] = { label, item.detail };
 			if (Rml::Element* row = Get(id_of("r", i))) {
 				row->SetClass("disc", IsDisc(page, i));
-				row->GetChild(0)->SetInnerRML(escape(item.label));
+				row->GetChild(0)->SetInnerRML(label);
 				row->GetChild(1)->SetInnerRML(escape(item.detail));
 			}
 		}
@@ -539,8 +557,46 @@ struct Shell::State {
 	}
 
 	// The page brought up to date with the app's top page.
+	// The theme's colours read from the stylesheet, as the defaults the theme editor shows and goes back to.
+	void ReadPalette()
+	{
+		for (int i = 0; i < LM_THEME_COLORS; i++) {
+			const Rml::String name = Rml::String("--") + lm_theme_variable(i);
+			const Rml::Property* property = document->GetProperty(name);
+			const Rml::String value = property ? property->Get<Rml::String>() : "";
+			unsigned rgba = 0;
+			char rest = 0;
+			if (sscanf(value.c_str(), "#%8x%c", &rgba, &rest) == 1 && value.size() == 9)
+				app->theme.defaults[i] = rgba;
+			else if (sscanf(value.c_str(), "#%6x%c", &rgba, &rest) == 1 && value.size() == 7)
+				app->theme.defaults[i] = (rgba << 8) | 0xff;
+			else
+				lm_log("ui: the stylesheet's %s is \"%s\", not #rrggbb or #rrggbbaa; the theme editor uses Lumen's", name.c_str(),
+					value.c_str());
+		}
+	}
+
+	// The theme's changed colours set on the page's body, over the stylesheet's; the others as the stylesheet has them.
+	void ShowTheme()
+	{
+		if (app->theme.version == theme_version)
+			return;
+		theme_version = app->theme.version;
+		for (int i = 0; i < LM_THEME_COLORS; i++) {
+			const Rml::String name = Rml::String("--") + lm_theme_variable(i);
+			if (app->theme.set[i]) {
+				char value[16];
+				snprintf(value, sizeof value, "#%08x", (unsigned)app->theme.colors[i]);
+				document->SetProperty(name, value);
+			} else {
+				document->RemoveProperty(name);
+			}
+		}
+	}
+
 	void Sync()
 	{
+		ShowTheme();
 		const lm_page* top = lm_app_top(app);
 		if (!top)
 			return;
@@ -670,6 +726,8 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 		lm_log("ui: ui/shell.rml didn't load");
 		return false;
 	}
+	s.document->UpdateDocument();
+	s.ReadPalette();
 	s.SetText("version", "Lumen " LM_VERSION);
 	s.document->Show();
 	lm_log("ui: RmlUi %s, %dx%d", Rml::GetVersion().c_str(), width, height);

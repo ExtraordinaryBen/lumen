@@ -19,6 +19,7 @@ stylesheet. docs/ROADMAP.md has what comes next.
 | Music: albums from the music folders, and the player | `src/core/lm_music.c`, `lm_player.c`, `lm_decoder.c` | [docs/MUSIC.md](docs/MUSIC.md) |
 | Game Share: sharing games with the LAN's other consoles running Lumen | `src/gameshare/`, `src/core/lm_gameshare.c` | [docs/GAMESHARE.md](docs/GAMESHARE.md) |
 | UI: the page, its look, the shell, font engine, renderers | `ui/`, `src/ui/`, `src/*/render_*` | [docs/UI.md](docs/UI.md) |
+| Themes: the palette, the classes the page can style, contributing a look | `ui/` | [docs/THEMES.md](docs/THEMES.md) |
 | Lua 5.4.7, LuaSocket 3.1.0, RmlUi 6.3, SQLite 3.54.1, stb (unmodified); curl and Mbed TLS (xenosworks' ports) | `third_party/` | THIRD_PARTY_NOTICES.md |
 | LuaSocket and Lua on xsdk | `port/` | [docs/BUILDING.md](docs/BUILDING.md) |
 

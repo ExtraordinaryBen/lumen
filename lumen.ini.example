@@ -25,6 +25,9 @@ scan = hdd:\Content\0000000000000000
 # online = yes
 # Game Share, sharing games with the other consoles on the LAN while Lumen runs: off or on (docs/GAMESHARE.md).
 # gameshare = off
+# The theme (Settings > Theme): a colour changed from the look's, one line each, as the variable and #rrggbbaa
+# (docs/THEMES.md); "theme =" alone for none.
+# theme = accent #ff7a45ff
 
 # Game Share's other lines, which only lumen.ini sets. How the other consoles see this one ("Xbox 360 (<the last number
 # of its address>)" when unset), the shared folder, each folder in it a game and where downloads go (the first game

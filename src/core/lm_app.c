@@ -42,6 +42,8 @@ lm_item *lm_page_add(lm_page *page, const char *label, const char *detail, lm_ac
 	snprintf(item->detail, sizeof item->detail, "%s", detail ? detail : "");
 	item->action = action;
 	item->arg = arg;
+	item->swatch = 0;
+	item->has_swatch = 0;
 	page->version++;
 	return item;
 }
@@ -499,7 +501,8 @@ static void activate(lm_app *app, lm_page *page)
 		break;
 	default:
 		if (!lm_settings_activate(app, page, &item) && !lm_files_activate(app, page, &item) &&
-			!lm_editor_activate(app, page, &item) && !lm_music_activate(app, page, &item))
+			!lm_editor_activate(app, page, &item) && !lm_music_activate(app, page, &item) &&
+			!lm_theme_activate(app, page, &item))
 			lm_folders_activate(app, page, &item);
 		break;
 	}
@@ -537,7 +540,7 @@ static void handle(lm_app *app, uint32_t pressed)
 	lm_page *page = lm_app_top(app);
 	if (page == NULL)
 		return;
-	if (lm_music_press(app, page, pressed))
+	if (lm_music_press(app, page, pressed) || lm_theme_press(app, page, pressed))
 		return;
 	const int games = page->kind == LM_PAGE_GAMES;
 	/* As covers, the games are a row: left and right move one, up and down do nothing. */
@@ -566,7 +569,8 @@ static void handle(lm_app *app, uint32_t pressed)
 	if (pressed & LM_IN_A)
 		activate(app, page);
 	else if (pressed & LM_IN_B) {
-		if (!lm_folders_back(app, page) && !lm_files_back(app, page) && !lm_editor_back(app, page))
+		if (!lm_folders_back(app, page) && !lm_files_back(app, page) && !lm_editor_back(app, page) &&
+			!lm_theme_back(app, page))
 			go_back(app);
 	}
 	else if ((pressed & LM_IN_Y) && games) {
@@ -638,7 +642,7 @@ static void read_config(lm_app *app)
 			if (*value && lm_library_add_root(&app->library, value) != 0)
 				lm_log("config: too many scan folders, %s left out", value);
 		} else if (!lm_gameshare_read(&app->gameshare_config, key, value) &&
-			!lm_settings_read(app->settings, key, value)) {
+			!lm_settings_read(app->settings, key, value) && !lm_theme_read(&app->theme, key, value)) {
 			lm_log("config: unknown setting %s", key);
 		}
 	}
@@ -667,6 +671,7 @@ int lm_app_init(lm_app *app, const char *base)
 	app->now_ms = lm_now_ms();
 	lm_log("lumen %s on %s, from %s", LM_VERSION, lm_platform_name, app->base);
 	lm_settings_init(app->settings);
+	lm_theme_init(&app->theme);
 	lm_gameshare_config_init(&app->gameshare_config);
 	read_config(app);
 	app->covers = app->settings[LM_SET_GAMES_VIEW] == 1;

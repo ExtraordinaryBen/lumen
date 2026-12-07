@@ -1,0 +1,161 @@
+# Themes
+
+Lumen's look is the files in `ui/`: the page (`shell.rml`), its stylesheet (`shell.rcss`), the fonts and the images.
+The code fills the page and never sets a colour or a size, so all of the look can change without touching C. This
+is for anyone changing Lumen's own look or making one of their own. docs/UI.md has how the shell works.
+
+To change only the colours, there's Settings > Theme on the console (below). For more, a theme is a changed `ui/`
+folder, copied over Lumen's on the console (`hdd:\Lumen\ui\`, or wherever Lumen is) or into
+`build/host/dist/Lumen/ui/` on a PC.
+
+## The theme editor
+
+Settings > Theme changes the palette on screen, each change shown at once (src/core/lm_theme.c):
+
+- **Presets**: whole palettes. Lumen (the stylesheet's own), Midnight, Ember, Forest, Grape, Rose, Graphite, Daylight,
+  Paper and High contrast. Each is a background, text and an accent; the other colours are worked out from those,
+  the disc and the buttons' colours kept. The one in use says so, and Settings shows its name, or Custom.
+- **Each colour**, its swatch and code beside it, opens the colour picker:
+
+| Row | |
+| --- | --- |
+| Hue, Saturation, Lightness | left and right change it (5° or 2%), LB and RB more (30° or 10%) |
+| Type a colour code | `#rrggbb`, `#rgb` or `#rrggbbaa`, with the on-screen keyboard |
+| The default | the stylesheet's colour, put back |
+| Teal, Mint, ... Black | twenty swatches |
+
+A colour keeps its alpha through the picker unless a code gives one, so the see-through ones stay see-through. The
+scrollbar follows the accent while it's the accent's colour. B closes the picker and saves.
+
+The changed colours are kept in `lumen.ini`, one line each, the stylesheet's values for the rest:
+
+```ini
+theme = accent #ff7a45ff
+theme = background #1a1210ff
+```
+
+Lumen's preset leaves `theme =` alone. The shell sets these on the page's `body`, over the stylesheet's, so the
+editor works with any stylesheet that has the palette: the defaults it shows and goes back to are read from it as it
+loads. A stylesheet's palette value that isn't `#rrggbb` or `#rrggbbaa` is logged, and Lumen's own used for it.
+
+## Three levels
+
+| Change | Where | Can break |
+| --- | --- | --- |
+| The colours | the palette at the top of `shell.rcss` | nothing |
+| Sizes, spacing, fonts' sizes, where things are | the rest of `shell.rcss` | the cover row, if its rules below aren't kept |
+| What's on the screen and in what order | `shell.rml` | anything, if an id the code fills goes missing |
+
+Start at the top and go down only as far as the theme needs.
+
+## The palette
+
+`shell.rcss` starts with the palette as RCSS variables on `body`, which RmlUi 6.3 supports as CSS does (`--name`,
+`var(--name)`). The rest of the stylesheet uses only these, so a theme that only recolours changes this block and
+nothing else.
+
+| Variable | Default | Colours |
+| --- | --- | --- |
+| `--background` | `#0e1420` | the screen |
+| `--text` | `#dfe6ee` | text, the clock, the page you're on in the path |
+| `--text-dim` | `#8a97a8` | the path's other pages, rows' details, an empty page's text |
+| `--text-soft` | `#a9b6c6` | the footer's hints, "6 of 16" under the covers |
+| `--text-faint` | `#6f7d8f` | the version |
+| `--accent` | `#4fc3b0` | the selected row and cover, the edge of a card without a cover and of a notification |
+| `--accent-soft` | `#4fc3b0a0` | the scrollbar; a see-through `--accent`, kept apart as RCSS can't add alpha to a variable |
+| `--on-accent` | `#0e1420` | text on `--accent`, and on the buttons in the hints |
+| `--disc` | `#e8a33c` | the game in the disc drive when selected, where the others have `--accent` |
+| `--disc-dim` | `#7a5a24` | the disc's cover's border when not selected |
+| `--surface` | `#172133` | behind a cover, seen while it loads and on cards without one |
+| `--border` | `#263347` | covers' borders when not selected |
+| `--card-text` | `#c4cfdc` | the name on a card without a cover |
+| `--toast` | `#1b2638f0` | notifications |
+| `--overlay` | `#0e1420b0` | Now Playing's rows over the visualizer |
+| `--overlay-text` | `#e6edf5` | their text |
+| `--track` | `#ffffff12` | the scrollbar's track |
+| `--button-a`, `-b`, `-x`, `-y` | green, red, blue, yellow | the face buttons in the hints, the controller's own colours |
+| `--button-other` | `#c4cfdc` | LB RB, Start, Back and the d-pad in the hints |
+
+Colours are `#rrggbb` or `#rrggbbaa`. A light theme also needs `--on-accent` and the `--overlay` pair looked at, and
+`images/logo.png`, which is drawn as it is.
+
+## The stylesheet
+
+Everything after the palette is free to change, within what the renderers draw and what the cover row needs.
+
+- **The screen is 1280x720** on the console and in `lumen_sdl`'s window, which scales it, and `dp` is a pixel at
+  that size. `body`'s padding (36dp top and bottom, 64dp at the sides) keeps everything inside a TV's title-safe
+  area: keep text inside it.
+- **Read from a sofa.** Text under 18dp is hard to read on a TV, and thin text on a busy cover harder still.
+- **What's drawn:** solid colours, borders, rounded corners, images, transforms and transitions. Gradients,
+  `box-shadow`, `filter`, `mask-image` and font effects are not, on either renderer; docs/UI.md, "Limits". A rule
+  using one is ignored rather than failing, so it's easy to miss: check on screen.
+- **The cover row** (`#cover-row`) must keep `overflow: hidden`, as the code scrolls it itself to ease the selected
+  cover to the middle. Its side padding is what lets the first and last covers reach the middle. Covers' size and
+  spacing (`.cell`) are free: the code measures them.
+- **Fonts** are the family `LatoLatin`, regular and bold, loaded by the code from `ui/fonts/LatoLatin-Regular.ttf`
+  and `-Bold.ttf`. A theme can replace those two files with another font's (keeping their names, and the family name
+  in `shell.rcss` matching the font's), but can't add a third yet.
+
+## The page
+
+`shell.rml` can be laid out as a theme likes, as long as the ids the code fills are there; docs/UI.md, "What the
+page must have", lists them. The code also sets these classes, which the stylesheet can style:
+
+| Class | On | When |
+| --- | --- | --- |
+| `selected` | `.row`, `.cell` | the selected row or cover |
+| `disc` | `.row`, `.cell` | the game in the disc drive |
+| `covers`, `player`, `empty` | `#content` | the games as covers; Now Playing; a page without items |
+| `here` | a `span` in `#path` | the page you're on |
+| `button` with `a`, `b`, `x`, `y`, `bumper` or `start` | a `span` in `#hints` | a button's name; `bumper` for LB RB and the d-pad, `start` for Start and Back |
+| `first` | the first `.button` | so it has no space before it |
+| `blank`, `blank icon` | in a `.cover` | a game without a cover: its name, with its title's icon above when there's one |
+| `toast` | in `#toasts` | a notification |
+| `swatch` | a `span` at the start of a `.label` | a colour, the theme editor's; the code sets its `background-color` |
+
+Images the code names: `images/music-cd.png`, the cover of a music CD in the drive. The page's own images, such as
+`images/logo.png`, are the page's to change.
+
+## Trying a theme
+
+- `lumen_sdl` shows it in a window with the keyboard or a gamepad (docs/BUILDING.md). Close and start it again to see
+  a change; it doesn't reload the page.
+- `lumen_host` draws it without a window: `shot:<file.png>` saves the screen after the steps before it.
+
+  ```bash
+  cd build/host/dist/Lumen
+  ../../lumen_host --base . wait:300 shot:games.png start wait:200 shot:settings.png
+  ```
+
+- `$LUMEN_DISC`, naming a folder with a `default.xex` or `default.xbe`, puts a game in the disc drive, to see
+  `disc`'s colours.
+
+The build copies `ui/` into `build/host/dist/Lumen/ui/` each time, over what's there: try a theme in the build's copy,
+and keep it in `ui/` (or elsewhere) once it's right.
+
+## Contributing
+
+**A change to Lumen's own look** goes in `ui/`. With it:
+
+- screenshots before and after of the games as covers and as a list, Settings, Files, a music album, Now Playing,
+  and a game in the drive;
+- `tests/run_host.sh` still passing. It checks a few pixels' colours in the default look (the selected row, the
+  background), so a change of those colours updates the checks too, saying why.
+
+**Fonts and images** must be free to redistribute, with their licence beside them (as `ui/fonts/OFL.txt`) and a line
+in THIRD_PARTY_NOTICES.md. Nothing from Aurora's, Freestyle Dash's or the Xbox dashboard's skins, nor Microsoft's
+button art: README.md, "Not Aurora".
+
+## Not there yet
+
+What themes need from the code, open to contributions:
+
+- **Choosing a theme**: `ui/themes/<name>/`, with Settings to choose one, falling back to the default for any file
+  a theme leaves out; the theme editor's colours over it.
+- **Sharing a palette**: the editor's colours saved as a theme, or a theme's palette loaded into the editor.
+- **A theme's own fonts**, named in the theme instead of in `src/ui/shell.cpp`.
+- **The hints' words in an element** of their own (`<span class="what">`), so they can be styled apart from the text
+  around them.
+- **Button glyphs** as images, for themes that want them over the coloured names.
+- **Reloading the page** in `lumen_sdl` with a key, to see a change without starting again.
