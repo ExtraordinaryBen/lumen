@@ -33,6 +33,9 @@ struct lm_gameshare {
 	 * Under lock. */
 	game_name *names;
 	size_t name_count;
+	/* The download after the node's last step, and a stop asked for by the dashboard. Under lock. */
+	lm_gameshare_download download;
+	int cancel;
 	pthread_t thread;
 	pthread_mutex_t lock;
 	pthread_cond_t wake;
@@ -190,9 +193,25 @@ static void *run(void *arg)
 		while (!stopping(share)) {
 			ags_node_step(node, STEP_MS);
 			const int busy = ags_node_busy(node);
+			ags_dl_status status;
+			char path[AGS_PATH_CAP];
+			ags_node_download(node, &status, path, sizeof path);
 			pthread_mutex_lock(&share->lock);
 			share->busy = busy;
+			lm_gameshare_download *d = &share->download;
+			d->active = busy;
+			snprintf(d->state, sizeof d->state, "%s", status.state ? status.state : "idle");
+			snprintf(d->title, sizeof d->title, "%s", status.title ? status.title : "");
+			d->size = status.size;
+			d->received = status.received;
+			d->rate = status.rate;
+			d->seeders = status.seeders;
+			snprintf(d->error, sizeof d->error, "%s", status.error ? status.error : "");
+			const int cancel = share->cancel;
+			share->cancel = 0;
 			pthread_mutex_unlock(&share->lock);
+			if (cancel)
+				ags_node_cancel_download(node);
 		}
 		ags_node_destroy(node);
 	}
@@ -361,6 +380,28 @@ int lm_gameshare_busy(lm_gameshare *share)
 	const int busy = share->busy;
 	pthread_mutex_unlock(&share->lock);
 	return busy;
+}
+
+void lm_gameshare_download_get(lm_gameshare *share, lm_gameshare_download *download)
+{
+	memset(download, 0, sizeof *download);
+	snprintf(download->state, sizeof download->state, "idle");
+	if (share == NULL)
+		return;
+	pthread_mutex_lock(&share->lock);
+	*download = share->download;
+	pthread_mutex_unlock(&share->lock);
+	if (!download->state[0])
+		snprintf(download->state, sizeof download->state, "idle");
+}
+
+void lm_gameshare_cancel(lm_gameshare *share)
+{
+	if (share == NULL)
+		return;
+	pthread_mutex_lock(&share->lock);
+	share->cancel = 1;
+	pthread_mutex_unlock(&share->lock);
 }
 
 void lm_gameshare_status_get(lm_gameshare *share, lm_gameshare_status *status)

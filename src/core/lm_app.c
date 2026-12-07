@@ -22,7 +22,11 @@ enum {
 	REPEAT_EVERY_MS = 90,
 	/* How long a game asked for during a download waits to be asked for again. */
 	CONFIRM_LAUNCH_MS = 5000,
+	/* How often Game Share's download is looked at for what the screen shows. */
+	DOWNLOAD_POLL_MS = 250,
 };
+
+static const char DOWNLOAD_TITLE[] = "Download";
 
 static const uint32_t REPEATING = LM_IN_UP | LM_IN_DOWN | LM_IN_LB | LM_IN_RB | LM_IN_LEFT | LM_IN_RIGHT;
 
@@ -175,9 +179,19 @@ static int shown(const lm_app *app, const lm_game *game)
 }
 
 /* The main screen: the favorites or every game, of the category chosen; the game selected stays so when it can. */
+/* Game Share's download, on the games after the disc while it's active. Its progress is the shell's to show. */
+static void add_download(lm_app *app, lm_page *page)
+{
+	lm_page_add(page, app->download.title[0] ? app->download.title : "Download", app->download_progress, LM_ACT_DOWNLOAD,
+		-1);
+}
+
 static void fill_games(lm_app *app, lm_page *page)
 {
+	const int was_download = page->count && page->selected < page->count &&
+		page->items[page->selected].action == LM_ACT_DOWNLOAD;
 	const int was = page->count && page->selected < page->count ? page->items[page->selected].arg : -1;
+	int download_added = !app->download.active;
 	int kinds[5];
 	const size_t kind_count = categories(app, kinds);
 	int known = 0;
@@ -193,6 +207,12 @@ static void fill_games(lm_app *app, lm_page *page)
 		const lm_game *game = &app->library.games[i];
 		if (!shown(app, game))
 			continue;
+		if (!download_added && game->kind != LM_GAME_DISC) {
+			if (was_download)
+				select = page->count;
+			add_download(app, page);
+			download_added = 1;
+		}
 		/* A favorite, when all show; what it's stored as, when it isn't a .xex; its disc, when it has more than one;
 		 * its title ID. */
 		char detail[LM_LABEL_BYTES] = "", disc[32] = "", title_id[16] = "";
@@ -212,6 +232,11 @@ static void fill_games(lm_app *app, lm_page *page)
 		if ((int)i == was)
 			select = page->count;
 		lm_page_add(page, game->name, detail, LM_ACT_LAUNCH, (int)i);
+	}
+	if (!download_added) {
+		if (was_download)
+			select = page->count;
+		add_download(app, page);
 	}
 	page->selected = select;
 	if (app->show_all)
@@ -456,6 +481,108 @@ static void load_library(lm_app *app)
 	scan(app);
 }
 
+/* The Download page, which A on the download's row opens: how it's going, and Stop download while it runs. */
+static void fill_download(lm_app *app, lm_page *page)
+{
+	const lm_gameshare_download *d = &app->download;
+	char text[LM_LABEL_BYTES], amount[32];
+	lm_page_clear(page);
+	const char *state = strcmp(d->state, "searching") == 0 ? "Looking for consoles that have it" :
+		strcmp(d->state, "downloading") == 0              ? "Downloading" :
+		strcmp(d->state, "verifying") == 0                ? "Checking what came" :
+		strcmp(d->state, "done") == 0                     ? "Downloaded" :
+		strcmp(d->state, "failed") == 0                   ? "Failed" :
+															"No download";
+	lm_page_add(page, d->title[0] ? d->title : "Game Share", state, LM_ACT_NONE, 0);
+	if (strcmp(d->state, "failed") == 0 && d->error[0])
+		lm_page_add(page, "Why", d->error, LM_ACT_NONE, 0);
+	if (d->active || strcmp(d->state, "done") == 0)
+		lm_page_add(page, "Progress", app->download_progress, LM_ACT_NONE, 0);
+	if (d->active) {
+		size_text(d->rate, amount, sizeof amount);
+		snprintf(text, sizeof text, "%s/s", d->rate ? amount : "0 MB");
+		lm_page_add(page, "Speed", text, LM_ACT_NONE, 0);
+		if (d->rate && d->size > d->received) {
+			const uint64_t seconds = (d->size - d->received) / d->rate;
+			if (seconds >= 60)
+				snprintf(text, sizeof text, "%u min", (unsigned)((seconds + 30) / 60));
+			else
+				snprintf(text, sizeof text, "%u s", (unsigned)seconds);
+		} else {
+			snprintf(text, sizeof text, "-");
+		}
+		lm_page_add(page, "Time left", text, LM_ACT_NONE, 0);
+		snprintf(text, sizeof text, "%u", (unsigned)d->seeders);
+		lm_page_add(page, "Consoles sending", text, LM_ACT_NONE, 0);
+		lm_page_add(page, "Stop download", "deletes what's come", LM_ACT_DOWNLOAD_STOP, 0);
+	}
+	if (page->selected >= page->count)
+		page->selected = page->count ? page->count - 1 : 0;
+}
+
+static lm_page *find_download_page(lm_app *app)
+{
+	for (size_t i = 0; i < app->depth; i++)
+		if (!app->stack[i]->lua && app->stack[i]->kind == LM_PAGE_LIST && strcmp(app->stack[i]->title, DOWNLOAD_TITLE) == 0)
+			return app->stack[i];
+	return NULL;
+}
+
+/* Game Share's download looked at again: what the screen shows of it worked out, the download's row put on the games
+ * or taken off when it starts or ends, and the Download page, when it's open, filled again. */
+static void poll_download(lm_app *app)
+{
+	if (app->now_ms < app->download_poll_ms)
+		return;
+	app->download_poll_ms = app->now_ms + DOWNLOAD_POLL_MS;
+	lm_gameshare_download d;
+	lm_gameshare_download_get(app->gameshare, &d);
+	const int row_changed = d.active != app->download.active || (d.active && strcmp(d.title, app->download.title) != 0);
+	app->download = d;
+	char progress[LM_LABEL_BYTES], header[LM_LABEL_BYTES], card[32];
+	int percent = -1;
+	const char *title = d.title[0] ? d.title : "A game";
+	if (strcmp(d.state, "downloading") == 0 && d.size) {
+		char got[32], total[32];
+		percent = (int)(d.received * 100 / d.size);
+		size_text(d.received, got, sizeof got);
+		size_text(d.size, total, sizeof total);
+		snprintf(progress, sizeof progress, "%d%% \xC2\xB7 %s of %s", percent, got, total);
+		snprintf(header, sizeof header, "%s \xC2\xB7 %d%%", title, percent);
+		snprintf(card, sizeof card, "%d%%", percent);
+	} else if (strcmp(d.state, "searching") == 0) {
+		snprintf(progress, sizeof progress, "Looking for consoles");
+		snprintf(header, sizeof header, "%s \xC2\xB7 looking", title);
+		snprintf(card, sizeof card, "Looking");
+	} else if (strcmp(d.state, "verifying") == 0) {
+		percent = 100;
+		snprintf(progress, sizeof progress, "Checking what came");
+		snprintf(header, sizeof header, "%s \xC2\xB7 checking", title);
+		snprintf(card, sizeof card, "Checking");
+	} else if (strcmp(d.state, "done") == 0) {
+		percent = 100;
+		snprintf(progress, sizeof progress, "Downloaded");
+		header[0] = card[0] = '\0';
+	} else {
+		progress[0] = header[0] = card[0] = '\0';
+	}
+	if (percent != app->download_percent || strcmp(progress, app->download_progress) != 0 ||
+		strcmp(header, app->download_header) != 0 || strcmp(card, app->download_card) != 0) {
+		app->download_percent = percent;
+		snprintf(app->download_progress, sizeof app->download_progress, "%s", progress);
+		snprintf(app->download_card, sizeof app->download_card, "%s", card);
+		snprintf(app->download_header, sizeof app->download_header, "%s", header);
+		app->download_version++;
+	}
+	if (row_changed)
+		for (size_t i = 0; i < app->depth; i++)
+			if (app->stack[i]->kind == LM_PAGE_GAMES)
+				fill_games(app, app->stack[i]);
+	lm_page *page = find_download_page(app);
+	if (page)
+		fill_download(app, page);
+}
+
 static void activate(lm_app *app, lm_page *page)
 {
 	if (page->count == 0)
@@ -494,6 +621,17 @@ static void activate(lm_app *app, lm_page *page)
 	}
 	case LM_ACT_PLUGINS:
 		open_plugins(app);
+		break;
+	case LM_ACT_DOWNLOAD: {
+		lm_page *opened = lm_app_push_page(app, DOWNLOAD_TITLE, 0);
+		if (opened)
+			fill_download(app, opened);
+		break;
+	}
+	case LM_ACT_DOWNLOAD_STOP:
+		lm_gameshare_cancel(app->gameshare);
+		lm_app_notify(app, "Download stopped");
+		lm_app_close_page(app, page->id);
 		break;
 	case LM_ACT_SYSTEM:
 		open_system(app);
@@ -932,6 +1070,7 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 	}
 	app->held = buttons;
 	handle(app, pressed);
+	poll_download(app);
 	lm_files_frame(app);
 	lm_music_frame(app);
 	if (app->lua)

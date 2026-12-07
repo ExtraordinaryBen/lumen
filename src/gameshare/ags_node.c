@@ -1326,6 +1326,11 @@ static void cancel_download(ags_node *app)
     dl_reset(app);
 }
 
+void ags_node_cancel_download(ags_node *node)
+{
+    cancel_download(node);
+}
+
 static void update_rate(ags_node *app, uint32_t now)
 {
     uint32_t elapsed = now - app->rate_mark_ms;
@@ -1546,34 +1551,40 @@ static const char *dl_state_name(int state)
     }
 }
 
-static void api_download(ags_node *app, ags_json *j)
+void ags_node_download(ags_node *app, ags_dl_status *st, char *path, size_t cap)
 {
-    char path[AGS_PATH_CAP];
-    ags_dl_status st;
     size_t i;
 
-    memset(&st, 0, sizeof(st));
-    st.state = dl_state_name(app->dl_state);
+    memset(st, 0, sizeof(*st));
+    st->state = dl_state_name(app->dl_state);
     if (app->dl_state != AGS_DL_IDLE) {
-        st.id = app->want_id;
-        st.title = app->want.title[0] != '\0' ? app->want.title : NULL;
-        st.size = app->want.size;
-        st.received = app->dl_received;
-        st.rate = app->dl_rate;
-        st.chunks_done = app->xfer.done_count;
-        st.chunk_count = app->xfer.chunk_count;
+        st->id = app->want_id;
+        st->title = app->want.title[0] != '\0' ? app->want.title : NULL;
+        st->size = app->want.size;
+        st->received = app->dl_received;
+        st->rate = app->dl_rate;
+        st->chunks_done = app->xfer.done_count;
+        st->chunk_count = app->xfer.chunk_count;
         if (app->dl_path[0] != '\0') {
-            display_path(app, app->dl_path, path, sizeof(path));
-            st.path = path;
+            display_path(app, app->dl_path, path, cap);
+            st->path = path;
         }
-        st.error = app->dl_error[0] != '\0' ? app->dl_error : NULL;
+        st->error = app->dl_error[0] != '\0' ? app->dl_error : NULL;
     }
     for (i = 0; i < AGS_MAX_CONNS; i++) {
         const ags_conn *c = app->conns[i];
         if (c != NULL && c->role == AGS_ROLE_CLIENT && c->have_ok) {
-            st.seeders++;
+            st->seeders++;
         }
     }
+}
+
+static void api_download(ags_node *app, ags_json *j)
+{
+    char path[AGS_PATH_CAP];
+    ags_dl_status st;
+
+    ags_node_download(app, &st, path, sizeof(path));
     ags_api_download(j, &st);
 }
 

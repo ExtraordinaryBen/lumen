@@ -1,6 +1,7 @@
 #ifndef AGS_NODE_H
 #define AGS_NODE_H
 
+#include "ags_api.h"
 #include "ags_peers.h"
 #include "ags_plat.h"
 
@@ -62,6 +63,11 @@ void ags_node_destroy(ags_node *node);
 int ags_node_start_download(ags_node *node, const uint8_t *id);
 /* 1 while a download is searching, receiving or verifying. */
 int ags_node_busy(const ags_node *node);
+/* The download, as /api/download has it: its strings point into the node until its next step, and the path into
+ * path_buf (cap bytes). */
+void ags_node_download(ags_node *node, ags_dl_status *status, char *path_buf, size_t cap);
+/* Stops the download and deletes what had come, as /api/download/cancel does. */
+void ags_node_cancel_download(ags_node *node);
 /* Shared games: 0..count-1, NULL past the end. */
 const ags_game *ags_node_local_game(const ags_node *node, size_t index);
 

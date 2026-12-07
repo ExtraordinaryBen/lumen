@@ -15,6 +15,8 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
      consoles have each. Choose one, then **Download to this console**.
    - The download's page shows how far it's got, its speed, the time left and how many consoles are sending.
      **Stop download** stops it and deletes what had come. Backing out leaves it running.
+   - While it runs, it's on the games too, after the disc, with its progress, and the header shows it on every page.
+     A on it opens a Download page with the same, and **Stop download**.
    - When it's done, a notification says so. If where it went is one of System > Game folders, the games are
      scanned again and the game is there at once; if not, the notification says to add it.
    - **Consoles on the network**, **My shared games**, and **Rescan my shared games** for games put in the game

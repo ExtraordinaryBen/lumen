@@ -69,4 +69,24 @@ typedef struct lm_gameshare_status {
 
 void lm_gameshare_status_get(lm_gameshare *share, lm_gameshare_status *status);
 
+/* The download, as the node had it after its last step. */
+typedef struct lm_gameshare_download {
+	/* 1 while it's looking for consoles, receiving, or checking what came; then state says which. */
+	int active;
+	/* "idle", "searching", "downloading", "verifying", "done" or "failed", as docs/gameshare/API.md has them. */
+	char state[16];
+	char title[64];
+	uint64_t size;
+	uint64_t received;
+	/* Bytes a second. */
+	uint64_t rate;
+	uint32_t seeders;
+	char error[128];
+} lm_gameshare_download;
+
+/* The download as it was after the node's last step; idle when there's no node. */
+void lm_gameshare_download_get(lm_gameshare *share, lm_gameshare_download *download);
+/* Stops the download at the node's next step, deleting what had come. */
+void lm_gameshare_cancel(lm_gameshare *share);
+
 #endif

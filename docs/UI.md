@@ -36,6 +36,7 @@ docs/THEMES.md has the classes the shell sets, the palette, and changing the loo
 | --- | --- |
 | `path` | the open pages' titles, separated by `›`; the top one in `<span class="here">` |
 | `clock` | the time, `HH:MM` |
+| `download`, `download-fill`, `download-text` | Game Share's download, while one runs: `download` gets the class `active`, `download-fill` the width of its percentage, and `download-text` "Modern Warfare 2 · 42%" |
 | `content` | gets the classes `covers` (the games as covers), `player` (Now Playing) and `empty` (a page without items) |
 | `visualizer` | a `<visualizer>` element, which draws the music's visualizer stretched over its box while Now Playing is the top page; hide it otherwise |
 | `list` | a `div.row#r<n>` per item, each holding `div.label` and `div.detail`; the selected row has `selected` |
@@ -67,6 +68,11 @@ rather than teal and its caption "Disc · 1 of N" (src/core/lm_disc.c). It's an 
 title ID from the headers, its name from `lumen.db` when the title's known), or an original Xbox game (`default.xbe`,
 whose certificate gives its name). A notification says when one goes in or comes out, the drive looked at every 2
 s on a thread of its own; it can't be a favorite. On a PC, `$LUMEN_DISC` names a folder to stand in for the drive.
+
+A Game Share download comes next in every view while it runs (docs/GAMESHARE.md): its row shows how far it's got, and
+as covers its card has a bar and its percentage, its caption "Downloading · 42% · 3.0 GB of 7.0 GB · 2 of N". A on it
+opens the Download page: its progress, speed, time left and consoles sending, and Stop download. The header shows it
+too, on every page, beside the clock. When it's done, the row is the game.
 
 ## Controls elsewhere
 

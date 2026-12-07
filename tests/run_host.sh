@@ -842,6 +842,14 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	check "Stop download stops it" has "notify: Download stopped"
 	check "and deletes what had come" bash -c "! ls -A '$GS/share' | grep -q ."
 
+	# The download on the main screen: its row on the games, with its progress, which A opens as the Download page,
+	# where Stop download stops it.
+	rungs start a real:1500 a real:800 a a real:1500 b b b b real:1000 screen a real:600 screen down down down down down a real:800 screen
+	check "a download is on the games while it runs, with its progress" bash -c "grep -qE '^\|> Big Game +([0-9]+% · [0-9.]+ [KMG]?B of [0-9.]+ [MG]B|Looking for consoles)' '$WORK/out'"
+	check "A on it opens the Download page" bash -c "grep -qF 'All games > Download' '$WORK/out' && grep -qE 'Consoles sending +[0-9]' '$WORK/out' && grep -qF 'Stop download' '$WORK/out'"
+	check "where Stop download stops it, deleting what had come" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && grep -qF 'gameshare: download cancelled' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
+	check "and takes its row off the games" bash -c "! awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'Big Game'"
+
 	rungs start a real:1500 a real:800 a a real:7000
 	check "a finished download is told, with where to add its folder when Lumen doesn't scan it" \
 		has "notify: Big Game downloaded: add $GS/share in System > Game folders to see it"

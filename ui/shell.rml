@@ -11,6 +11,10 @@
 		<img id="logo" src="images/logo.png"/>
 		<div id="name">Lumen</div>
 		<div id="path"></div>
+		<div id="download">
+			<div id="download-bar"><div id="download-fill"></div></div>
+			<div id="download-text"></div>
+		</div>
 		<div id="clock"></div>
 	</div>
 

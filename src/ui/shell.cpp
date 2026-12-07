@@ -124,6 +124,10 @@ struct Shell::State {
 	bool clock_12h = false;
 	// The app's theme version the palette was last set on the page at.
 	uint32_t theme_version = UINT32_MAX;
+	// Game Share's download as last shown (the app's download_version), and its row's place in the list or the cover
+	// row, -1 without one.
+	uint32_t download_version = UINT32_MAX;
+	int download_index = -1;
 	// After a remake, once it's laid out: the list's scroll put back (or to the top), and the selection in view.
 	bool settle = false;
 	float keep_scroll = 0;
@@ -139,6 +143,8 @@ struct Shell::State {
 	// Per cell of the row (a page item): its game, kept so covers can be released after the page has gone, and
 	// whether its cover is showing.
 	std::vector<int> cell_game;
+	// The download's name, for its card.
+	Rml::String download_title;
 	std::vector<bool> cover_shown;
 	float row_target = 0;
 	uint64_t row_ms = 0;
@@ -174,9 +180,15 @@ struct Shell::State {
 		auto hint = [&](const char* button, const char* key, const char* what) {
 			rml += Rml::String("<span class=\"button ") + button + (rml.empty() ? " first" : "") + "\">" + key + "</span>" + what;
 		};
-		if (page.kind == LM_PAGE_GAMES) {
+		const bool on_download = page.kind == LM_PAGE_GAMES && page.selected < page.count &&
+			page.items[page.selected].action == LM_ACT_DOWNLOAD;
+		if (on_download) {
+			hint("a", "A", "details");
+		} else if (page.kind == LM_PAGE_GAMES) {
 			hint("a", "A", "start");
 			hint("x", "X", "favorite");
+		}
+		if (page.kind == LM_PAGE_GAMES) {
 			hint("y", "Y", app->show_all ? "favorites" : "all games");
 			// LB and RB only when there's more than one kind of game to go through.
 			bool kinds = false;
@@ -238,19 +250,25 @@ struct Shell::State {
 	{
 		Rml::String rml;
 		rows.assign(page.count, {});
+		download_index = -1;
 		for (size_t i = 0; i < page.count; i++) {
 			const lm_item& item = page.items[i];
+			if (item.action == LM_ACT_DOWNLOAD)
+				download_index = (int)i;
 			rows[i] = { LabelRml(item), item.detail };
 			rml += Rml::String("<div class=\"row") + (IsDisc(page, i) ? " disc" : "") + "\" id=\"r" + std::to_string(i) +
 				"\"><div class=\"label\">" + rows[i].first +
 				"</div><div class=\"detail\">" + escape(item.detail) + "</div></div>";
 		}
 		SetText("list", rml);
+		download_version = UINT32_MAX;
 	}
 
 	// The same number of items: only the rows whose text changed, so a page that refreshes keeps its scroll.
 	void UpdateList(const lm_page& page)
 	{
+		// The download's row is the shell's to keep up to date: shown again after this.
+		download_version = UINT32_MAX;
 		for (size_t i = 0; i < page.count; i++) {
 			const lm_item& item = page.items[i];
 			const Rml::String label = LabelRml(item);
@@ -288,11 +306,19 @@ struct Shell::State {
 		cover_file.assign(app->library.count, Rml::String());
 		cover_shown.assign(page.count, false);
 		cell_game.assign(page.count, -1);
+		download_index = -1;
+		download_title.clear();
 		Rml::String rml;
 		for (size_t i = 0; i < page.count; i++) {
 			if (const lm_game* game = GameOf(page, i))
 				cell_game[i] = (int)(game - app->library.games);
-			rml += Rml::String("<div class=\"cell") + (IsDisc(page, i) ? " disc" : "") + "\" id=\"c" + std::to_string(i) +
+			const bool download = page.items[i].action == LM_ACT_DOWNLOAD;
+			if (download) {
+				download_index = (int)i;
+				download_title = page.items[i].label;
+			}
+			rml += Rml::String("<div class=\"cell") + (IsDisc(page, i) ? " disc" : "") + (download ? " download" : "") +
+				"\" id=\"c" + std::to_string(i) +
 				"\"><div class=\"cover\" id=\"v" + std::to_string(i) + "\"></div></div>";
 		}
 		SetText("cover-row", rml);
@@ -418,6 +444,15 @@ struct Shell::State {
 	{
 		const int game_index = cell_game[index];
 		Rml::Element* cover = Get(id_of("v", index));
+		// Game Share's download: a card with its name, a bar and its percentage, which ShowDownload keeps up to date.
+		if ((int)index == download_index && cover) {
+			cover->SetInnerRML("<div class=\"blank download\">" + escape(download_title.c_str()) +
+				"<div class=\"download-bar\"><div class=\"download-fill\" id=\"card-fill\"></div></div>"
+				"<div class=\"download-percent\" id=\"card-percent\"></div></div>");
+			cover_shown[index] = true;
+			download_version = UINT32_MAX;
+			return;
+		}
 		if (game_index < 0 || !cover)
 			return;
 		const lm_game* game = &app->library.games[game_index];
@@ -501,15 +536,19 @@ struct Shell::State {
 			if (Rml::Element* old = Get(id_of(prefix, selected)))
 				old->SetClass("selected", false);
 		selected = index;
+		// What A does follows the selection: details on the download's card.
+		ShowHints(page);
 		Rml::Element* element = Get(id_of(prefix, index));
 		if (!element)
 			return;
 		element->SetClass("selected", true);
 		if (covers) {
 			const lm_game* game = GameOf(page, index);
-			SetText("cover-title", game ? escape(game->name) : "");
-			SetText("cover-count", Rml::String(IsDisc(page, index) ? "Disc \xC2\xB7 " : "") + std::to_string(index + 1) + " of " +
-				std::to_string(page.count));
+			const bool download = (int)index == download_index;
+			SetText("cover-title", game ? escape(game->name) : download ? escape(download_title.c_str()) : "");
+			SetText("cover-count", Rml::String(IsDisc(page, index) ? "Disc \xC2\xB7 " : "") +
+				(download ? "Downloading \xC2\xB7 " + escape(app->download_progress) + " \xC2\xB7 " : Rml::String()) +
+				std::to_string(index + 1) + " of " + std::to_string(page.count));
 			ShowCovers(index);
 			if (!remade)
 				CentreRow(false);
@@ -537,6 +576,39 @@ struct Shell::State {
 	}
 
 	// The time, each minute or when the clock setting changes: "21:05", or "9:05 PM".
+	// Game Share's download as the app has it now: the header's bar and line, and the download's card or row on the
+	// games, without remaking the page.
+	void ShowDownload(const lm_page& page)
+	{
+		if (app->download_version == download_version)
+			return;
+		download_version = app->download_version;
+		const bool active = app->download.active && app->download_header[0];
+		const int percent = app->download_percent < 0 ? 0 : app->download_percent;
+		char width[16];
+		snprintf(width, sizeof width, "%d%%", percent);
+		if (Rml::Element* header = Get("download"))
+			header->SetClass("active", active);
+		SetText("download-text", escape(app->download_header));
+		if (Rml::Element* fill = Get("download-fill"))
+			fill->SetProperty("width", width);
+		if (page.kind != LM_PAGE_GAMES || download_index < 0)
+			return;
+		if (covers) {
+			if (Rml::Element* fill = Get("card-fill"))
+				fill->SetProperty("width", width);
+			SetText("card-percent", escape(app->download_card));
+			if ((int)selected == download_index)
+				SetText("cover-count", "Downloading \xC2\xB7 " + escape(app->download_progress) + " \xC2\xB7 " +
+					std::to_string(selected + 1) + " of " + std::to_string(page.count));
+		} else if (Rml::Element* row = Get(id_of("r", (size_t)download_index))) {
+			if (row->GetNumChildren() > 1)
+				row->GetChild(1)->SetInnerRML(escape(app->download_progress));
+			if ((size_t)download_index < rows.size())
+				rows[(size_t)download_index].second = app->download_progress;
+		}
+	}
+
 	void ShowClock()
 	{
 		const time_t now = time(nullptr);
@@ -645,6 +717,7 @@ struct Shell::State {
 		ShowPath();
 		ShowToasts();
 		ShowClock();
+		ShowDownload(page);
 	}
 
 	// After a remake's layout: the list's scroll back where it was, or the row centred, with the selection in view.

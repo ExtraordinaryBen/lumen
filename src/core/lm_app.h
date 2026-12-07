@@ -104,6 +104,9 @@ typedef enum lm_action {
 	LM_ACT_THEME_TYPE,
 	LM_ACT_THEME_DEFAULT,
 	LM_ACT_THEME_SWATCH,
+	/* Game Share's download in progress (lm_app.c): its row on the games, which opens the Download page; stopping it. */
+	LM_ACT_DOWNLOAD,
+	LM_ACT_DOWNLOAD_STOP,
 } lm_action;
 
 typedef struct lm_item {
@@ -231,6 +234,17 @@ typedef struct lm_app {
 	/* Game Share's node while it runs (the Game Share setting), and lumen.ini's gameshare_* lines. */
 	struct lm_gameshare *gameshare;
 	lm_gameshare_config gameshare_config;
+	/* Game Share's download, as its node had it at the last look (every DOWNLOAD_POLL_MS), and how it's shown: its
+	 * percentage (-1 while there's none to show), its progress ("42% · 3.0 GB of 7.0 GB"), what its card says ("42%")
+	 * and the header's line ("Modern Warfare 2 · 42%"). download_version goes up when what's shown changes. A download
+	 * that's active has a row on the games, after the disc. */
+	lm_gameshare_download download;
+	int download_percent;
+	char download_progress[LM_LABEL_BYTES];
+	char download_card[32];
+	char download_header[LM_LABEL_BYTES];
+	uint32_t download_version;
+	uint64_t download_poll_ms;
 	/* A game asked for during a download, which stops it: started if it's asked for again before then. */
 	char confirm_launch[LM_PATH_BYTES];
 	uint64_t confirm_until_ms;

@@ -81,6 +81,43 @@ body {
 	font-size: 28dp;
 }
 
+/* Game Share's download, while one runs: a bar and its game, before the clock. */
+#download {
+	display: none;
+	align-items: center;
+	margin-left: 24dp;
+	max-width: 420dp;
+	font-size: 20dp;
+	color: var(--text-soft);
+}
+
+#download.active {
+	display: flex;
+}
+
+#download-bar {
+	flex: 0 0 auto;
+	width: 96dp;
+	height: 8dp;
+	margin-right: 12dp;
+	border-radius: 4dp;
+	background-color: var(--track);
+}
+
+#download-fill,
+.download-fill {
+	width: 0%;
+	height: 100%;
+	border-radius: 4dp;
+	background-color: var(--accent);
+}
+
+#download-text {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 /* The page: a list of rows, each a label and a detail on the right. */
 
 #content {
@@ -298,6 +335,30 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	font-weight: bold;
 	line-height: 28dp;
 	color: var(--card-text);
+}
+
+/* Game Share's download: its name, a bar and how far it's got, the card dimmed until it's here. */
+.cell.download .cover {
+	border-color: var(--accent-soft);
+}
+
+.blank.download {
+	padding-top: 48dp;
+	color: var(--text-dim);
+}
+
+.download-bar {
+	height: 8dp;
+	margin: 24dp 16dp 10dp;
+	border-radius: 4dp;
+	background-color: var(--track);
+}
+
+.download-percent {
+	font-size: 16dp;
+	font-weight: normal;
+	line-height: 22dp;
+	color: var(--text-soft);
 }
 
 /* With the title's icon above the name. */

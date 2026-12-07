@@ -113,6 +113,8 @@ page must have", lists them. The code also sets these classes, which the stylesh
 | `blank`, `blank icon` | in a `.cover` | a game without a cover: its name, with its title's icon above when there's one |
 | `toast` | in `#toasts` | a notification |
 | `swatch` | a `span` at the start of a `.label` | a colour, the theme editor's; the code sets its `background-color` |
+| `download` | `.cell`, and the `.blank` card in it | Game Share's download on the games; the card holds `div.download-bar` with `div.download-fill#card-fill`, whose width the code sets, and `div.download-percent#card-percent` |
+| `active` | `#download` | a download runs: the header's bar and line show |
 
 Images the code names: `images/music-cd.png`, the cover of a music CD in the drive. The page's own images, such as
 `images/logo.png`, are the page's to change.
