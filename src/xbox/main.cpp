@@ -70,6 +70,20 @@ void draw_centred(uint32_t width, int32_t y, uint32_t scale, uint32_t argb, cons
 	xsdk_text_draw((int32_t)(width - text_width) / 2, y, scale, argb, text);
 }
 
+// eDRAM cleared at address, the frame being made, before anything is drawn. A resolve copies eDRAM out and only then
+// clears it, so a title's first frame would show what eDRAM held when it started, the dashboard's leftovers: in the
+// first banner, its colours below a line of the screen. The frame's own resolve then overwrites what this one wrote. The
+// target is set again after it, as drawing after a resolve without one hangs the GPU, which xsdk asserts against.
+void clear_edram(uint32_t address, uint32_t width, uint32_t height)
+{
+	static bool cleared = false;
+	if (cleared)
+		return;
+	cleared = true;
+	xsdk_gpu_resolve(address, width, height, BACKGROUND);
+	xsdk_gpu_set_target(width, height);
+}
+
 // The start-up banner, in xsdk's bitmap font while RmlUi isn't up yet: Lumen's name and what it's doing, shown until
 // the next frame is presented, which is the banner again with the next step, or the page.
 void show_banner(uint32_t width, uint32_t height, const char* doing)
@@ -78,6 +92,7 @@ void show_banner(uint32_t width, uint32_t height, const char* doing)
 	if (!NT_SUCCESS(xsdk_present_begin(&address, BEGIN_TIMEOUT_MS)))
 		return;
 	xsdk_gpu_set_target(width, height);
+	clear_edram(address, width, height);
 	const int32_t middle = (int32_t)height / 2;
 	draw_centred(width, middle - (int32_t)(XSDK_TEXT_CELL_HEIGHT * BANNER_NAME_SCALE), BANNER_NAME_SCALE, BANNER_NAME,
 		"Lumen");
@@ -124,14 +139,14 @@ int main()
 		return 1;
 	}
 	lm_log("display %ux%u", (unsigned)width, (unsigned)height);
-	// The banner from the first frame, so what eDRAM held is never shown, until the page is ready. Without the text,
-	// the screen is only cleared.
+	// The banner from the first frame until the page is ready; without the text, a frame of the background alone.
 	const bool banner = NT_SUCCESS(xsdk_text_open());
 	if (banner)
 		show_banner(width, height, "Finding your games and plugins...");
 	uint32_t address;
 	if (!banner && NT_SUCCESS(xsdk_present_begin(&address, BEGIN_TIMEOUT_MS))) {
 		xsdk_gpu_set_target(width, height);
+		clear_edram(address, width, height);
 		xsdk_gpu_resolve(address, width, height, BACKGROUND);
 		xsdk_present_end();
 	}
