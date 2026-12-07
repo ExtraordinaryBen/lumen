@@ -30,6 +30,11 @@ constexpr uint32_t SWAP_INTERVAL = 1;
 constexpr uint32_t BEGIN_TIMEOUT_MS = 5000;
 // What the screen is cleared to under the page, the page's own background.
 constexpr uint32_t BACKGROUND = 0xFF0E1420;
+// The start-up banner's colours: the page's accent, and its dim text.
+constexpr uint32_t BANNER_NAME = 0xFF4FC3B0;
+constexpr uint32_t BANNER_TEXT = 0xFF8A97A8;
+constexpr uint32_t BANNER_NAME_SCALE = 6;
+constexpr uint32_t BANNER_TEXT_SCALE = 2;
 constexpr uint64_t ERROR_SHOWN_MS = 15000;
 constexpr uint64_t LOG_EVERY_MS = 30000;
 
@@ -55,6 +60,31 @@ void memory(char* text, size_t text_bytes)
 		(unsigned)(heap.uordblks / 1024), have_mm ? (unsigned)(mm.title.available_pages / 256) : 0u,
 		have_mm ? (unsigned)(mm.title.total_virtual_memory_bytes >> 20) : 0u, gpu.textures, gpu.texture_bytes / 1024,
 		(unsigned)gpu.peak_draws, (unsigned)(gpu.peak_bytes / 1024), (unsigned)gpu.skipped);
+}
+
+// One line of text centred across the screen at y.
+void draw_centred(uint32_t width, int32_t y, uint32_t scale, uint32_t argb, const char* text)
+{
+	uint32_t text_width = 0, text_height = 0;
+	xsdk_text_measure(text, scale, &text_width, &text_height);
+	xsdk_text_draw((int32_t)(width - text_width) / 2, y, scale, argb, text);
+}
+
+// The start-up banner, in xsdk's bitmap font while RmlUi isn't up yet: Lumen's name and what it's doing, shown until
+// the next frame is presented, which is the banner again with the next step, or the page.
+void show_banner(uint32_t width, uint32_t height, const char* doing)
+{
+	uint32_t address;
+	if (!NT_SUCCESS(xsdk_present_begin(&address, BEGIN_TIMEOUT_MS)))
+		return;
+	xsdk_gpu_set_target(width, height);
+	const int32_t middle = (int32_t)height / 2;
+	draw_centred(width, middle - (int32_t)(XSDK_TEXT_CELL_HEIGHT * BANNER_NAME_SCALE), BANNER_NAME_SCALE, BANNER_NAME,
+		"Lumen");
+	draw_centred(width, middle + 24, BANNER_TEXT_SCALE, BANNER_TEXT, doing);
+	xsdk_gpu_resolve(address, width, height, BACKGROUND);
+	xsdk_present_end();
+	lm_log("start: %s", doing);
 }
 
 // A message in xsdk's bitmap font, when the UI couldn't start, until a button or a while has passed.
@@ -94,9 +124,13 @@ int main()
 		return 1;
 	}
 	lm_log("display %ux%u", (unsigned)width, (unsigned)height);
-	// One frame cleared first, so the first shown isn't what eDRAM held.
+	// The banner from the first frame, so what eDRAM held is never shown, until the page is ready. Without the text,
+	// the screen is only cleared.
+	const bool banner = NT_SUCCESS(xsdk_text_open());
+	if (banner)
+		show_banner(width, height, "Finding your games and plugins...");
 	uint32_t address;
-	if (NT_SUCCESS(xsdk_present_begin(&address, BEGIN_TIMEOUT_MS))) {
+	if (!banner && NT_SUCCESS(xsdk_present_begin(&address, BEGIN_TIMEOUT_MS))) {
 		xsdk_gpu_set_target(width, height);
 		xsdk_gpu_resolve(address, width, height, BACKGROUND);
 		xsdk_present_end();
@@ -107,8 +141,14 @@ int main()
 		lm_log("lumen didn't start");
 		return 1;
 	}
+	if (banner)
+		show_banner(width, height, "Loading the screen...");
 	static lumen::Shell shell;
-	if (!render.Open(width, height) || !shell.Init(render, (int)width, (int)height, app)) {
+	const bool ui = render.Open(width, height) && shell.Init(render, (int)width, (int)height, app);
+	// The banner stays on screen until the page's first frame replaces it; its text isn't needed after.
+	if (banner)
+		xsdk_text_close();
+	if (!ui) {
 		show_error(width, height, "RmlUi, the fonts in ui\\fonts or ui\\shell.rml failed.");
 		shell.Shutdown();
 		lm_app_free(&app);

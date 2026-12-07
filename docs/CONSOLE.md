@@ -46,6 +46,9 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
 
 1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.2.0 on xbox360, from game:\`,
    `lua: Lua 5.4.7 ready`, the two `rml: font ui/fonts/LatoLatin-...` lines and `ui: RmlUi 6.3, 1280x720`.
+   While it loads, the screen shows "Lumen" in teal over the page's dark blue, with "Finding your games and
+   plugins..." and then "Loading the screen..." under it, and the log a `start:` line for each. Say how long each
+   showed, and what the screen showed before the banner.
    - Black screen and no log: the `.xex` didn't start. Black screen with a log: its last line says where it stopped.
    - A message on screen saying RmlUi, the fonts or `ui\shell.rml` failed: the `ui\` folder didn't come across
      whole, or the log's `ui:` or `render:` lines say what did.
