@@ -57,6 +57,19 @@ int lm_launch(const char *path, char *error, size_t error_bytes)
 	return 0;
 }
 
+int lm_launch_package(const char *path, const char *inside, char *error, size_t error_bytes)
+{
+	FILE *file = fopen(path, "rb");
+	if (file == NULL) {
+		snprintf(error, error_bytes, "no such file");
+		return -1;
+	}
+	fclose(file);
+	snprintf(host_launched, sizeof host_launched, "%s", path);
+	printf("launched: %s, its %s\n", path, inside);
+	return 0;
+}
+
 int lm_address(char *text, size_t text_bytes)
 {
 	struct ifaddrs *list;

@@ -318,7 +318,9 @@ check "xex is only given for .xex games" has "game xex Plain Xex plainxex 4D5309
 check "packages' names are saved as titles" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict(c.execute('select title_id,source from titles')); sys.exit(not (r[0x58410001]=='file' and r[0x4C410099]=='file'))\" '$PKG/lumen.db'"
 
 runpkg a
-check "A starts the package itself" has "launched: $G/58410001/00007000/ABCDEF01"
+check "A starts the package's default.xex, from inside it" has "launched: $G/58410001/00007000/ABCDEF01, its default.xex"
+runpkg down down a
+check "and an original Xbox package's default.xbe" has "launched: $G/4C410099/00005000/4C410099, its default.xbe"
 printf 'games_view = covers\n' >"$PKG/lumen.ini"
 runpkg wait:400 pixel:640,274
 check "a package's thumbnail is the title's icon on its card" has "pixel 640,274 = FF00FFFF"

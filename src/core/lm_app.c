@@ -15,6 +15,7 @@
 #include "lm_lua.h"
 #include "lm_settings.h"
 #include "lm_platform.h"
+#include "lm_stfs.h"
 
 enum {
 	REPEAT_DELAY_MS = 400,
@@ -729,7 +730,15 @@ int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes
 	/* Nothing is shared while a game runs. */
 	lm_gameshare_stop(app->gameshare);
 	app->gameshare = NULL;
-	const int result = lm_launch(path, error, error_bytes);
+	/* A package isn't a .xex: what it holds is started from inside it. */
+	lm_stfs_info package;
+	char why[LM_LABEL_BYTES];
+	const int is_package = lm_stfs_read(path, &package, why, sizeof why) == 0;
+	const uint32_t content_type = package.content_type;
+	lm_stfs_info_free(&package);
+	const int result = is_package ?
+		lm_launch_package(path, content_type == LM_CONTENT_XBOX ? "default.xbe" : "default.xex", error, error_bytes) :
+		lm_launch(path, error, error_bytes);
 	lm_app_gameshare_apply(app);
 	return result;
 }

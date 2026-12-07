@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "xsdk/audio.h"
@@ -52,6 +53,63 @@ int lm_launch(const char *path, char *error, size_t error_bytes)
 	/* Back here only when it couldn't start. */
 	snprintf(error, error_bytes, "%s", strerror(errno));
 	lm_log("launch: %s failed: %s", path, error);
+	return -1;
+}
+
+/* The kernel's path for one of Lumen's ("hdd:\\Content\\..." is "\\Device\\Harddisk0\\Partition1\\Content\\..."),
+ * which XAM's loader takes after Lumen's drives have gone with it. 0 on success. */
+static int device_path(const char *path, char *out, size_t out_bytes)
+{
+	static const struct {
+		const char *drive;
+		const char *device;
+	} drives[] = {
+		{ "hdd:\\", "\\Device\\Harddisk0\\Partition1\\" }, { "usb0:\\", "\\Device\\Mass0\\" },
+		{ "usb1:\\", "\\Device\\Mass1\\" }, { "usb2:\\", "\\Device\\Mass2\\" }, { "dvd:\\", "\\Device\\Cdrom0\\" },
+	};
+	if (path[0] == '\\')
+		return snprintf(out, out_bytes, "%s", path) < (int)out_bytes ? 0 : -1;
+	for (size_t i = 0; i < sizeof drives / sizeof drives[0]; i++) {
+		const size_t length = strlen(drives[i].drive);
+		if (strncasecmp(path, drives[i].drive, length) == 0)
+			return snprintf(out, out_bytes, "%s%s", drives[i].device, path + length) < (int)out_bytes ? 0 : -1;
+	}
+	/* game:\ is the folder lumen.xex was started from. */
+	const char *const image = ExLoadedImageName ? ExLoadedImageName : "";
+	const char *const name = strrchr(image, '\\');
+	if (strncasecmp(path, "game:\\", 6) == 0 && name)
+		return snprintf(out, out_bytes, "%.*s%s", (int)(name - image + 1), image, path + 6) < (int)out_bytes ? 0 : -1;
+	return -1;
+}
+
+/* XamContentLaunchImageFromFileInternal: what the dashboard starts a content package with, the package by its kernel
+ * path and the file inside it to start. Not among xsdk's imports, so found in xam.xex by its ordinal, which
+ * Xenia's table of XAM's exports gives (xenia:src/xenia/kernel/xam/xam_table.inc). */
+typedef uint32_t (*launch_from_package)(const char *package, const char *inside);
+enum { XAM_CONTENT_LAUNCH_IMAGE_FROM_FILE_INTERNAL = 0x257 };
+
+int lm_launch_package(const char *path, const char *inside, char *error, size_t error_bytes)
+{
+	char device[LM_PATH_BYTES];
+	if (device_path(path, device, sizeof device) != 0) {
+		snprintf(error, error_bytes, "its drive isn't one the system knows");
+		lm_log("launch: %s: no kernel path for it", path);
+		return -1;
+	}
+	HANDLE xam = 0;
+	void *address = NULL;
+	if (XexGetModuleHandle("xam.xex", &xam) != 0 || xam == 0 ||
+		!NT_SUCCESS(XexGetProcedureAddress(xam, XAM_CONTENT_LAUNCH_IMAGE_FROM_FILE_INTERNAL, &address)) || address == NULL) {
+		snprintf(error, error_bytes, "this system can't start packages");
+		lm_log("launch: xam.xex has no export 0x%X", (unsigned)XAM_CONTENT_LAUNCH_IMAGE_FROM_FILE_INTERNAL);
+		return -1;
+	}
+	/* The log is written line by line, so these lines are kept whatever happens next. */
+	lm_log("launch: package %s, its %s", device, inside);
+	const uint32_t result = ((launch_from_package)address)(device, inside);
+	/* Back here only when it couldn't start. */
+	snprintf(error, error_bytes, "the system refused it (%08X)", (unsigned)result);
+	lm_log("launch: %s refused: %08X", device, (unsigned)result);
 	return -1;
 }
 

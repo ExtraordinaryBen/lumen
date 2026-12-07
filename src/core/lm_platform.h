@@ -16,8 +16,12 @@ extern const char lm_sep;
 void lm_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 /* Milliseconds from a fixed point, never going back. */
 uint64_t lm_now_ms(void);
-/* Starts the .xex or content package at path, ending Lumen; returns only if it can't, with why in error. */
+/* Starts the .xex at path, ending Lumen; returns only if it can't, with why in error. */
 int lm_launch(const char *path, char *error, size_t error_bytes);
+/* Starts what the content package at path holds, inside its file at its root ("default.xex", or an original Xbox
+ * game's "default.xbe"), as the system's dashboard starts Games on Demand, arcade and original Xbox games, ending
+ * Lumen; returns only if it can't, with why in error. */
+int lm_launch_package(const char *path, const char *inside, char *error, size_t error_bytes);
 /* The console's IPv4 address as text; 0 when it has one. */
 int lm_address(char *text, size_t text_bytes);
 /* Ends Lumen, back to the system's dashboard. */

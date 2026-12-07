@@ -92,9 +92,11 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
      Send those lines: they're what making covers costs on the console. The next time, covers show at once, from
      `covers.db`.
 6. **Launching.** Choose a game: it starts. Afterwards the console returns to your dashboard. Try one of each kind
-   you have: a folder game, a Games on Demand one, an arcade one and an original Xbox one. Lumen hands a package's
-   file to the system's loader as it is, which is untested: if one doesn't start, send the log's
-   `launch:` and `exit:` lines and say what the screen did.
+   you have: a folder game, a Games on Demand one, an arcade one and an original Xbox one. A package is started as
+   the dashboard starts one, through XAM's export 0x257 with the package's kernel path and `default.xex` (or
+   `default.xbe` for an original Xbox game) inside it; the log has `launch: package <path>, its <file>`. Handed to
+   the loader as a file, as before, one went to the stock dashboard (`exit: status 0, launching launch:\4D530004`).
+   If one doesn't start, send the `launch:` lines and say what the screen did; a `refused` line has XAM's code.
 7. **Plugins.** `plugin covers: loaded`, `plugin gameshare: loaded`, `plugin hello: loaded` and
    `plugin netcheck: loaded`. Hello shows a clock that ticks each second.
 8. **Sockets.** netcheck logs `PASS:`/`FAIL:` lines a few seconds after start, then `checks: <n> passed, <m> failed`.
@@ -171,7 +173,8 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
 ## Known gaps
 
 - Retail games' `.xex` files are encrypted, so they show their title IDs but are named after their folders.
-- Launching a package hasn't been tried on a console yet (step 6), nor reading or starting a game disc (step 14).
+- Starting a package through XAM's export 0x257 hasn't been tried on a console yet (step 6), nor reading or starting
+  a game disc (step 14).
 - Fetching covers on the console (step 9) is untried there; `tools/fetch_covers.py` does the same on a PC
   (docs/UI.md, "Covers").
 
