@@ -570,7 +570,11 @@ static int prepare_partial(ags_node *app, const ags_manifest *m)
         if (f == AGS_FH_NONE) {
             return -1;
         }
-        rc = ags_file_set_size(f, m->files[i].size);
+        /* Empty, growing as chunks are written, rather than made at full size: the console's file system doesn't zero
+         * what a file grows by, so xsdk writes the zeros itself, which for a 7 GB game held the node up for minutes,
+         * neither announcing nor answering. Chunks come about in order, so only small gaps are ever filled. Emptied,
+         * too, in case it's there from a download that didn't finish. */
+        rc = ags_file_set_size(f, 0u);
         ags_file_close(f);
         if (rc != 0) {
             return -1;
