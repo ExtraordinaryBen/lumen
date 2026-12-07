@@ -73,6 +73,42 @@ void ags_json_arr_end(ags_json *j)
 
 /* Bytes outside printable ASCII are written as \u00XX (read as Latin-1), so titles from
  * untrusted peers always produce valid JSON whatever their encoding. */
+/* The length of the valid UTF-8 sequence at s (at most n bytes) that starts with a byte of 0x80 or more; 0 when it
+ * isn't one. Overlong forms and surrogates aren't valid. */
+static size_t utf8_length(const unsigned char *s, size_t n)
+{
+    size_t len;
+    size_t i;
+    uint32_t cp;
+
+    if (s[0] >= 0xc2u && s[0] <= 0xdfu) {
+        len = 2u;
+        cp = s[0] & 0x1fu;
+    } else if (s[0] >= 0xe0u && s[0] <= 0xefu) {
+        len = 3u;
+        cp = s[0] & 0x0fu;
+    } else if (s[0] >= 0xf0u && s[0] <= 0xf4u) {
+        len = 4u;
+        cp = s[0] & 0x07u;
+    } else {
+        return 0u;
+    }
+    if (len > n) {
+        return 0u;
+    }
+    for (i = 1u; i < len; i++) {
+        if ((s[i] & 0xc0u) != 0x80u) {
+            return 0u;
+        }
+        cp = (cp << 6) | (s[i] & 0x3fu);
+    }
+    if ((len == 3u && (cp < 0x800u || (cp >= 0xd800u && cp <= 0xdfffu))) || (len == 4u && (cp < 0x10000u || cp > 0x10ffffu))) {
+        return 0u;
+    }
+    return len;
+}
+
+/* UTF-8 text goes as it is; a byte that isn't part of it is taken as Latin-1, \u00XX, as are control characters. */
 static void ags_json_quoted(ags_json *j, const char *s, size_t n)
 {
     static const char hex[] = "0123456789abcdef";
@@ -86,6 +122,10 @@ static void ags_json_quoted(ags_json *j, const char *s, size_t n)
             esc[0] = '\\';
             esc[1] = (char)c;
             ags_json_raw(j, esc, 2u);
+        } else if (c >= 0x80u && utf8_length((const unsigned char *)s + i, n - i) != 0u) {
+            size_t len = utf8_length((const unsigned char *)s + i, n - i);
+            ags_json_raw(j, s + i, len);
+            i += len - 1u;
         } else if (c < 0x20u || c > 0x7eu) {
             char esc[6];
             esc[0] = '\\';

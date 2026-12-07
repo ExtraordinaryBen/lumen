@@ -514,7 +514,7 @@ static void test_json_api(void)
     ags_json_init(&j);
     ags_json_obj_begin(&j);
     ags_json_key(&j, "s");
-    ags_json_str(&j, "a\"b\\c\n\xe9");
+    ags_json_str(&j, "a\"b\\c\n\xe9 Caf\xc3\xa9");
     ags_json_key(&j, "n");
     ags_json_u64(&j, 18446744073709551615ull);
     ags_json_key(&j, "a");
@@ -529,7 +529,7 @@ static void test_json_api(void)
     ags_json_arr_end(&j);
     ags_json_obj_end(&j);
     CHECK(!j.failed);
-    CHECK(strcmp(j.buf, "{\"s\":\"a\\\"b\\\\c\\u000a\\u00e9\",\"n\":18446744073709551615,"
+    CHECK(strcmp(j.buf, "{\"s\":\"a\\\"b\\\\c\\u000a\\u00e9 Caf\xc3\xa9\",\"n\":18446744073709551615,"
                         "\"a\":[0,true,null,[],{}]}") == 0);
     ags_json_free(&j);
 
