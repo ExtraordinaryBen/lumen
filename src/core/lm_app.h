@@ -276,6 +276,8 @@ void lm_app_exit(lm_app *app);
 void lm_app_set_cd_info(lm_app *app, const lm_cd_info *info);
 /* Game Share's node started or stopped, as its setting says. */
 void lm_app_gameshare_apply(lm_app *app);
+/* Game Share's node started again, when it runs, to share the game folders as they are now; not during a download. */
+void lm_app_gameshare_restart(lm_app *app);
 /* The library scanned again, with a notification of how many games were found. */
 void lm_app_rescan(lm_app *app);
 /* As if the buttons were pressed this frame, for tests. */

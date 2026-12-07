@@ -44,12 +44,15 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
      game starts), the Game Share setting and `gameshare_*` lines, and the UI as the bundled gameshare plugin:
      browsing, downloading with progress, stopping, the consoles and the shared games; a finished download is in the
      games at once when its folder is scanned.
-   - Done on a PC, console run pending: Net Disc's server, the shared folder's ISOs over NetISO's protocol (TCP 4323)
+   - Done on a PC, console run pending: every game folder shared, as the games list finds them: folder games, and
+     Games on Demand, arcade and original Xbox packages by their `<title ID>\<type>` folders, downloaded into the
+     console's `Content\0000000000000000` (protocol v3).
+   - Done on a PC, console run pending: Net Disc's server, the game folders' ISOs over NetISO's protocol (TCP 4323)
      while Lumen runs, and in agsd on a PC or NAS, for consoles' virtual disc drives (NetISO.xex, NetDisc360). Only
      from a dedicated source, never a console playing (docs/research.md, "Streaming games over the network").
    - Later: Net Disc's other half, Lumen's own virtual disc drive (an xsdk plugin taking over `\Device\Cdrom0`), and
      network games in the games list; extracted folders served as discs; a stopped download picked up where it was
-     rather than started again; the name and folder set on screen.
+     rather than started again; the name and download folder set on screen.
 6. **Music**: a music player for albums ripped to the hard drive or USB and for music CDs, with a visualizer of
    Lumen's own (docs/MUSIC.md).
    - Done on a PC, console run pending: albums from the music folders (MP3, FLAC, OGG, WAV), played on a thread of

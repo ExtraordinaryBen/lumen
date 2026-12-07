@@ -191,7 +191,9 @@ if(NOT XSDK)
 	set_target_properties(native_old PROPERTIES PREFIX "" OUTPUT_NAME old LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/native)
 	# Game Share on a PC: agsd, a node from the command line, the other console in the tests; and the node's own
 	# tests (wire format, manifests, transfers, the control API's bodies).
-	add_executable(agsd tests/gameshare/agsd.c)
+	# agsd names content packages by their headers through Lumen's reader.
+	add_executable(agsd tests/gameshare/agsd.c src/core/lm_stfs.c)
+	target_include_directories(agsd PRIVATE src/core)
 	add_executable(gameshare_core tests/gameshare/test_core.c)
 	foreach(target agsd gameshare_core)
 		target_link_libraries(${target} PRIVATE gameshare)
@@ -204,6 +206,7 @@ if(NOT XSDK)
 	add_test(NAME gameshare_api COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/api.sh $<TARGET_FILE:agsd>)
 	set_tests_properties(gameshare_api PROPERTIES SKIP_RETURN_CODE 77)
 	add_test(NAME gameshare_netdisc COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/netdisc.sh $<TARGET_FILE:agsd>)
+	add_test(NAME gameshare_packages COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/packages.sh $<TARGET_FILE:agsd>)
 	add_test(NAME host COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST}
 		${CMAKE_BINARY_DIR}/native $<TARGET_FILE:agsd>)
 endif()

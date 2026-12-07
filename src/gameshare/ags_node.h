@@ -8,14 +8,32 @@
  * API. All I/O goes through ags_plat.h; the caller drives it with ags_node_step. */
 
 #define AGS_NODE_MAX_SEEDS 16
+/* The most folders shared: the share, the content folder and the others. */
+#define AGS_NODE_MAX_FOLDERS 16
 #define AGS_LOOPBACK 0x7f000001u
 
 typedef struct ags_node ags_node;
 
+/* Whether a game's file at path (a folder game's default.xex, or a content package's first package) is a game to
+ * share, with its title written into title (cap bytes), or left empty for its folder's name or its title ID: 1 when it
+ * is, 0 to leave it out (a save, or not a package). Called on the node's thread. */
+typedef int (*ags_title_fn)(void *ctx, const char *path, char *title, size_t cap);
+
 typedef struct {
     char name[AGS_NAME_LEN];
-    /* native path of the share folder; each subfolder is one game */
+    /* Native path of the share folder, where downloaded folder games go. It and the other folders are shared alike:
+     * a folder in one holding a default.xex is a game, and so is each <title ID>\<type> folder of content packages
+     * (Games on Demand 00007000, arcade 000D0000, original Xbox 00005000), there or in a folder in it. */
     char share[AGS_PATH_CAP];
+    /* Where downloaded content packages go, as <title ID>\<type>, shared too: the console's
+     * Content\0000000000000000; empty for the share. */
+    char content[AGS_PATH_CAP];
+    /* More folders shared, as the share is. */
+    char folders[AGS_NODE_MAX_FOLDERS][AGS_PATH_CAP];
+    size_t folder_count;
+    /* Names games, and says which packages are games; NULL to share each, by its folder's name or its title ID. */
+    ags_title_fn title_fn;
+    void *title_ctx;
     /* how the share folder is shown in the API (e.g. "Hdd:\Games"); empty = share */
     char share_display[AGS_PATH_CAP];
     uint16_t udp_port;

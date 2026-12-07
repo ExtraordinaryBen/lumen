@@ -4,12 +4,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 
 #include "../gameshare/ags_isvr.h"
 #include "../gameshare/ags_node.h"
 #include "lm_platform.h"
+#include "lm_stfs.h"
 
 enum {
 	/* The node waits this long at most for its sockets each step, so a stop is seen within it. */
@@ -19,8 +21,18 @@ enum {
 	ADDRESS_EVERY_MS = 500,
 };
 
+/* A game's name in the library, by its file: a folder game's default.xex, or a package. */
+typedef struct game_name {
+	char *path;
+	char *name;
+} game_name;
+
 struct lm_gameshare {
 	ags_node_config config;
+	/* The library's names, sorted by path: a copy, so the node's thread never reads the library the dashboard changes.
+	 * Under lock. */
+	game_name *names;
+	size_t name_count;
 	pthread_t thread;
 	pthread_mutex_t lock;
 	pthread_cond_t wake;
@@ -164,7 +176,8 @@ static void *run(void *arg)
 			snprintf(share->config.name, sizeof share->config.name, "Xbox 360");
 	}
 	pthread_mutex_unlock(&share->lock);
-	lm_log("gameshare: sharing %s as %s", share->config.share, share->config.name);
+	lm_log("gameshare: sharing %u game folder(s) as %s; downloads to %s%s%s", (unsigned)share->config.folder_count,
+		share->config.name, share->config.share, share->config.content[0] ? ", packages to " : "", share->config.content);
 	while (!stopping(share)) {
 		ags_node *node = ags_node_create(&share->config);
 		if (node == NULL) {
@@ -187,15 +200,116 @@ static void *run(void *arg)
 	return NULL;
 }
 
-lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const char *default_folder)
+static int by_path(const void *a, const void *b)
+{
+	return strcmp(((const game_name *)a)->path, ((const game_name *)b)->path);
+}
+
+static void free_names(game_name *names, size_t count)
+{
+	for (size_t i = 0; i < count; i++) {
+		free(names[i].path);
+		free(names[i].name);
+	}
+	free(names);
+}
+
+/* The library's names copied, sorted by path; *count 0 and NULL when there are none or there's no memory. */
+static game_name *copy_names(const lm_library *library, size_t *count)
+{
+	*count = 0;
+	game_name *names = library->count ? calloc(library->count, sizeof *names) : NULL;
+	if (names == NULL)
+		return NULL;
+	for (size_t i = 0; i < library->count; i++) {
+		const lm_game *game = &library->games[i];
+		if (game->kind == LM_GAME_DISC || !game->name[0])
+			continue;
+		names[*count].path = strdup(game->path);
+		names[*count].name = strdup(game->name);
+		if (names[*count].path == NULL || names[*count].name == NULL) {
+			free(names[*count].path);
+			free(names[*count].name);
+			continue;
+		}
+		(*count)++;
+	}
+	qsort(names, *count, sizeof *names, by_path);
+	return names;
+}
+
+void lm_gameshare_set_names(lm_gameshare *share, const lm_library *library)
+{
+	if (share == NULL)
+		return;
+	size_t count;
+	game_name *names = copy_names(library, &count);
+	pthread_mutex_lock(&share->lock);
+	game_name *old = share->names;
+	const size_t old_count = share->name_count;
+	share->names = names;
+	share->name_count = count;
+	pthread_mutex_unlock(&share->lock);
+	free_names(old, old_count);
+}
+
+/* For the node: a game's name as the library has it, and whether a package is a game. A package the library doesn't
+ * know (one added since its scan) is named, and taken for a game or not, by its header. */
+static int game_title(void *ctx, const char *path, char *title, size_t cap)
+{
+	lm_gameshare *share = ctx;
+	const game_name key = { (char *)path, NULL };
+	pthread_mutex_lock(&share->lock);
+	const game_name *known = share->name_count ? bsearch(&key, share->names, share->name_count, sizeof key, by_path) : NULL;
+	if (known)
+		snprintf(title, cap, "%s", known->name);
+	pthread_mutex_unlock(&share->lock);
+	const size_t length = strlen(path);
+	if (known || (length >= 11 && strcasecmp(path + length - 11, "default.xex") == 0))
+		return 1;
+	lm_stfs_info info;
+	char error[128];
+	const int game = lm_stfs_read(path, &info, error, sizeof error) == 0 && lm_stfs_is_game(info.content_type);
+	if (game)
+		snprintf(title, cap, "%s", info.name);
+	lm_stfs_info_free(&info);
+	return game;
+}
+
+static int is_folder(const char *path)
+{
+	struct stat info;
+	return stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+}
+
+lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_library *library, const char *base)
 {
 	lm_gameshare *share = calloc(1, sizeof *share);
 	if (share == NULL)
 		return NULL;
+	const char (*folders)[LM_PATH_BYTES] = library->root_count ? library->roots : (const char (*)[LM_PATH_BYTES])base;
+	const size_t count = library->root_count ? library->root_count : 1;
+	share->names = copy_names(library, &share->name_count);
 	ags_node_config *node = &share->config;
 	ags_node_config_defaults(node);
 	snprintf(node->name, sizeof node->name, "%s", config->name);
-	snprintf(node->share, sizeof node->share, "%s", config->folder[0] ? config->folder : default_folder);
+	/* Folder games are downloaded to the config's folder, or the first game folder that's there (the first made, when
+	 * none is). */
+	const char *download = config->folder;
+	for (size_t i = 0; i < count && !download[0]; i++)
+		if (is_folder(folders[i]))
+			download = folders[i];
+	if (!download[0])
+		download = count ? folders[0] : ".";
+	snprintf(node->share, sizeof node->share, "%s", download);
+	/* Every game folder that's there is shared too, and content packages go where the console keeps them. */
+	for (size_t i = 0; i < count && node->folder_count < AGS_NODE_MAX_FOLDERS; i++)
+		if (is_folder(folders[i]))
+			snprintf(node->folders[node->folder_count++], sizeof node->folders[0], "%s", folders[i]);
+	if (strcmp(lm_platform_name, "xbox360") == 0)
+		snprintf(node->content, sizeof node->content, "%s", "hdd:\\Content\\0000000000000000");
+	node->title_fn = game_title;
+	node->title_ctx = share;
 	node->udp_port = config->port;
 	node->tcp_port = (uint16_t)(config->port + 1);
 	node->http_port = (uint16_t)(config->port + 2);
@@ -216,6 +330,7 @@ lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const char *
 		lm_log("gameshare: its thread didn't start");
 		pthread_cond_destroy(&share->wake);
 		pthread_mutex_destroy(&share->lock);
+		free_names(share->names, share->name_count);
 		free(share);
 		return NULL;
 	}
@@ -234,6 +349,7 @@ void lm_gameshare_stop(lm_gameshare *share)
 	pthread_cond_destroy(&share->wake);
 	pthread_mutex_destroy(&share->lock);
 	lm_log("gameshare: stopped");
+	free_names(share->names, share->name_count);
 	free(share);
 }
 

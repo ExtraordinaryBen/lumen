@@ -4,7 +4,7 @@
 #include "ags_wire.h"
 
 #define AGS_MAX_PEERS 16u
-#define AGS_MAX_GAMES 32u
+#define AGS_MAX_GAMES 256u
 #define AGS_PEER_TIMEOUT_MS 15000u
 
 typedef struct {
@@ -16,7 +16,7 @@ typedef struct {
     uint64_t last_seen;
     uint32_t seq;
     uint8_t pages;
-    uint8_t pages_seen;
+    uint32_t pages_seen;
     size_t game_count;
     ags_game games[AGS_MAX_GAMES];
 } ags_peer;

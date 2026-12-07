@@ -823,7 +823,7 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	check "and no node runs" lacks "gameshare: sharing"
 	rungs start down down down down down down down down down a real:800 screen
 	check "the Game Share setting turns it on, saved to lumen.ini" bash -c "grep -qF 'config: gameshare = on' '$WORK/out' && grep -qx 'gameshare = on' '$GS/lumen.ini'"
-	check "which starts the node, sharing the folder lumen.ini names" has "gameshare: sharing $GS/share as beside"
+	check "which starts the node, sharing the game folders, downloading to the folder lumen.ini names" has "gameshare: sharing 1 game folder(s) as beside; downloads to $GS/share"
 	check "it's shown as on" bash -c "grep -qE 'Game Share +On' '$WORK/out'"
 	check "and the node stops as Lumen ends" has "gameshare: stopped"
 
@@ -856,6 +856,13 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 
 	rungs start a real:1500 down down a real:800 screen
 	check "My shared games lists what this console shares" bash -c "grep -qE 'Small Game +2.9 MB · 2 files' '$WORK/out'"
+
+	# Every game folder is shared as the library finds it: the packages' folder too, each package by its header's name.
+	gs_ini "$G" on >"$GS/lumen.ini"
+	rungs start a real:1500 down down a real:800 screen
+	check "every game folder is shared, each game by its name in the games list" bash -c "grep -qF 'gameshare: sharing 7 game(s) from 2 folder(s)' '$WORK/out' && grep -qE '^\|.*Alpha Demand ' '$WORK/out' && grep -qE '^\|.*Original Box ' '$WORK/out' && grep -qE '^\|.*Café Arcade ' '$WORK/out' && grep -qE '^\|.*Plain Xex ' '$WORK/out' && grep -qE '^\|.*Small Game ' '$WORK/out'"
+	check "a two-disc game is one, both discs in its folder" bash -c "[ \$(grep -cE '^\|.*Two Discs ' '$WORK/out') = 1 ]"
+	gs_ini "$GS/share" on >"$GS/lumen.ini"
 
 	# Net Disc, while Lumen runs: the shared folder's ISOs to consoles' virtual disc drives, over NetISO's protocol.
 	head -c 1048576 /dev/urandom >"$GS/share/Disc Game.iso"

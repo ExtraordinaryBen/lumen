@@ -15,10 +15,28 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
      consoles have each. Choose one, then **Download to this console**.
    - The download's page shows how far it's got, its speed, the time left and how many consoles are sending.
      **Stop download** stops it and deletes what had come. Backing out leaves it running.
-   - When it's done, a notification says so. If the shared folder is one of System > Game folders, the games are
+   - When it's done, a notification says so. If where it went is one of System > Game folders, the games are
      scanned again and the game is there at once; if not, the notification says to add it.
-   - **Consoles on the network**, **My shared games**, and **Rescan my shared games** for games put in the shared
-     folder by hand.
+   - **Consoles on the network**, **My shared games**, and **Rescan my shared games** for games put in the game
+     folders by hand.
+
+## What's shared
+
+Every game folder (System > Game folders) is shared, the games in it found as the games list finds them, and named as
+it names them: "Halo 3", not a title ID or a folder's name. A game added since the last scan is named by its package's
+header, or by its folder.
+
+- **Folder games**, a folder holding a `default.xex`: the whole folder. A download goes into the download folder,
+  `gameshare_folder`, or the first game folder that's there, in a folder named after the game.
+- **Games on Demand, arcade and original Xbox games**, content packages kept as `<title ID>\<type>\<file>` with
+  their `.data` folders (in `Content\0000000000000000` on the console): the game's `<title ID>\00007000`,
+  `000D0000` or `00005000` folder, every disc of a multi-disc game with it. The
+  title's DLC, title updates and saves stay where they are. A download goes into the console's
+  `hdd:\Content\0000000000000000\<title ID>\<type>`, where the console keeps packages, beside anything of the title's
+  that's there already; a console that has that folder already isn't sent another.
+
+Up to 256 games a console. A change to the game folders starts Game Share again to share them, unless a download is
+running.
 3. Starting a game during a download stops the download, so Lumen asks first: the game starts if it's chosen again
    within 5 seconds. A stopped download starts again from the beginning.
 
@@ -30,7 +48,7 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
 | --- | --- |
 | `gameshare = on` | Game Share on; the Settings page sets it |
 | `gameshare_name = <name>` | how the other consoles see this one: "Xbox 360 (<the last number of its address>)" unless set |
-| `gameshare_folder = <folder>` | the shared folder, each folder in it a game, where downloads go: the first game folder unless set (`hdd:\Games` by default on the console) |
+| `gameshare_folder = <folder>` | where downloaded folder games go, shared too: the first game folder that's there unless set (made if none is) |
 | `gameshare_port = <port>` | discovery on UDP `<port>`, transfers on TCP `<port>` + 1, the control API on `<port>` + 2, loopback only; 49700 unless set |
 | `gameshare_peer = <address>[:<port>]` | a console announced to directly as well as by broadcast, for a LAN that drops broadcasts; up to 8 |
 | `gameshare_netdisc = no` | Net Disc off (below); on with Game Share otherwise |
@@ -42,15 +60,20 @@ already fit.
 
 ## Net Disc: serving games as discs
 
-While Game Share runs, Lumen also serves the ISO files in the shared folder (and in folders in it, three deep) over
+While Game Share runs, Lumen also serves the ISO files in the shared folders (and in folders in them, three deep) over
 NetISO's protocol, on TCP 4323, to consoles whose virtual disc drive plays a game from the network as if it were in
 the drive: cOz's NetISO.xex or NetDisc360 today, Lumen's own drive later (docs/research.md, "Streaming games over the
 network"). A console serves only while it's in Lumen, never while it plays: starting a game ends Lumen, and Net Disc
 with it. A server that's always there is `agsd` on a PC or NAS, which serves its `--share` folder's ISOs on 4323 too
-(`--netdisc-port 0` turns that off):
+(`--netdisc-port 0` turns that off). `--folder` shares more folders, and `--content` is where content packages are
+downloaded to (the share unless given). agsd names packages by their headers, and folder games by their folders. A PC's
+firewall has to let the consoles in on UDP 49700 and TCP 49701 (and TCP 4323 for Net Disc): without them a console
+lists the PC's games, as the PC's announcements go out, but a download stays at 0% with no console sending, and the
+PC's `/api/peers` lists none. With firewalld, `sudo firewall-cmd --zone=<the LAN's zone> --add-port=49700/udp
+--add-port=49701/tcp --add-port=4323/tcp`, then `--runtime-to-permanent` to keep it:
 
 ```bash
-build/host/gameshare/agsd --name nas --share /srv/xbox360
+build/host/gameshare/agsd --name nas --share /srv/xbox360 --folder /srv/xbox360-content
 ```
 
 On a console with NetISO.xex or NetDisc360, give it the server's address (NetISO.xex.txt, or NetDisc360's server

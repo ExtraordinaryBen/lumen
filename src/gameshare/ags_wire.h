@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define AGS_VERSION 2
+#define AGS_VERSION 3
 #define AGS_UDP_PORT 49700
 #define AGS_TCP_PORT 49701
 #define AGS_MAX_PACKET (2u << 20)
@@ -19,6 +19,12 @@
 
 #define AGS_CANCEL_NOT_FOUND 1u
 #define AGS_CANCEL_IO 2u
+
+/* Game record flags. SHARED is set on every game a node shares. CONTENT marks a content package (Games on Demand,
+ * arcade, original Xbox): its manifest's paths are "<title ID>/<type>/...", and a download goes into the console's
+ * content folder as they are, rather than into a folder of its own named after the game. */
+#define AGS_GAME_SHARED 0x01u
+#define AGS_GAME_CONTENT 0x02u
 
 #define AGS_GAME_ID_LEN 16u
 #define AGS_TITLE_LEN 64u

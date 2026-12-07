@@ -138,10 +138,15 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     disc is out". Try an original Xbox disc too, which should give its name, and a DVD or data disc ("isn't a game").
     Send the log's `disc:` and `launch:` lines, and say how long the disc took to show.
 15. **Game Share.** Needs a second console running Lumen, or a PC running `agsd` (docs/GAMESHARE.md), on the LAN.
-    Turn Game Share on in Settings: the log says `gameshare: sharing <folder> as <name>`, then `control API on ...`.
+    Turn Game Share on in Settings: the log says `gameshare: sharing <n> game folder(s) as <name>; downloads to
+    <folder>, packages to hdd:\Content\0000000000000000`, then `sharing <n> game(s) from <n> folder(s)` and
+    `control API on ...`. "My shared games" should list your folder games and your Games on Demand, arcade and original
+    Xbox games by name, without DLC or title updates.
     Game Share, at the top of Settings, should name this console and count the others, and the log says
     `gameshare: peer <name> joined`; "Games on the network" lists what they share. Download a small game: the progress
-    page counts up, and once it's done a notification says `<name> downloaded` and the game is in the games. Then
+    page counts up, and once it's done a notification says `<name> downloaded` and the game is in the games. Download
+    a Games on Demand game too: it should land in `hdd:\Content\0000000000000000\<title ID>\00007000`, show in the
+    games at once, and start. Then
     start a game during a download: Lumen asks first, and on the second time the log has `gameshare: stopped` before
     the launch, and the other console's log `peer <name> left`. What to send if it goes wrong:
     - The page stays on "Game Share is waiting for the network": the console has no address yet.
@@ -151,7 +156,7 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     - "Game Share isn't answering": the plugin can't reach the node over loopback; netcheck's `TCP loopback round
       trip` (step 8) should say the same.
     Send the `gameshare:` lines, and the speed the download page showed (the 360's 100 Mbit port caps it near 11 MB/s).
-    Net Disc: with an ISO in the shared folder, the log says `gameshare: net disc: serving 1 ISO(s) on tcp 4323`. A
+    Net Disc: with an ISO in a game folder, the log says `gameshare: net disc: serving 1 ISO(s) on tcp 4323`. A
     console with NetISO.xex or NetDisc360 pointed at this console's address should list and play it while this one
     stays in Lumen. Send the `net disc:` lines, and how fast the game loaded.
 16. **Music.** Copy an album or two to `hdd:\Music` (a folder of MP3, FLAC or OGG files each; docs/MUSIC.md), and

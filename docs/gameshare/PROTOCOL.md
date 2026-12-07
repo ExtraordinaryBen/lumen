@@ -1,11 +1,11 @@
-# LAN Game Share protocol v2
+# LAN Game Share protocol v3
 
 LAN-only, unauthenticated, little-endian. Every packet starts with the same header:
 
 | Offset | Type | Field |
 | --- | --- | --- |
 | 0 | `u8[4]` | magic `AGS1` |
-| 4 | `u8` | version = 2 |
+| 4 | `u8` | version = 3 |
 | 5 | `u8` | type |
 | 6 | `u16` | flags |
 | 8 | `u32` | total packet length, header included |
@@ -18,13 +18,25 @@ Max UDP datagram: 65507 bytes; max TCP frame: 2 MiB.
 Header flags: bit 0 `REPLY` marks a HELLO sent in answer to another HELLO. A REPLY HELLO
 is never answered, which stops two peers from answering each other forever.
 
-v2 is not compatible with v1: the game record is 96 bytes, WANT is 32 bytes, games are
-folders described by a MANIFEST, and the game id is computed differently.
+v3 adds the game record's `CONTENT` flag (below) and up to 256 games a node, in up to 32 INVENTORY pages. A v2 node
+would put a content package in a folder named after its title, so v3 doesn't talk to v2. v2 was not compatible with
+v1: the game record is 96 bytes, WANT is 32 bytes, games are folders described by a MANIFEST, and the game id is
+computed differently.
 
 ## Games
 
 A game is a folder. Its files, sorted into canonical order, are concatenated into one
 byte stream; chunks are fixed-size slices of that stream and may span file boundaries.
+
+A node shares the games in each of its shared folders, found as Lumen's library finds them: a folder holding a
+`default.xex` is a folder game, its paths relative to it; and each `<title ID>/<type>` folder of content packages
+(`00007000` Games on Demand, `000D0000` arcade, `00005000` original Xbox), in a shared folder or in a folder in one, is
+a content package game, its paths `<title ID>/<type>/...` (the packages and their `.data` folders; the title's DLC,
+title updates and saves aren't in it). Game record flags: bit 0 `SHARED`, set on every game; bit 1 `CONTENT`, a content
+package game. A downloaded folder game goes into a folder of the receiver's named after its title; a content package
+game into the receiver's content folder (the console's `Content\0000000000000000`) at its paths, as the console keeps
+packages. A receiver rejects a `CONTENT` game whose paths aren't all in one `<title ID>/<type>` folder of a type above,
+and doesn't overwrite a `<title ID>/<type>` folder it has.
 
 - **Paths** are relative, `/`-separated, printable ASCII, at most 240 bytes. Each
   component is 1-42 characters (the FATX limit), not `.` or `..`, and contains none of

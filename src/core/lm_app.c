@@ -386,6 +386,7 @@ static void refresh_system(lm_app *app)
 /* The library changed: the games filled again, and the Settings page's counts. */
 static void library_changed(lm_app *app)
 {
+	lm_gameshare_set_names(app->gameshare, &app->library);
 	for (size_t i = 0; i < app->depth; i++)
 		if (app->stack[i]->kind == LM_PAGE_GAMES)
 			fill_games(app, app->stack[i]);
@@ -760,12 +761,24 @@ void lm_app_gameshare_apply(lm_app *app)
 {
 	const int on = app->settings[LM_SET_GAMESHARE] == 1;
 	if (on && app->gameshare == NULL) {
-		const char *folder = app->library.root_count ? app->library.roots[0] : app->base;
-		app->gameshare = lm_gameshare_start(&app->gameshare_config, folder);
+		app->gameshare = lm_gameshare_start(&app->gameshare_config, &app->library, app->base);
 	} else if (!on && app->gameshare) {
 		lm_gameshare_stop(app->gameshare);
 		app->gameshare = NULL;
 	}
+}
+
+void lm_app_gameshare_restart(lm_app *app)
+{
+	if (app->gameshare == NULL)
+		return;
+	if (lm_gameshare_busy(app->gameshare)) {
+		lm_log("gameshare: the game folders changed during a download; shared as they were until Lumen starts again");
+		return;
+	}
+	lm_gameshare_stop(app->gameshare);
+	app->gameshare = NULL;
+	lm_app_gameshare_apply(app);
 }
 
 /* The music CD in the library, named as its details have it. */

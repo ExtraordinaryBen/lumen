@@ -44,7 +44,8 @@ typedef struct {
 } isvr_conn;
 
 struct ags_isvr {
-    char share[AGS_PATH_CAP];
+    char folders[AGS_ISVR_MAX_FOLDERS][AGS_PATH_CAP];
+    size_t folder_count;
     ags_sock listener;
     isvr_iso *isos;
     size_t iso_count;
@@ -108,15 +109,20 @@ static void scan_dir(ags_isvr *s, const char *dir, int depth)
     ags_dir_close(d);
 }
 
-/* The ISO list made again, for games added to or taken from the share; at each connection, as netiso-srv does. */
+/* The ISO list made again, for games added to or taken from the folders; at each connection, as netiso-srv does. */
 static void rescan(ags_isvr *s)
 {
+    size_t i;
+
     s->iso_count = 0;
-    scan_dir(s, s->share, 0);
+    for (i = 0; i < s->folder_count; i++) {
+        scan_dir(s, s->folders[i], 0);
+    }
 }
 
-ags_isvr *ags_isvr_open(const char *share, uint32_t ip, uint16_t port)
+ags_isvr *ags_isvr_open(const char (*folders)[AGS_PATH_CAP], size_t count, uint32_t ip, uint16_t port)
 {
+    size_t i;
     ags_isvr *s = (ags_isvr *)ags_calloc(1, sizeof(*s));
 
     if (s == NULL) {
@@ -128,7 +134,10 @@ ags_isvr *ags_isvr_open(const char *share, uint32_t ip, uint16_t port)
         ags_isvr_close(s);
         return NULL;
     }
-    ags_snprintf(s->share, sizeof(s->share), "%s", share);
+    for (i = 0; i < count && i < AGS_ISVR_MAX_FOLDERS; i++) {
+        ags_snprintf(s->folders[i], sizeof(s->folders[i]), "%s", folders[i]);
+    }
+    s->folder_count = i;
     rescan(s);
     ags_logf("net disc: serving %u ISO(s) on tcp %u", (unsigned)s->iso_count, (unsigned)port);
     return s;

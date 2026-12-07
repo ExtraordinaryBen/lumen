@@ -100,13 +100,16 @@ end
 
 local watching = false
 
--- After a download: the library scanned again, and where the game is.
+-- After a download: the library scanned again, and where the game is: a folder game's folder, or a content package's
+-- <title ID>\<type> folder, which holds the packages the library lists.
 local function finished(d)
 	lumen.rescan()
 	local where = (d.path or ""):lower()
+	local function inside(path)
+		return path == where or path:sub(1, #where + 1) == where .. lumen.sep
+	end
 	for _, game in ipairs(lumen.games()) do
-		local dir = (game.dir or ""):lower()
-		if dir == where or dir:sub(1, #where + 1) == where .. lumen.sep then
+		if inside((game.dir or ""):lower()) or inside((game.path or ""):lower()) then
 			lumen.notify(d.title .. " downloaded")
 			return
 		end

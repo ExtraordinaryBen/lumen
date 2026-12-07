@@ -6,7 +6,7 @@
 
 #include "ags_plat.h"
 
-/* Net Disc's server: the ISO files in the share folder (and folders in it, three deep), served over NetISO's ISVR
+/* Net Disc's server: the ISO files in the shared folders (and folders in them, three deep), served over NetISO's ISVR
  * protocol, so a console's virtual disc drive (cOz's NetISO.xex, NetDisc360, or Lumen's own, to come) plays them as
  * discs. Lumen's research notes have the protocol (docs/research.md, "Streaming games over the network"):
  *
@@ -29,8 +29,12 @@ typedef struct ags_isvr ags_isvr;
 #define AGS_ISVR_MAX_READ (16u * 1024u * 1024u)
 #define AGS_ISVR_MAX_CONNS 8
 
-/* Listens on ip:port (0 for every address) and lists share's ISOs; NULL when the port can't be opened. */
-ags_isvr *ags_isvr_open(const char *share, uint32_t ip, uint16_t port);
+/* The most folders it serves the ISOs of. */
+#define AGS_ISVR_MAX_FOLDERS 16
+
+/* Listens on ip:port (0 for every address) and lists the ISOs in folders, count of them; NULL when the port can't be
+ * opened. */
+ags_isvr *ags_isvr_open(const char (*folders)[AGS_PATH_CAP], size_t count, uint32_t ip, uint16_t port);
 void ags_isvr_close(ags_isvr *server);
 /* How many ISOs it serves. */
 size_t ags_isvr_count(const ags_isvr *server);

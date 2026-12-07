@@ -89,6 +89,7 @@ static void folders_changed(lm_app *app)
 {
 	save_scan(app);
 	lm_app_rescan(app);
+	lm_app_gameshare_restart(app);
 	lm_page *page = find_kind_page(app, "Game folders");
 	if (page)
 		fill_folders(app, page);

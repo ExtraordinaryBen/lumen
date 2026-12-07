@@ -27,7 +27,7 @@ The UI is expected to poll: `/api/download` about once a second while a download
 ## `GET /api/status`
 
 ```json
-{"name":"console-a","node":"860767e613fbb485","protocol":2,"share":"Hdd:\\Games",
+{"name":"console-a","node":"860767e613fbb485","protocol":3,"share":"Hdd:\\Games",
  "games":3,"peers":1,"download":"idle"}
 ```
 

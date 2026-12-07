@@ -78,10 +78,10 @@ void ags_peers_games(ags_peer_table *table, uint64_t id, uint8_t page, uint8_t p
         peer->pages_seen = 0;
         peer->pages = pages;
     }
-    if (page >= 8u) {
+    if (page >= 32u) {
         return;
     }
-    peer->pages_seen = (uint8_t)(peer->pages_seen | (uint8_t)(1u << page));
+    peer->pages_seen |= (uint32_t)1u << page;
     for (i = 0; i < count && peer->game_count < AGS_MAX_GAMES; i++) {
         size_t j;
         int found = 0;

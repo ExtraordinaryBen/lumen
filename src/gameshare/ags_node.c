@@ -12,7 +12,7 @@
 #include <string.h>
 
 #define AGS_MAX_CONNS 32
-#define AGS_MAX_LOCAL 32
+#define AGS_MAX_LOCAL 256
 #define AGS_MAX_SEEDS AGS_NODE_MAX_SEEDS
 #define AGS_ANNOUNCE_MS 5000u
 #define AGS_SEARCH_MS 2000u
@@ -57,7 +57,8 @@ typedef struct {
     size_t out_off;
 } ags_http_conn;
 
-/* A shared game: a directory whose files, in manifest order, form the byte stream. */
+/* A shared game: the files under dir (a folder game) or under one <title ID>/<type> folder in dir (content packages,
+ * AGS_GAME_CONTENT), whose paths relative to dir, in manifest order, form the byte stream. */
 typedef struct {
     ags_game rec;
     ags_manifest manifest;
@@ -70,6 +71,13 @@ struct ags_node {
     char name[AGS_NAME_LEN];
     char share[AGS_PATH_CAP];
     char share_display[AGS_PATH_CAP];
+    /* Where content packages are downloaded to: the config's, or the share. */
+    char content[AGS_PATH_CAP];
+    /* Every folder shared, each once: the share, the content folder, then the config's others. */
+    char folders[AGS_NODE_MAX_FOLDERS][AGS_PATH_CAP];
+    size_t folder_count;
+    ags_title_fn title_fn;
+    void *title_ctx;
     uint32_t http_ip;
     /* The API is meant for this machine alone but listens on every address, as the 360 can't bind 127.0.0.1
      * (xsdk docs/GUIDE.md, "Loopback"): connections from elsewhere are closed as they come. */
@@ -235,38 +243,45 @@ static int walk_dir(ags_manifest *m, const char *root, char *rel, size_t rel_len
     return rc;
 }
 
-static ags_local *scan_game(const char *dir, const char *title)
+/* A game: the files under dir/start (all of dir when start is empty), their manifest paths relative to dir. */
+static ags_local *scan_tree(const char *dir, const char *start, const char *title, uint32_t flags)
 {
     ags_local *g = (ags_local *)ags_calloc(1, sizeof(*g));
     char rel[AGS_MAX_PATH + 1u];
+    size_t start_len = strlen(start);
     dir_ctx ctx;
 
     if (g == NULL) {
         return NULL;
     }
-    if (strlen(dir) >= sizeof(g->dir)) {
+    if (strlen(dir) >= sizeof(g->dir) || start_len >= sizeof(rel)) {
         ags_free(g);
         return NULL;
     }
     strcpy(g->dir, dir);
     ags_manifest_init(&g->manifest);
-    rel[0] = '\0';
+    memcpy(rel, start, start_len + 1u);
     ctx.dir = g->dir;
     ctx.m = &g->manifest;
-    if (walk_dir(&g->manifest, g->dir, rel, 0u) != 0 ||
+    if (walk_dir(&g->manifest, g->dir, rel, start_len) != 0 ||
         ags_manifest_finish(&g->manifest) != 0 || g->manifest.total == 0u ||
         ags_manifest_compute_id(&g->manifest, dir_read, &ctx, g->rec.id) != 0) {
-        ags_logf("skipping %s: unreadable, empty, or has paths that cannot be shared",
-                dir);
+        ags_logf("skipping %s%s%s: unreadable, empty, or has paths that cannot be shared",
+                dir, start_len ? "/" : "", start);
         ags_manifest_free(&g->manifest);
         ags_free(g);
         return NULL;
     }
     ags_snprintf(g->rec.title, AGS_TITLE_LEN, "%s", title);
     g->rec.size = g->manifest.total;
-    g->rec.flags = 1u;
+    g->rec.flags = AGS_GAME_SHARED | flags;
     g->rec.chunk_size = ags_chunk_size_for(g->manifest.total);
     return g;
+}
+
+static ags_local *scan_game(const char *dir, const char *title)
+{
+    return scan_tree(dir, "", title, 0u);
 }
 
 static void free_local(ags_local *g)
@@ -296,38 +311,147 @@ static void add_local(ags_node *app, ags_local *g)
     app->local[app->local_count++] = g;
 }
 
-/* Every non-hidden subdirectory of the share is one game. Hidden entries hold partial
- * downloads. */
-static void scan_share(ags_node *app)
+/* The content types that are games, each a folder in a title ID's folder. */
+static const char *const PACKAGE_TYPES[] = { "00007000", "000D0000", "00005000" };
+
+/* A folder named as a title ID: eight hex digits. */
+static int is_title_id(const char *name)
 {
-    ags_dir *dir = ags_dir_open(app->share);
+    size_t i;
+
+    for (i = 0; name[i] != '\0'; i++) {
+        char c = name[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+            return 0;
+        }
+    }
+    return i == 8u;
+}
+
+/* The first package file in type_dir, not a .data folder, to name the game by. 0 when there's one. */
+static int first_package(const char *type_dir, char *path, size_t cap)
+{
+    ags_dir *dir = ags_dir_open(type_dir);
     char name[AGS_MAX_NAME + 2u];
     int more;
+    int found = -1;
 
     if (dir == NULL) {
-        ags_logf("cannot open share %s", app->share);
-        return;
+        return -1;
     }
-    while ((more = ags_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
-        char full[AGS_PATH_CAP];
+    while (found != 0 && (more = ags_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
+        if (more != AGS_DIR_LONG_NAME && name[0] != '.' && ags_path_join(path, cap, type_dir, name) == 0 &&
+            ags_path_kind(path, NULL) == AGS_KIND_FILE) {
+            found = 0;
+        }
+    }
+    ags_dir_close(dir);
+    return found;
+}
+
+/* The content packages in parent/title_id: a game per type folder that's there, its paths "<title ID>/<type>/...". */
+static void scan_title(ags_node *app, const char *parent, const char *title_id)
+{
+    size_t t;
+
+    for (t = 0; t < sizeof(PACKAGE_TYPES) / sizeof(PACKAGE_TYPES[0]); t++) {
+        char rel[AGS_MAX_NAME * 2u + 2u];
+        char type_dir[AGS_PATH_CAP];
+        char package[AGS_PATH_CAP];
+        char title[AGS_TITLE_LEN];
         ags_local *g;
 
-        if (more == AGS_DIR_LONG_NAME) {
-            ags_logf("skipping an entry in %s: name longer than %u characters", app->share,
-                     (unsigned)AGS_MAX_NAME);
+        ags_snprintf(rel, sizeof(rel), "%s/%s", title_id, PACKAGE_TYPES[t]);
+        if (ags_path_join(type_dir, sizeof(type_dir), parent, rel) != 0 ||
+            ags_path_kind(type_dir, NULL) != AGS_KIND_DIR) {
             continue;
         }
-        if (name[0] == '.' || ags_path_join(full, sizeof(full), app->share, name) != 0 ||
-            ags_path_kind(full, NULL) != AGS_KIND_DIR) {
+        title[0] = '\0';
+        if (app->title_fn != NULL &&
+            (first_package(type_dir, package, sizeof(package)) != 0 ||
+             !app->title_fn(app->title_ctx, package, title, sizeof(title)))) {
             continue;
         }
-        g = scan_game(full, name);
+        if (title[0] == '\0') {
+            ags_snprintf(title, sizeof(title), "%s", title_id);
+        }
+        g = scan_tree(parent, rel, title, AGS_GAME_CONTENT);
         if (g != NULL) {
             add_local(app, g);
         }
     }
+}
+
+/* The games in one shared folder, as Lumen's library finds them: a folder holding a default.xex, and content packages
+ * as <title ID>/<type>/<file> in the folder or in a folder in it. Hidden entries hold partial downloads. */
+static void scan_folder(ags_node *app, const char *root)
+{
+    ags_dir *dir = ags_dir_open(root);
+    char name[AGS_MAX_NAME + 2u];
+    int more;
+
+    if (dir == NULL) {
+        ags_logf("cannot open shared folder %s", root);
+        return;
+    }
+    while ((more = ags_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
+        char full[AGS_PATH_CAP];
+        char xex[AGS_PATH_CAP];
+        ags_dir *inner;
+        char inner_name[AGS_MAX_NAME + 2u];
+        int inner_more;
+
+        if (more == AGS_DIR_LONG_NAME) {
+            ags_logf("skipping an entry in %s: name longer than %u characters", root, (unsigned)AGS_MAX_NAME);
+            continue;
+        }
+        if (name[0] == '.' || ags_path_join(full, sizeof(full), root, name) != 0 ||
+            ags_path_kind(full, NULL) != AGS_KIND_DIR) {
+            continue;
+        }
+        if (ags_path_join(xex, sizeof(xex), full, "default.xex") == 0 && ags_path_kind(xex, NULL) == AGS_KIND_FILE) {
+            char title[AGS_TITLE_LEN];
+            ags_local *g;
+
+            title[0] = '\0';
+            if (app->title_fn != NULL && !app->title_fn(app->title_ctx, xex, title, sizeof(title))) {
+                continue;
+            }
+            g = scan_game(full, title[0] != '\0' ? title : name);
+            if (g != NULL) {
+                add_local(app, g);
+            }
+            continue;
+        }
+        if (is_title_id(name)) {
+            scan_title(app, root, name);
+            continue;
+        }
+        inner = ags_dir_open(full);
+        if (inner == NULL) {
+            continue;
+        }
+        while ((inner_more = ags_dir_next(inner, inner_name, sizeof(inner_name))) != 0 && inner_more != -1) {
+            char title_dir[AGS_PATH_CAP];
+            if (inner_more != AGS_DIR_LONG_NAME && is_title_id(inner_name) &&
+                ags_path_join(title_dir, sizeof(title_dir), full, inner_name) == 0 &&
+                ags_path_kind(title_dir, NULL) == AGS_KIND_DIR) {
+                scan_title(app, full, inner_name);
+            }
+        }
+        ags_dir_close(inner);
+    }
     ags_dir_close(dir);
-    ags_logf("sharing %zu game(s) from %s", app->local_count, app->share);
+}
+
+static void scan_share(ags_node *app)
+{
+    size_t i;
+
+    for (i = 0; i < app->folder_count; i++) {
+        scan_folder(app, app->folders[i]);
+    }
+    ags_logf("sharing %zu game(s) from %zu folder(s)", app->local_count, app->folder_count);
 }
 
 /* FATX-safe directory name from an untrusted title. Falls back to the id. */
@@ -353,6 +477,65 @@ static void safe_name(char out[AGS_MAX_NAME + 1u], const char *title, const uint
     if (n == 0u) {
         ags_id_hex(out, id);
     }
+}
+
+/* A content package's manifest: every path "<title ID>/<type>/...", one title ID and one of the types that are games,
+ * so a download writes only into that folder of the console's content folder. 0 when it is, with "<title ID>/<type>"
+ * in prefix. */
+static int content_prefix(const ags_manifest *m, char prefix[18])
+{
+    size_t i;
+    size_t t;
+    int type_ok = 0;
+
+    if (m->count == 0u) {
+        return -1;
+    }
+    for (i = 0; i < m->count; i++) {
+        const char *path = ags_manifest_path(m, i);
+        char title_id[9];
+
+        if (strlen(path) < 19u || path[8] != '/' || path[17] != '/' ||
+            (i > 0u && strncmp(path, prefix, 17) != 0)) {
+            return -1;
+        }
+        if (i == 0u) {
+            memcpy(prefix, path, 17);
+            prefix[17] = '\0';
+        }
+        memcpy(title_id, path, 8);
+        title_id[8] = '\0';
+        if (!is_title_id(title_id)) {
+            return -1;
+        }
+    }
+    for (t = 0; t < sizeof(PACKAGE_TYPES) / sizeof(PACKAGE_TYPES[0]); t++) {
+        type_ok |= strncmp(prefix + 9, PACKAGE_TYPES[t], 8) == 0;
+    }
+    return type_ok ? 0 : -1;
+}
+
+/* Where the download is written, beside where it ends up so it can be moved there: a hidden folder in the share for a
+ * folder game, or in the content folder for content packages. */
+static int place_partial(ags_node *app, const ags_manifest *m)
+{
+    char hex[AGS_GAME_ID_LEN * 2u + 1u];
+    char name[AGS_GAME_ID_LEN * 2u + 16u];
+    char prefix[18];
+
+    if ((app->want.flags & AGS_GAME_CONTENT) == 0u) {
+        return 0;
+    }
+    if (content_prefix(m, prefix) != 0) {
+        ags_logf("refusing a content package whose files aren't all in one <title ID>/<type> folder");
+        return -1;
+    }
+    ags_id_hex(hex, app->want_id);
+    ags_snprintf(name, sizeof(name), ".%s.partial", hex);
+    if (ags_mkdir(app->content) != 0 || ags_path_join(app->dl_dir, sizeof(app->dl_dir), app->content, name) != 0) {
+        return -1;
+    }
+    return 0;
 }
 
 static int prepare_partial(ags_node *app, const ags_manifest *m)
@@ -421,12 +604,16 @@ static void udp_send(ags_node *app, uint32_t ip, uint16_t port, const uint8_t *b
 
 static void send_inventory(ags_node *app, uint32_t ip, uint16_t port)
 {
-    ags_game recs[AGS_MAX_LOCAL];
+    /* From the heap: 256 records are 24 KB, a lot for a thread's stack on the console. */
+    ags_game *recs = (ags_game *)ags_calloc(app->local_count ? app->local_count : 1u, sizeof(*recs));
     size_t start = 0;
     uint8_t pages = (uint8_t)((app->local_count + AGS_INV_MAX - 1u) / AGS_INV_MAX);
     uint8_t page;
     size_t i;
 
+    if (recs == NULL) {
+        return;
+    }
     for (i = 0; i < app->local_count; i++) {
         recs[i] = app->local[i]->rec;
     }
@@ -449,6 +636,7 @@ static void send_inventory(ags_node *app, uint32_t ip, uint16_t port)
         udp_send(app, ip, port, buf, len);
         start += count;
     }
+    ags_free(recs);
 }
 
 static void send_hello(ags_node *app, uint32_t ip, uint16_t port, int reply)
@@ -838,7 +1026,7 @@ static int on_manifest(ags_node *app, ags_conn *c, const uint8_t *buf, size_t le
         app->dl_manifest = m;
         app->dl_have_manifest = 1;
         if (ags_transfer_start(&app->xfer, app->want_id, m.total, chunk_size) != 0 ||
-            prepare_partial(app, &app->dl_manifest) != 0) {
+            place_partial(app, &app->dl_manifest) != 0 || prepare_partial(app, &app->dl_manifest) != 0) {
             ags_logf("cannot prepare %s", app->dl_dir);
             ags_transfer_free(&app->xfer);
             ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot create the download folder");
@@ -953,12 +1141,51 @@ static void dl_fail(ags_node *app)
     ags_plat_notify(note);
 }
 
-/* Recompute the id over what was written, then move the folder into the share and start
- * seeding it. */
+/* A downloaded content package's <title ID>/<type> folder moved from the partial folder into the content folder, as
+ * the console keeps it; the title ID's folder made if it isn't there, as for a title with DLC and no game yet. */
+static int move_content(ags_node *app, char prefix[18], char *final_dir, size_t cap)
+{
+    char title_id[9];
+    char title_dir[AGS_PATH_CAP];
+    char from[AGS_PATH_CAP];
+
+    if (content_prefix(&app->dl_manifest, prefix) != 0) {
+        ags_snprintf(app->dl_error, sizeof(app->dl_error), "the package's files aren't in one folder");
+        return -1;
+    }
+    memcpy(title_id, prefix, 8);
+    title_id[8] = '\0';
+    if (ags_path_join(title_dir, sizeof(title_dir), app->content, title_id) != 0 || ags_mkdir(title_dir) != 0 ||
+        ags_path_join(final_dir, cap, app->content, prefix) != 0 ||
+        ags_path_join(from, sizeof(from), app->dl_dir, prefix) != 0) {
+        ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot make the title's folder");
+        return -1;
+    }
+    if (ags_path_kind(final_dir, NULL) != AGS_KIND_NONE) {
+        ags_logf("%s is there already; kept the download in %s", final_dir, app->dl_dir);
+        ags_snprintf(app->dl_error, sizeof(app->dl_error), "this console has that title's packages already");
+        return -1;
+    }
+    if (ags_rename(from, final_dir) != 0) {
+        ags_logf("cannot move %s to %s", from, final_dir);
+        ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot move the download into the content folder");
+        return -1;
+    }
+    /* The partial folder's title ID folder, then the partial folder, now empty. */
+    if (ags_path_join(from, sizeof(from), app->dl_dir, title_id) == 0) {
+        ags_rmdir(from);
+    }
+    ags_rmdir(app->dl_dir);
+    return 0;
+}
+
+/* Recompute the id over what was written, then move the folder into the share (or a content package into the content
+ * folder) and start seeding it. */
 static void finish_download(ags_node *app)
 {
     uint8_t id[AGS_GAME_ID_LEN];
     char final_dir[AGS_PATH_CAP];
+    char prefix[18] = "";
     dir_ctx ctx;
     ags_local *g;
 
@@ -972,8 +1199,13 @@ static void finish_download(ags_node *app)
         dl_fail(app);
         return;
     }
-    if (pick_final_dir(app, final_dir, sizeof(final_dir)) != 0 ||
-        ags_rename(app->dl_dir, final_dir) != 0) {
+    if (app->want.flags & AGS_GAME_CONTENT) {
+        if (move_content(app, prefix, final_dir, sizeof(final_dir)) != 0) {
+            dl_fail(app);
+            return;
+        }
+    } else if (pick_final_dir(app, final_dir, sizeof(final_dir)) != 0 ||
+               ags_rename(app->dl_dir, final_dir) != 0) {
         ags_logf("cannot move %s into the share", app->dl_dir);
         ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot move the download into the share");
         dl_fail(app);
@@ -986,7 +1218,8 @@ static void finish_download(ags_node *app)
         ags_plat_notify(note);
     }
     ags_snprintf(app->dl_path, sizeof(app->dl_path), "%s", final_dir);
-    g = scan_game(final_dir, app->want.title);
+    g = (app->want.flags & AGS_GAME_CONTENT) ? scan_tree(app->content, prefix, app->want.title, AGS_GAME_CONTENT) :
+                                               scan_game(final_dir, app->want.title);
     if (g != NULL) {
         add_local(app, g);
     }
@@ -1429,13 +1662,18 @@ static int route(ags_node *app, const ags_http_req *req, ags_json *j)
     } else if (strcmp(path, "/api/peers") == 0) {
         ags_api_peers(j, &app->peers, ags_plat_now_ms());
     } else if (strcmp(path, "/api/games") == 0) {
-        ags_game recs[AGS_MAX_LOCAL];
+        ags_game *recs = (ags_game *)ags_calloc(app->local_count ? app->local_count : 1u, sizeof(*recs));
         size_t i;
+        if (recs == NULL) {
+            ags_api_error(j, "out of memory");
+            return 500;
+        }
         for (i = 0; i < app->local_count; i++) {
             recs[i] = app->local[i]->rec;
         }
         ags_api_catalog(j, &app->peers, recs, app->local_count,
                         dl_busy(app) ? app->want_id : NULL);
+        ags_free(recs);
     } else if (strcmp(path, "/api/local") == 0) {
         api_local(app, j);
     } else if (strcmp(path, "/api/download") == 0) {
@@ -1654,9 +1892,26 @@ void ags_node_config_defaults(ags_node_config *cfg)
     cfg->broadcast = 0xffffffffu;
 }
 
+/* A folder to share, unless it's one already (or the list is full). */
+static void add_folder(ags_node *app, const char *folder)
+{
+    size_t i;
+
+    if (folder[0] == '\0' || app->folder_count >= AGS_NODE_MAX_FOLDERS) {
+        return;
+    }
+    for (i = 0; i < app->folder_count; i++) {
+        if (strcmp(app->folders[i], folder) == 0) {
+            return;
+        }
+    }
+    ags_snprintf(app->folders[app->folder_count++], AGS_PATH_CAP, "%s", folder);
+}
+
 static ags_node *node_alloc(const ags_node_config *cfg)
 {
     ags_node *app = (ags_node *)ags_calloc(1, sizeof(*app));
+    size_t i;
 
     if (app == NULL) {
         return NULL;
@@ -1665,6 +1920,14 @@ static ags_node *node_alloc(const ags_node_config *cfg)
     app->name[sizeof(app->name) - 1u] = '\0';
     memcpy(app->share, cfg->share, sizeof(app->share));
     memcpy(app->share_display, cfg->share_display, sizeof(app->share_display));
+    ags_snprintf(app->content, sizeof(app->content), "%s", cfg->content[0] != '\0' ? cfg->content : cfg->share);
+    add_folder(app, app->share);
+    add_folder(app, app->content);
+    for (i = 0; i < cfg->folder_count && i < AGS_NODE_MAX_FOLDERS; i++) {
+        add_folder(app, cfg->folders[i]);
+    }
+    app->title_fn = cfg->title_fn;
+    app->title_ctx = cfg->title_ctx;
     app->udp_port = cfg->udp_port;
     app->tcp_port = cfg->tcp_port;
     app->http_port = cfg->http_port;
@@ -1711,7 +1974,7 @@ ags_node *ags_node_create(const ags_node_config *cfg)
     }
     /* Net Disc is extra: without its port the rest runs. */
     if (app->isvr_port != 0u) {
-        app->isvr = ags_isvr_open(app->share, 0u, app->isvr_port);
+        app->isvr = ags_isvr_open((const char (*)[AGS_PATH_CAP])app->folders, app->folder_count, 0u, app->isvr_port);
         if (app->isvr == NULL) {
             ags_logf("net disc: cannot listen on tcp %u", (unsigned)app->isvr_port);
         }

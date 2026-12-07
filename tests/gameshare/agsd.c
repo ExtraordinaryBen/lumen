@@ -7,6 +7,7 @@
 #include "ags_node.h"
 #include "ags_port.h"
 #include "ags_wire.h"
+#include "lm_stfs.h"
 
 #include <arpa/inet.h>
 #include <signal.h>
@@ -55,18 +56,45 @@ static int parse_peer(const char *value, uint32_t *ip, uint16_t *port)
     return *ip == INADDR_NONE ? -1 : 0;
 }
 
+/* A content package named by its header, and left out when it isn't a game, as Lumen does (src/core/lm_stfs.c); a
+ * folder game by its folder. */
+static int game_title(void *ctx, const char *path, char *title, size_t cap)
+{
+    lm_stfs_info info;
+    char error[128];
+    size_t length = strlen(path);
+    int game;
+
+    (void)ctx;
+    if (length >= 11u && strcmp(path + length - 11u, "default.xex") == 0) {
+        return 1;
+    }
+    game = lm_stfs_read(path, &info, error, sizeof(error)) == 0 && lm_stfs_is_game(info.content_type);
+    if (game) {
+        snprintf(title, cap, "%s", info.name);
+    }
+    lm_stfs_info_free(&info);
+    return game;
+}
+
 static void usage(void)
 {
-    printf("usage: agsd [--name N] [--share DIR] [--peer IP[:UDPPORT]]...\n"
+    printf("usage: agsd [--name N] [--share DIR] [--content DIR] [--folder DIR]...\n"
+           "            [--peer IP[:UDPPORT]]...\n"
            "            [--udp-port P] [--tcp-port P] [--broadcast IP]\n"
            "            [--request GAMEID] [--scan] [--throttle-ms MS]\n"
            "            [--http-port P] [--netdisc-port P]\n"
-           "Each subdirectory of the share is one game. --scan prints the ids and\n"
-           "exits. Downloads land in the share and are seeded once verified.\n"
+           "The share and each --folder are shared as Lumen's game folders are: a\n"
+           "folder in one holding a default.xex is a game, and so is each\n"
+           "<title ID>/<type> folder of content packages (Games on Demand, arcade,\n"
+           "original Xbox), there or in a folder in it. --scan prints the ids and\n"
+           "exits. Folder games download into the share, content packages into\n"
+           "--content (the share unless given) as <title ID>/<type>; each is\n"
+           "seeded once verified.\n"
            "The control API listens on 127.0.0.1:--http-port (default 49702,\n"
            "0 disables); see Lumen's docs/gameshare/API.md.\n"
            "--throttle-ms delays every served chunk (testing only).\n"
-           "Net Disc serves the share's ISOs to consoles' virtual disc drives over\n"
+           "Net Disc serves the shared folders' ISOs to consoles' virtual disc drives over\n"
            "NetISO's protocol on tcp --netdisc-port (default 4323, 0 disables).\n");
 }
 
@@ -84,6 +112,7 @@ int main(int argc, char **argv)
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
     ags_node_config_defaults(&cfg);
+    cfg.title_fn = game_title;
     cfg.isvr_port = AGS_ISVR_PORT;
     snprintf(cfg.name, sizeof(cfg.name), "ags-%ld", (long)getpid());
 
@@ -92,6 +121,14 @@ int main(int argc, char **argv)
             snprintf(cfg.name, sizeof(cfg.name), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--share") == 0 && i + 1 < argc) {
             snprintf(cfg.share, sizeof(cfg.share), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--content") == 0 && i + 1 < argc) {
+            snprintf(cfg.content, sizeof(cfg.content), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--folder") == 0 && i + 1 < argc) {
+            if (cfg.folder_count == AGS_NODE_MAX_FOLDERS) {
+                fprintf(stderr, "too many --folder options\n");
+                return 2;
+            }
+            snprintf(cfg.folders[cfg.folder_count++], sizeof(cfg.folders[0]), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--udp-port") == 0 && i + 1 < argc) {
             cfg.udp_port = (uint16_t)atoi(argv[++i]);
         } else if (strcmp(argv[i], "--tcp-port") == 0 && i + 1 < argc) {

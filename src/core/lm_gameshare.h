@@ -20,7 +20,8 @@ enum {
 typedef struct lm_gameshare_config {
 	/* How the other consoles see this one; empty for "Xbox 360 (<the address's last number>)". */
 	char name[32];
-	/* The shared folder, each folder in it a game, where downloads go; empty for the first game folder. */
+	/* Where downloaded folder games go; empty for the first game folder that's there. Every game folder is shared,
+	 * and downloaded content packages go to the console's Content\0000000000000000. */
 	char folder[LM_PATH_BYTES];
 	/* Discovery on port, transfers on port + 1, the control API on port + 2 (loopback only). */
 	uint16_t port;
@@ -44,8 +45,12 @@ void lm_gameshare_config_init(lm_gameshare_config *config);
  * _netdisc). */
 int lm_gameshare_read(lm_gameshare_config *config, const char *key, const char *value);
 
-/* Starts the node's thread, sharing folder (the config's, or default_folder). NULL when it couldn't start. */
-lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const char *default_folder);
+/* Starts the node's thread, sharing the games in the library's folders (base when it has none) and in the config's
+ * folder, as the library finds them, by the library's names. NULL when it couldn't start. */
+lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_library *library, const char *base);
+/* The library's names taken again, after a scan or a title renamed, for the games the node shares from then on (at a
+ * rescan of its games, or its next start). */
+void lm_gameshare_set_names(lm_gameshare *share, const lm_library *library);
 /* Tells the other consoles this one is going, stops the node and waits for its thread. A download stops. */
 void lm_gameshare_stop(lm_gameshare *share);
 
