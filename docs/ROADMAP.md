@@ -1,21 +1,46 @@
 # Roadmap
 
 Each milestone is a build tested on a console. Console runs can be batched: work goes on on a PC, and each run covers
-every milestone done since the last, through docs/CONSOLE.md's checklist.
+every milestone done since the last, through docs/CONSOLE.md's checklist. Since 0.3.0 a build can go to the console
+over the network and its log come back the same way (docs/CONSOLE.md, "Working over the network"), so a console run
+no longer needs the USB drive.
 
-1. **Shell.** Boots, home menu, game list from folders, launching, Lua 5.4 plugins with pages, menu
-   entries, tasks and timers, LuaSocket. Bitmap font. Tested on a PC; console run pending.
-2. **Library and look.**
-   - Done on a PC, console run pending: the UI on RmlUi (RML and RCSS, TrueType text, images; docs/UI.md), and the
-     games as covers, from local files. Title IDs, versions and discs from `.xex` headers, with names and icons
-     where the `.xex` isn't encrypted (retail ones are, so they're named by folder until a package or plugin names
-     them). Games on Demand, arcade and original Xbox packages, named from their headers, with their thumbnails as
-     icons. `lumen.db` (SQLite) caches the scan, so start-up doesn't rescan, and keeps titles' names and icons.
-3. **Basics** (this one). Settings saved to `lumen.ini` and editable on screen, a file manager, system information
-   (temperatures, free space), screenshots.
-   - Done on a PC, console run pending: the main screen is the games, the favorites (X makes one, Y shows every
-     game) as covers or a list, LB and RB going through the kinds of game; Start opens Settings, the menu for the
-     rest (the plugins' entries, Files, Plugins, System, scanning, the settings, Exit).
+## Where it stands: 0.3.0
+
+Seen working on a retail RGH console (December 2026):
+
+- Start-up: the banner while it loads, no stale colours on the first frame, the games from `lumen.db` at once and
+  scanned again in the background, with no slow frames (the covers looked for on the cover cache's thread).
+- The UI on RmlUi, the games as covers and as a list, covers from `covers.db`.
+- The library: folder games, and Games on Demand, arcade and original Xbox packages, named from their headers.
+- Launching folder games and packages (a package through XAM's `XamContentLaunchImageFromFileInternal`).
+- Lua plugins, LuaSocket (UDP, TCP, broadcast), DNS, HTTPS with mbedTLS (the netcheck plugin's checks all pass).
+- The game folders chosen on screen.
+- Game Share: the console and agsd on a PC see each other, games listed by their names, downloads at about 9 MB/s
+  wired, finished downloads scanned into the games.
+- The development server and the network log: builds sent with `tools/deploy.py`, Lumen replacing itself and
+  starting again.
+
+Not yet tried on a console: the file manager and text editor, the music player, the visualizer and music CDs, game
+discs, the theme editor, Net Disc's server, covers shared between consoles, and downloads started from On the
+network (they've only been started from the gameshare plugin's pages there so far).
+
+Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's first frame.
+
+## Milestones
+
+1. **Shell.** Boots, home menu, game list from folders, launching, Lua 5.4 plugins with pages, menu entries, tasks
+   and timers, LuaSocket. Done, on a console.
+2. **Library and look.** Done, on a console: the UI on RmlUi (RML and RCSS, TrueType text, images; docs/UI.md), and
+   the games as covers, from local files and `covers.db`. Title IDs, versions and discs from `.xex` headers, with
+   names and icons where the `.xex` isn't encrypted (retail ones are, so they're named by folder until a package or
+   plugin names them). Games on Demand, arcade and original Xbox packages, named from their headers, with their
+   thumbnails as icons. `lumen.db` (SQLite) caches the scan and keeps titles' names and icons; the games show from
+   it at once and are scanned again in the background.
+3. **Basics.** Settings saved to `lumen.ini` and editable on screen, a file manager, system information, game discs.
+   - On a console: the main screen is the games, the favorites (X makes one, Y shows every game) as covers or a list,
+     LB and RB going through the kinds of game; Start opens Settings, the menu for the rest. The game folders chosen
+     on screen (System > Game folders).
    - Done on a PC, console run pending: game discs (an Xbox 360 or original Xbox game in the drive, first in the
      games and highlighted amber), and launches and exits held while the Guide is open, as ending under it hangs the
      console.
@@ -25,55 +50,56 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
    - Done on a PC, console run pending: system information on the System page: the kernel's version, memory free,
      and each drive's free space. Temperatures (and the console's model) need the SMC, through `HalSendSMCMessage`,
      which xsdk doesn't import yet.
-   - Done on a PC, console run pending: the Settings page (how the games page starts, the clock's format, scanning
-     at each start), each saved to `lumen.ini` as it's changed, its other lines left as they were.
-   - Done on a PC, console run pending: the game folders chosen on screen (System > Game folders), through a folder
-     browser that adds several at once, saved to `lumen.ini`.
    - Later: categories of folders, such as emulators, each with folders of its own, as `[<category>]` sections of
-     `lumen.ini`.
+     `lumen.ini`; original Xbox games as folders with a `default.xbe`.
 4. **Plugin system, part 2.** Native plugins: `.xex` DLLs loaded with `XexLoadImage`, exporting one versioned table of
    C functions, for what Lua can't do fast. More Lua API: games' actions (Y on a game), settings pages,
    images, permissions per plugin.
-   - Done on a PC, console run pending: HTTP and HTTPS for plugins, `lumen.http`, on curl-xenon and mbedtls-xenon.
+   - On a console: HTTP and HTTPS for plugins, `lumen.http`, on curl-xenon and mbedtls-xenon.
    - Done on a PC: native plugins, `lumen.native` and `include/lumen_native.h`, as shared libraries. On the console
      they're system DLLs, which wait on an xsdk milestone for plugins' exports and loading one from a title
      (docs/xsdk-plugin-exports.md, a draft for xsdk).
 5. **Game Share**: sharing games between the consoles on a LAN running Lumen, while Lumen runs and only then
    (docs/GAMESHARE.md).
-   - Done on a PC, console run pending: the node in Lumen (`src/gameshare`, on a thread of its own, stopped before a
-     game starts), the Game Share setting and `gameshare_*` lines, and the UI as the bundled gameshare plugin:
-     browsing, downloading with progress, stopping, the consoles and the shared games; a finished download is in the
-     games at once when its folder is scanned.
-   - Done on a PC, console run pending: every game folder shared, as the games list finds them: folder games, and
-     Games on Demand, arcade and original Xbox packages by their `<title ID>\<type>` folders, downloaded into the
-     console's `Content\0000000000000000` (protocol v3).
-   - Done on a PC, console run pending: Game Share on the main screen: the download in progress on the games and in the
-     header, and On the network, a category of the games with the network's games by their covers, each one's page
-     with Download to this console and its space; title IDs and kinds in the game record (protocol v4).
-   - Done on a PC, console run pending: covers shared between consoles while Game Share runs, each asking the others
-     for those it lacks (protocol v5); agsd's `--covers`.
+   - On a console: the node in Lumen (`src/gameshare`, on a thread of its own, stopped before a game starts), the
+     gameshare plugin's pages, every game folder shared (folder games and packages by their `<title ID>\<type>`
+     folders), names, downloads with progress into the console's game folder or `Content\0000000000000000`, the
+     download on the main screen and in the header, a finished download scanned in. agsd on a PC scans its folders
+     again every minute.
+   - Done on a PC, console run pending: On the network as a category of the games, each game's page with Download
+     to this console and its space (protocol v4); covers shared between consoles (protocol v5), agsd's `--covers`.
    - Done on a PC, console run pending: Net Disc's server, the game folders' ISOs over NetISO's protocol (TCP 4323)
      while Lumen runs, and in agsd on a PC or NAS, for consoles' virtual disc drives (NetISO.xex, NetDisc360). Only
      from a dedicated source, never a console playing (docs/research.md, "Streaming games over the network").
-   - Later: Net Disc's other half, Lumen's own virtual disc drive (an xsdk plugin taking over `\Device\Cdrom0`), and
-     network games in the games list; extracted folders served as discs; a stopped download picked up where it was
-     rather than started again; the name and download folder set on screen.
+   - Next: a stopped download picked up where it was rather than started again; a queue of downloads; the name and
+     download folder set on screen; the main screen saying when no other console can be seen.
+   - Later: Net Disc's other half, Lumen's own virtual disc drive (an xsdk plugin taking over `\Device\Cdrom0`);
+     extracted folders served as discs.
 6. **Music**: a music player for albums ripped to the hard drive or USB and for music CDs, with a visualizer of
-   Lumen's own (docs/MUSIC.md).
-   - Done on a PC, console run pending: albums from the music folders (MP3, FLAC, OGG, WAV), played on a thread of
-     their own, Now Playing with pause, tracks, seeking, shuffle and stop; stopped as a game starts.
-   - Done on a PC, console run pending: the visualizer, Milkdrop-style and Lumen's own (a feedback warp, the waveform
-     or the spectrum over it), five presets. projectM itself can't run on the console (OpenGL only, and its presets'
-     shaders compiled as it runs, where xsdk builds them with the title), though it could in lumen_sdl as a native
-     plugin.
-   - Done on a PC, console run pending: music CDs, through the kernel's CD-ROM requests on `\Device\Cdrom0`, which
-     xsdk's imports already reach (`ObReferenceObjectByName`, `IoSynchronousDeviceIoControlRequest`), as Windows numbers
-     them; on a PC, an image of a CD.
-   - Done on a PC, console run pending: names and covers fetched by themselves (the "Covers and names online"
-     setting): a music CD's album, artist and track titles from MusicBrainz by its disc ID, and its cover from the
-     Cover Art Archive, through the bundled cdinfo plugin, kept in lumen.db; games' covers, and names for titles
-     nothing else names, through the covers plugin, a few seconds after start and after a scan.
-   - Later: CD-Text, album art for ripped albums on the pages, tags (ID3, Vorbis comments) for titles and artists, music folders chosen on screen.
-7. **Later.** Themes as RCSS stylesheets and RML layouts, chosen on screen (the palette is already RCSS variables,
-   changed on screen in Settings > Theme with presets and a colour picker, and docs/THEMES.md has what a theme can change and what it still needs from the code), title updates, a web interface, a plugin catalogue. DVD
+   Lumen's own (docs/MUSIC.md). Done on a PC, console run pending:
+   - albums from the music folders (MP3, FLAC, OGG, WAV), played on a thread of their own, Now Playing with pause,
+     tracks, seeking, shuffle and stop; stopped as a game starts;
+   - the visualizer, Milkdrop-style and Lumen's own (a feedback warp, the waveform or the spectrum over it), five
+     presets. projectM itself can't run on the console (OpenGL only, and its presets' shaders compiled as it runs,
+     where xsdk builds them with the title), though it could in lumen_sdl as a native plugin;
+   - music CDs, through the kernel's CD-ROM requests on `\Device\Cdrom0`, which xsdk's imports already reach
+     (`ObReferenceObjectByName`, `IoSynchronousDeviceIoControlRequest`), as Windows numbers them; on a PC, an image
+     of a CD;
+   - names and covers fetched by themselves (the "Covers and names online" setting): a music CD's album, artist and
+     track titles from MusicBrainz by its disc ID, and its cover from the Cover Art Archive, through the bundled
+     cdinfo plugin, kept in lumen.db; games' covers, and names for titles nothing else names, through the covers
+     plugin, a few seconds after start and after a scan.
+   - Later: CD-Text, album art for ripped albums on the pages, tags (ID3, Vorbis comments) for titles and artists,
+     music folders chosen on screen.
+7. **Development.** Done, on a console: builds sent over the network by `tools/deploy.py` to the development server
+   (`dev.txt`), the log over UDP (`net_log.txt`), slow frames logged with where their time went.
+8. **Later.** An FTP server; themes as RCSS stylesheets and RML layouts, chosen on screen (the palette is already RCSS
+   variables, changed on screen in Settings > Theme with presets and a colour picker, and docs/THEMES.md has what a
+   theme can change and what it still needs from the code); title updates; a web interface; a plugin catalogue. DVD
    playback, researched and paused: docs/research.md, "DVD playback".
+
+## Code health
+
+- `src/core/lm_app.c` holds the app, the games page, the menus, Game Share's pages and downloads, and the library's
+  loading: to be split by what each part does.
+- The host tests (`tests/run_host.sh`) take about nine minutes, run as one test.
