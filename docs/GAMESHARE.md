@@ -23,8 +23,8 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
    - **Consoles on the network**, **My shared games**, and **Rescan my shared games** for games put in the game
      folders by hand.
 
-3. Or browse them on the main screen: **On the network**, a category of the games after every kind (LB and RB) while it
-   has a game to list, lists
+3. Or browse them on the main screen: **On the network**, a category of the games after every kind (LB and RB) while
+   Game Share runs, lists
    what the other consoles share that this one hasn't got, by title: by their covers when this console has fetched them
    (the covers plugin fetches the network's too), with their size, kind and how many consoles share each. A game this
    console has, the same files or the same title, isn't listed. A game whose console has gone stays a minute, greyed.

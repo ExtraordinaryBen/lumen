@@ -60,7 +60,7 @@ are no favorites yet. Its title says which, and which kind of game when only one
 | A | start the game |
 | X | make it a favorite, or no longer one; favorites are kept in `lumen.db` |
 | Y | the favorites, or every game |
-| LB, RB | the kinds of game in turn: every kind, then Games on Demand, Arcade, Xbox and folder games, those there are, then On the network while it has a game to list (docs/GAMESHARE.md) |
+| LB, RB | the kinds of game in turn: every kind, then Games on Demand, Arcade, Xbox and folder games, those there are, then On the network while Game Share runs (docs/GAMESHARE.md) |
 | Start | Settings, the menu for everything else |
 
 A game disc in the drive comes first in every view, favorites and kinds alike, its row or cover highlighted amber

@@ -827,7 +827,7 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	check "it's shown as on" bash -c "grep -qE 'Game Share +On' '$WORK/out'"
 	check "and the node stops as Lumen ends" has "gameshare: stopped"
 	rungs real:1500 rb real:300 screen
-	check "On the network isn't a category while it has nothing to list" bash -c "! grep -qF 'On the network' '$WORK/out'"
+	check "On the network is a category while Game Share runs, with nothing on it too" bash -c "grep -qF '|On the network' '$WORK/out' && grep -qF 'Nothing on the network this console' '$WORK/out'"
 
 	# The seed serves each chunk 30 ms late, so a download of Big Game lasts long enough to stop.
 	"$AGSD" --name seed --share "$GS/seed" --udp-port 49890 --tcp-port 49891 --http-port 0 --netdisc-port 0 \

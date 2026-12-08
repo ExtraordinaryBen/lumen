@@ -160,20 +160,8 @@ static const char *category_name(int category)
 											  lm_game_kind_label((lm_game_kind)category);
 }
 
-static int net_hidden(const lm_app *app, const lm_app_netgame *net);
-
-/* Whether On the network has a game to list. */
-static int net_any(const lm_app *app)
-{
-	for (size_t i = 0; i < app->net_count; i++)
-		if (!net_hidden(app, &app->net[i]))
-			return 1;
-	return 0;
-}
-
 /* The categories there are, for LB and RB: every kind (-1) first, then each kind of game the library has, then the
- * games on the network while there's one to list, or while it's the one shown, so it doesn't go from under the
- * player when its last game does: it shows it has none. */
+ * games on the network while Game Share runs, with games on it or not. */
 static size_t categories(const lm_app *app, int out[6])
 {
 	static const lm_game_kind order[] = { LM_GAME_GOD, LM_GAME_ARCADE, LM_GAME_XBOX, LM_GAME_XEX };
@@ -187,7 +175,7 @@ static size_t categories(const lm_app *app, int out[6])
 			}
 		}
 	}
-	if (app->gameshare && (net_any(app) || app->category == LM_CATEGORY_NETWORK))
+	if (app->gameshare)
 		out[count++] = LM_CATEGORY_NETWORK;
 	return count;
 }
