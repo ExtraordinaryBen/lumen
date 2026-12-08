@@ -106,7 +106,7 @@ typedef enum lm_action {
 	LM_ACT_THEME_TYPE,
 	LM_ACT_THEME_DEFAULT,
 	LM_ACT_THEME_SWATCH,
-	/* Game Share's download in progress (lm_app.c): its row on the games, which opens the Download page; stopping it. */
+	/* Game Share's download in progress (lm_netgames.c): its row on the games, which opens the Download page; stopping it. */
 	LM_ACT_DOWNLOAD,
 	LM_ACT_DOWNLOAD_STOP,
 	/* A game on the network, arg its index in the app's net, which opens its page; downloading it. */
@@ -302,6 +302,12 @@ lm_item *lm_page_add(lm_page *page, const char *label, const char *detail, lm_ac
 void lm_page_clear(lm_page *page);
 /* For a change made to the page's title or empty text directly. */
 void lm_page_changed(lm_page *page);
+/* The selection kept within the page's items. */
+void lm_page_clamp(lm_page *page);
+/* A size as people read it: "812 MB", "12.3 GB". */
+void lm_size_text(uint64_t bytes, char *out, size_t out_bytes);
+/* The count of game folders on the System and Settings pages, after they change. */
+void lm_app_refresh_system(lm_app *app);
 lm_page *lm_app_top(lm_app *app);
 /* Names a title, as a plugin does: stored in the database, and the library renamed and sorted again. 0 on success. */
 int lm_app_set_title(lm_app *app, uint32_t title_id, const char *name);

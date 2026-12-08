@@ -115,7 +115,7 @@ lm_db *lm_db_open(const char *path, char *error, size_t error_bytes)
 		return NULL;
 	}
 	char schema[16] = "";
-	/* A file that isn't a database, or a damaged one, fails here; lm_app.c sets it aside and makes a new one. */
+	/* A file that isn't a database, or a damaged one, fails here; lm_games.c sets it aside and makes a new one. */
 	if (exec(db, CREATE) != 0) {
 		snprintf(error, error_bytes, "%s", sqlite3_errmsg(db->sql));
 		lm_db_close(db);

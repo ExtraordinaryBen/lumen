@@ -112,6 +112,7 @@ server makes discs of, aren't served yet: ISOs only. The protocol and its server
 | Net Disc's server, NetISO's protocol | `src/gameshare/ags_isvr.c` |
 | Its operating system layer, POSIX sockets and files (a PC's, and xsdk's on the console) | `src/gameshare/ags_plat_posix.c` |
 | Running it in Lumen: a thread of its own, the settings, stopping before a launch | `src/core/lm_gameshare.c` |
+| On the main screen: the download, On the network, a game's page | `src/core/lm_netgames.c` |
 | The UI, a Lua plugin driving the control API | `plugins/gameshare/` ([gameshare/API.md](gameshare/API.md)) |
 | `agsd`, the node from the command line, and the tests | `tests/gameshare/` |
 

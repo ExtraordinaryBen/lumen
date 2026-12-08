@@ -6,8 +6,9 @@ whose code is in the git history (the first commit).
 
 ## How it fits together
 
-The core (`src/core/lm_app.c`) owns everything Lumen shows: the stack of pages, each page's items, which one is
-selected, the notifications, and what the buttons do. The shell (`src/ui/shell.cpp`) only shows it. Each frame it
+The core owns everything Lumen shows: the stack of pages, each page's items, which one is selected, the
+notifications, and what the buttons do (`src/core/lm_app.c`, with the games page and the library in `lm_games.c`,
+Game Share's download and On the network in `lm_netgames.c`, and each other page in a file of its own). The shell (`src/ui/shell.cpp`) only shows it. Each frame it
 compares the top page with what the screen has and changes only what differs:
 
 - a new page (or the games switching between list and covers) remakes the list;
