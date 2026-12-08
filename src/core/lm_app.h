@@ -262,6 +262,8 @@ typedef struct lm_app {
 	lm_app_netgame *net;
 	size_t net_count;
 	uint32_t net_version;
+	/* The development server, with dev.txt beside lumen.xex (lm_dev.h); NULL without. */
+	struct lm_dev *dev;
 	/* Covers Game Share has had from other consoles, when last looked. */
 	uint32_t covers_received;
 	uint8_t net_open_id[16];

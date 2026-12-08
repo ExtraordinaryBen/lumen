@@ -2,12 +2,14 @@
 
 #include <ctype.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #include "lm_db.h"
+#include "lm_dev.h"
 #include "lm_disc.h"
 #include "lm_editor.h"
 #include "lm_files.h"
@@ -1114,6 +1116,7 @@ int lm_app_init(lm_app *app, const char *base)
 	lm_theme_init(&app->theme);
 	lm_gameshare_config_init(&app->gameshare_config);
 	read_config(app);
+	app->dev = lm_dev_start(app->base);
 	app->covers = app->settings[LM_SET_GAMES_VIEW] == 1;
 	if (!app->scan_set)
 		default_roots(app);
@@ -1345,6 +1348,22 @@ static int poll_ask(lm_app *app)
 	return 0;
 }
 
+/* A restart the development server was asked for: lumen-update.xex when a new build came, which puts itself in place
+ * of lumen.xex and starts that (src/xbox/main.cpp), else lumen.xex again. */
+static void dev_restart(lm_app *app)
+{
+	char path[LM_PATH_BYTES], error[LM_LABEL_BYTES];
+	struct stat info;
+	if (lm_path_join(path, sizeof path, app->base, "lumen-update.xex") != 0 || stat(path, &info) != 0)
+		lm_path_join(path, sizeof path, app->base, "lumen.xex");
+	lm_log("dev: restarting as %s", path);
+	if (lm_app_launch(app, path, error, sizeof error) != 0) {
+		char text[LM_LABEL_BYTES * 2];
+		snprintf(text, sizeof text, "Can't restart: %s", error);
+		lm_app_notify(app, text);
+	}
+}
+
 void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 {
 	app->now_ms = now_ms;
@@ -1371,6 +1390,8 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 	app->held = buttons;
 	handle(app, pressed);
 	poll_download(app);
+	if (lm_dev_restart_wanted(app->dev))
+		dev_restart(app);
 	lm_files_frame(app);
 	lm_music_frame(app);
 	if (app->lua)
@@ -1387,6 +1408,8 @@ void lm_app_free(lm_app *app)
 {
 	lm_gameshare_stop(app->gameshare);
 	app->gameshare = NULL;
+	lm_dev_stop(app->dev);
+	app->dev = NULL;
 	free(app->net);
 	app->net = NULL;
 	app->net_count = 0;

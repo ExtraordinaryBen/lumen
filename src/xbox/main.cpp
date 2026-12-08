@@ -2,7 +2,10 @@
 // (render_xsdk.cpp). Runs from game:\, which holds ui\, lib\, plugins\ and lumen.ini beside lumen.xex. Its log is
 // beside the .xex; platform.c has what the core asks of the console.
 #include <cstdio>
+#include <sys/stat.h>
+#include <cerrno>
 #include <cstring>
+#include <strings.h>
 #include <ctime>
 #include <malloc.h>
 
@@ -15,6 +18,7 @@
 #include "xsdk/log.h"
 #include "xsdk/present.h"
 #include "xsdk/text.h"
+#include "xsdk/xam.h"
 
 extern "C" {
 #include "lm_app.h"
@@ -122,11 +126,87 @@ void show_error(uint32_t width, uint32_t height, const char* message)
 	xsdk_text_close();
 }
 
+// Whether two files hold the same bytes.
+bool same_file(const char* a, const char* b)
+{
+	FILE* left = fopen(a, "rb");
+	FILE* right = fopen(b, "rb");
+	bool same = left && right;
+	static char left_buffer[64 * 1024], right_buffer[64 * 1024];
+	while (same) {
+		const size_t got = fread(left_buffer, 1, sizeof left_buffer, left);
+		same = fread(right_buffer, 1, sizeof right_buffer, right) == got && memcmp(left_buffer, right_buffer, got) == 0;
+		if (got < sizeof left_buffer)
+			break;
+	}
+	if (left)
+		fclose(left);
+	if (right)
+		fclose(right);
+	return same;
+}
+
+bool copy_file(const char* from, const char* to)
+{
+	FILE* in = fopen(from, "rb");
+	FILE* out = in ? fopen(to, "wb") : nullptr;
+	bool ok = in && out;
+	static char buffer[64 * 1024];
+	while (ok) {
+		const size_t got = fread(buffer, 1, sizeof buffer, in);
+		ok = fwrite(buffer, 1, got, out) == got;
+		if (got < sizeof buffer)
+			break;
+	}
+	ok = ok && in && !ferror(in);
+	if (in)
+		fclose(in);
+	if (out && fclose(out) != 0)
+		ok = false;
+	return ok;
+}
+
+// A new build sent over the network (src/core/lm_dev.c) is lumen-update.xex, as lumen.xex can't be replaced while it
+// runs. Started as lumen-update.xex, it copies itself over lumen.xex, which isn't running now, and starts that. Started
+// as lumen.xex, a lumen-update.xex the same as it is one put in place, and goes; one that isn't is a build not started
+// yet (Lumen was started from the dashboard since it came), and starts. Returns only to run on as Lumen.
+void finish_update()
+{
+	static const char UPDATE[] = "game:\\lumen-update.xex", MAIN[] = "game:\\lumen.xex", PART[] = "game:\\lumen.xex.part";
+	const char* image = ExLoadedImageName ? ExLoadedImageName : "";
+	const char* name = strrchr(image, '\\');
+	name = name ? name + 1 : image;
+	struct stat info;
+	if (strcasecmp(name, "lumen-update.xex") == 0) {
+		remove(PART);
+		if (copy_file(UPDATE, PART) && (remove(MAIN), rename(PART, MAIN) == 0)) {
+			lm_log("update: lumen.xex replaced by the new build; starting it");
+			xsdk_launch(MAIN, nullptr, 0);
+			lm_log("update: lumen.xex wouldn't start: %s", strerror(errno));
+		} else {
+			remove(PART);
+			lm_log("update: lumen.xex couldn't be replaced; running as lumen-update.xex");
+		}
+		return;
+	}
+	if (stat(UPDATE, &info) != 0)
+		return;
+	if (same_file(UPDATE, MAIN)) {
+		remove(UPDATE);
+		lm_log("update: the new build is in place");
+		return;
+	}
+	lm_log("update: a new build hasn't been started yet; starting it");
+	xsdk_launch(UPDATE, nullptr, 0);
+	lm_log("update: lumen-update.xex wouldn't start: %s", strerror(errno));
+}
+
 } // namespace
 
 int main()
 {
 	lm_log("log: %s", xsdk_log_path() ? xsdk_log_path() : "(none)");
+	finish_update();
 	NTSTATUS status = xsdk_gpu_open();
 	if (!NT_SUCCESS(status)) {
 		lm_log("xsdk_gpu_open failed: 0x%08X", (unsigned)status);

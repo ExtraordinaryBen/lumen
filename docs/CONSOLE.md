@@ -24,6 +24,30 @@ An RGH or JTAG Xbox 360 with DashLaunch, and a way to copy files to it (FTP or a
 
 To go back, remove that line (over FTP if need be) and reboot.
 
+## Working over the network
+
+Once Lumen is on the console, the log and new builds can go over the network rather than on a USB drive.
+
+**The log, as it's written.** Put a `net_log.txt` beside `lumen.xex` holding the PC's address and a port, such as
+`192.168.1.196 7371`, and run xsdk's receiver on the PC (`python3 ~/xsdk/tools/net_log.py --out net_log`). Every line
+of the log comes to the PC as Lumen writes it, printed and kept in `net_log/`, a file a run. It goes over UDP, so
+Lumen never waits on the PC; allow UDP on that port through the PC's firewall (with firewalld,
+`firewall-cmd --zone=<the LAN's zone> --add-port=7371/udp`).
+
+**New builds.** Put a `dev.txt` beside `lumen.xex` holding a token of your choosing (letters and digits), and a port
+after it if not 7372: `sesame42`. While it's there, Lumen takes new builds on that port (src/core/lm_dev.h), and
+
+```bash
+python3 tools/deploy.py <the console's address> --token sesame42
+```
+
+sends every file of `build/xbox/dist/Lumen` (lumen.xex last) and starts Lumen again as the new build, in a few seconds.
+`lumen.ini`, `lumen.db`, `covers.db` and `covers\` aren't in the build, so they stay as they are. As `lumen.xex` can't be
+replaced while it runs, the new one comes as `lumen-update.xex`: started, it copies itself over `lumen.xex` and starts
+that, and the next start removes it. One that came while Lumen was left running and was started from the dashboard
+instead is started then. The server writes only in Lumen's folder, and only for a request carrying the token, but
+anyone on the LAN with the token can replace Lumen: remove `dev.txt` when you're done developing.
+
 ## Controls
 
 | Button | |

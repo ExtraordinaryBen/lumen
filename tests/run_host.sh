@@ -431,6 +431,27 @@ printf 'clock = sundial\n' >>"$SET/lumen.ini"
 runset start screen
 check "a value it doesn't know is logged, and the default used" bash -c "grep -qF 'config: clock = sundial' '$WORK/out' && grep -qE 'Clock +24-hour' '$WORK/out'"
 
+# The development server (src/core/lm_dev.h): on with dev.txt, every request carrying its token; files written only in
+# Lumen's folder, lumen.xex as lumen-update.xex; a restart starts that.
+DEV="$WORK/dev"
+mkdir -p "$DEV"
+cp -r "$DIST/lib" "$DIST/ui" "$DEV/"
+printf 'old' >"$DEV/lumen.xex"
+printf 'tok3n 49930\n' >"$DEV/dev.txt"
+HOST_BASE="$DEV" runlib_base real:4000 >/dev/null &
+DEV_PID=$!
+sleep 2
+python3 "$(dirname "$0")/dev_client.py" 49930 wrong "GET /" >"$WORK/dev_wrong"
+python3 "$(dirname "$0")/dev_client.py" 49930 tok3n "GET /" "PUT /../escape.txt x" "PUT //etc/x x" "PUT /a/../b x" \
+	"PUT /odd*name x" "PUT /plugins/new/main.lua hello" "PUT /lumen.xex NEWBUILD" "POST /restart" >"$WORK/dev_ok"
+wait "$DEV_PID"
+check "the development server refuses a request without dev.txt's token" grep -qx 'GET / 403' "$WORK/dev_wrong"
+check "and answers one with it" grep -qx 'GET / 200' "$WORK/dev_ok"
+check "it writes nothing outside Lumen's folder" bash -c "grep -qx 'PUT /../escape.txt 400' '$WORK/dev_ok' && grep -qx 'PUT //etc/x 400' '$WORK/dev_ok' && grep -qx 'PUT /a/../b 400' '$WORK/dev_ok' && grep -qx 'PUT /odd\*name 400' '$WORK/dev_ok' && [ ! -e '$WORK/escape.txt' ] && [ ! -e '$DEV/b' ]"
+check "it writes a file in its folder, its folders made" bash -c "grep -qx 'PUT /plugins/new/main.lua 200' '$WORK/dev_ok' && [ \"\$(cat '$DEV/plugins/new/main.lua')\" = hello ]"
+check "a new lumen.xex goes in beside the running one" bash -c "[ \"\$(cat '$DEV/lumen-update.xex')\" = NEWBUILD ] && [ \"\$(cat '$DEV/lumen.xex')\" = old ]"
+check "and a restart starts it" bash -c "grep -qx 'POST /restart 200' '$WORK/dev_ok' && grep -qF 'launched: $DEV/lumen-update.xex' '$WORK/out'"
+
 # The theme editor: Settings > Theme, third from the bottom of Settings ("start up up up"). Its own folder, with the
 # UI, so what's set can be seen drawn.
 TH="$WORK/theme"

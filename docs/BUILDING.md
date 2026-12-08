@@ -44,6 +44,8 @@ aren't Lumen's. `ASAN_OPTIONS=detect_leaks=0` quietens them.
    ```
 
    `build/xbox/dist/Lumen` is the folder to copy to the console: `lumen.xex`, `ui\`, `lib\` and `plugins\`.
+   Once Lumen is on the console with a `dev.txt` beside it, `python3 tools/deploy.py <address> --token <token>` sends
+   each new build over the network and starts it (docs/CONSOLE.md, "Working over the network").
    The build also prints a few `xenia_scan` lines: instructions the Xenia emulator gets wrong, which matter only in
    Xenia.
 3. The UI's shaders are compiled at build time by xsdk's `tools/build_shaders.py`, which needs xsdk's shader
