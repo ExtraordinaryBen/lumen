@@ -188,7 +188,7 @@ struct Shell::State {
 			(page.items[page.selected].action == LM_ACT_DOWNLOAD || page.items[page.selected].action == LM_ACT_NETGAME);
 		if (on_download) {
 			hint("a", "A", "details");
-		} else if (page.kind == LM_PAGE_GAMES) {
+		} else if (page.kind == LM_PAGE_GAMES && page.count > 0) {
 			hint("a", "A", "start");
 			hint("x", "X", "favorite");
 		}
@@ -762,6 +762,11 @@ struct Shell::State {
 			ShowHints(page);
 			if (Rml::Element* content = Get("content"))
 				content->SetClass("empty", page.count == 0);
+			// With nothing to show, no caption either: the last game's name stayed under an empty row.
+			if (page.count == 0) {
+				SetText("cover-title", "");
+				SetText("cover-count", "");
+			}
 			SetText("empty", escape(page.empty));
 		}
 		if (remade || page.selected != selected)

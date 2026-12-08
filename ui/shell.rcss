@@ -234,6 +234,11 @@ body {
 	display: block;
 }
 
+/* An empty games page as covers: its message alone, without the row or a caption. */
+#content.covers.empty #covers {
+	display: none;
+}
+
 scrollbarvertical {
 	width: 6dp;
 	margin-left: 6dp;
