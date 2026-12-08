@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +91,30 @@ typedef struct scan {
 	int full;
 } scan;
 
+/* A title's name and icon from a game's file: into the database, or kept for it when a background scan has none. */
+static void found_title(lm_library *library, uint32_t title_id, const char *name, const unsigned char *icon,
+	size_t icon_bytes)
+{
+	if (library->db) {
+		lm_db_set_title(library->db, title_id, name, LM_TITLE_FILE, icon, icon_bytes);
+		return;
+	}
+	if (!library->collect)
+		return;
+	lm_found_title *found = realloc(library->found, (library->found_count + 1) * sizeof *found);
+	if (found == NULL)
+		return;
+	library->found = found;
+	lm_found_title *title = &found[library->found_count++];
+	memset(title, 0, sizeof *title);
+	title->title_id = title_id;
+	snprintf(title->name, sizeof title->name, "%s", name);
+	if (icon && icon_bytes && (title->icon = malloc(icon_bytes)) != NULL) {
+		memcpy(title->icon, icon, icon_bytes);
+		title->icon_bytes = icon_bytes;
+	}
+}
+
 /* The game's details from its .xex's headers; 0 when it's a game, which a .xex always is. */
 static int read_xex(lm_library *library, lm_game *game)
 {
@@ -102,8 +127,8 @@ static int read_xex(lm_library *library, lm_game *game)
 		game->disc_number = xex.disc_number;
 		game->disc_count = xex.disc_count;
 		snprintf(game->given_name, sizeof game->given_name, "%s", xex.name);
-		if (xex.name[0] && library->db)
-			lm_db_set_title(library->db, xex.title_id, xex.name, LM_TITLE_FILE, xex.icon, xex.icon_bytes);
+		if (xex.name[0])
+			found_title(library, xex.title_id, xex.name, xex.icon, xex.icon_bytes);
 		if (!xex.name[0] && xex.encryption)
 			lm_log("library: %s: title %08X, encrypted, so no name from it", game->folder, (unsigned)xex.title_id);
 	} else {
@@ -133,8 +158,8 @@ static int read_package(lm_library *library, lm_game *game)
 		game->disc_number = package.disc_number;
 		game->disc_count = package.disc_count;
 		snprintf(game->given_name, sizeof game->given_name, "%s", package.name);
-		if (package.name[0] && package.title_id && library->db)
-			lm_db_set_title(library->db, package.title_id, package.name, LM_TITLE_FILE, package.icon, package.icon_bytes);
+		if (package.name[0] && package.title_id)
+			found_title(library, package.title_id, package.name, package.icon, package.icon_bytes);
 		result = 0;
 	}
 	lm_stfs_info_free(&package);
@@ -333,9 +358,115 @@ void lm_library_set_disc(lm_library *library, const lm_game *disc)
 	lm_library_resolve(library);
 }
 
+static void free_found(lm_library *library)
+{
+	for (size_t i = 0; i < library->found_count; i++)
+		free(library->found[i].icon);
+	free(library->found);
+	library->found = NULL;
+	library->found_count = 0;
+}
+
 void lm_library_free(lm_library *library)
 {
 	free(library->games);
 	library->games = NULL;
 	library->count = library->capacity = 0;
+	free_found(library);
+}
+
+/* Background scans */
+
+struct lm_library_scan_job {
+	lm_library library;
+	pthread_t thread;
+	pthread_mutex_t lock;
+	int done;
+};
+
+static void *scan_thread(void *arg)
+{
+	lm_library_scan_job *job = arg;
+	lm_library_scan(&job->library);
+	pthread_mutex_lock(&job->lock);
+	job->done = 1;
+	pthread_mutex_unlock(&job->lock);
+	return NULL;
+}
+
+lm_library_scan_job *lm_library_scan_start(const lm_library *library)
+{
+	lm_library_scan_job *job = calloc(1, sizeof *job);
+	if (job == NULL)
+		return NULL;
+	memcpy(job->library.roots, library->roots, sizeof library->roots);
+	job->library.root_count = library->root_count;
+	job->library.collect = 1;
+	/* The games there are now, so files that haven't changed aren't read again. */
+	if (library->count && (job->library.games = malloc(library->count * sizeof *library->games)) != NULL) {
+		memcpy(job->library.games, library->games, library->count * sizeof *library->games);
+		job->library.count = job->library.capacity = library->count;
+	}
+	pthread_mutex_init(&job->lock, NULL);
+	if (pthread_create(&job->thread, NULL, scan_thread, job) != 0) {
+		pthread_mutex_destroy(&job->lock);
+		lm_library_free(&job->library);
+		free(job);
+		return NULL;
+	}
+	return job;
+}
+
+int lm_library_scan_done(lm_library_scan_job *job)
+{
+	pthread_mutex_lock(&job->lock);
+	const int done = job->done;
+	pthread_mutex_unlock(&job->lock);
+	return done;
+}
+
+static void job_free(lm_library_scan_job *job)
+{
+	pthread_join(job->thread, NULL);
+	pthread_mutex_destroy(&job->lock);
+}
+
+size_t lm_library_scan_finish(lm_library_scan_job *job, lm_library *library)
+{
+	job_free(job);
+	lm_library *found = &job->library;
+	for (size_t i = 0; i < found->found_count && library->db; i++)
+		lm_db_set_title(library->db, found->found[i].title_id, found->found[i].name, LM_TITLE_FILE, found->found[i].icon,
+			found->found[i].icon_bytes);
+	/* The disc as it is now, not as it was when the scan started. */
+	lm_game disc;
+	int has_disc = 0;
+	for (size_t i = 0; i < library->count && !has_disc; i++)
+		if (library->games[i].kind == LM_GAME_DISC)
+			disc = library->games[i], has_disc = 1;
+	size_t kept = 0;
+	for (size_t i = 0; i < found->count; i++)
+		if (found->games[i].kind != LM_GAME_DISC)
+			found->games[kept++] = found->games[i];
+	free(library->games);
+	library->games = found->games;
+	library->count = kept;
+	library->capacity = found->capacity;
+	found->games = NULL;
+	if (has_disc)
+		lm_library_set_disc(library, &disc);
+	else
+		lm_library_resolve(library);
+	lm_library_free(found);
+	free(job);
+	return library->count;
+}
+
+void lm_library_scan_cancel(lm_library_scan_job *job)
+{
+	if (job == NULL)
+		return;
+	job_free(job);
+	lm_library_free(&job->library);
+	free(job);
 }

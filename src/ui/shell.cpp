@@ -4,6 +4,7 @@
 #include <RmlUi/Core/URL.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -867,16 +868,31 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 void Shell::Update(uint64_t now_ms)
 {
 	State& s = *state;
+	// Each step's time, for a frame slow enough to log (as the core does its own).
+	using clock = std::chrono::steady_clock;
+	const auto ms = [](clock::duration d) { return (unsigned)std::chrono::duration_cast<std::chrono::milliseconds>(d).count(); };
+	const auto start = clock::now();
 	s.Sync();
+	const auto synced = clock::now();
 	s.PumpCovers();
+	const auto pumped = clock::now();
 	s.context->Update();
+	const auto laid_out = clock::now();
 	s.Settle();
 	s.AnimateRow(now_ms);
+	const auto settled = clock::now();
+	if (ms(settled - start) >= 100)
+		lm_log("slow frame: the UI took %u ms: the page %u, covers %u, layout %u, scrolling %u", ms(settled - start),
+			ms(synced - start), ms(pumped - synced), ms(laid_out - pumped), ms(settled - laid_out));
 }
 
 void Shell::Render()
 {
+	const auto start = std::chrono::steady_clock::now();
 	state->context->Render();
+	const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+	if (took >= 100)
+		lm_log("slow frame: drawing took %u ms", (unsigned)took);
 }
 
 void Shell::Shutdown()

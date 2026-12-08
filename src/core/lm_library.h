@@ -59,6 +59,15 @@ typedef struct lm_game {
 /* The path of the disc entry that's a music CD, which Music plays rather than the system starting it. */
 #define LM_MUSIC_CD_PATH "cdda:"
 
+/* A title's name (and icon) a game's file gave, kept by a background scan for the database, which is the main
+ * thread's alone, to have once the scan's done. */
+typedef struct lm_found_title {
+	uint32_t title_id;
+	char name[LM_NAME_BYTES];
+	unsigned char *icon;
+	size_t icon_bytes;
+} lm_found_title;
+
 typedef struct lm_library {
 	char roots[LM_MAX_ROOTS][LM_PATH_BYTES];
 	size_t root_count;
@@ -67,6 +76,10 @@ typedef struct lm_library {
 	size_t capacity;
 	/* Where titles' names are kept and looked up; NULL without a database. */
 	struct lm_db *db;
+	/* Without a database, the titles the scan found kept here rather than written (a background scan's). */
+	int collect;
+	lm_found_title *found;
+	size_t found_count;
 } lm_library;
 
 /* Adds a scan root; 0 when added, -1 when full or too long. */
@@ -78,6 +91,20 @@ size_t lm_library_scan(lm_library *library);
  * by name, ignoring case, the disc first. */
 void lm_library_resolve(lm_library *library);
 void lm_library_free(lm_library *library);
+
+/* A scan on a thread of its own, from a copy of library's folders and games, so the games show from lumen.db at once
+ * while it runs: the database isn't touched until lm_library_scan_finish, on the caller's thread. */
+typedef struct lm_library_scan_job lm_library_scan_job;
+
+lm_library_scan_job *lm_library_scan_start(const lm_library *library);
+/* 1 once the scan has finished. */
+int lm_library_scan_done(lm_library_scan_job *job);
+/* The scan's games put in library's place (its folders and database kept, and the game in the disc drive as library has
+ * it now), the titles the scan found written to the database, names resolved; the job freed. Waits for the scan when
+ * it hasn't finished. Returns how many games there are. */
+size_t lm_library_scan_finish(lm_library_scan_job *job, lm_library *library);
+/* Waits for the scan and throws it away. */
+void lm_library_scan_cancel(lm_library_scan_job *job);
 /* The disc's game put in the list in place of the one there was, or taken out (disc NULL); names resolved and the
  * list sorted again. */
 void lm_library_set_disc(lm_library *library, const lm_game *disc);

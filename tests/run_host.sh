@@ -418,9 +418,12 @@ check "Settings lists each setting with its value" bash -c "grep -qE 'Games show
 runset start down down down down down a down a down a screen
 check "A moves a setting on" bash -c "grep -qE 'Games show as +Covers' '$WORK/out' && grep -qE 'Clock +12-hour' '$WORK/out' && grep -qE 'Scan for games at start +Yes' '$WORK/out'"
 check "and saves it to lumen.ini, the rest as it was" bash -c "grep -qx 'games_view = covers' '$SET/lumen.ini' && grep -qx 'clock = 12h' '$SET/lumen.ini' && grep -qx 'scan_at_start = yes' '$SET/lumen.ini' && grep -qx '# mine' '$SET/lumen.ini' && grep -q '^scan = ' '$SET/lumen.ini'"
-runset screen
+touch "$SET/games/beta/default.xex" 2>/dev/null || { mkdir -p "$SET/games/beta"; touch "$SET/games/beta/default.xex"; }
+runset screen real:1000 screen
 check "the next start opens the games as covers" has "|All games [covers]"
-check "and scans them, as set, rather than taking them from lumen.db" bash -c "grep -qF 'library: 1 games scanned' '$WORK/out' && ! grep -qF 'from lumen.db' '$WORK/out'"
+check "and shows them from lumen.db at once, scanning them again in the background, as set" bash -c "grep -qF 'library: 1 games from lumen.db, scanned again in the background' '$WORK/out' && grep -qF 'library: 2 games scanned in' '$WORK/out' && grep -qF 'in the background' '$WORK/out'"
+check "which finds a game added since" last_screen_has "beta"
+rm -rf "$SET/games/beta"
 runset start down down down down down a screen
 check "a setting changed back is written in place" bash -c "grep -qx 'games_view = list' '$SET/lumen.ini' && [ \"\$(grep -c '^games_view' '$SET/lumen.ini')\" = 1 ]"
 runset start wait:100 pixel:1,1

@@ -262,6 +262,10 @@ typedef struct lm_app {
 	lm_app_netgame *net;
 	size_t net_count;
 	uint32_t net_version;
+	/* A scan of the game folders on a thread of its own, while the games show from lumen.db (lm_library.h), and when
+	 * it started; NULL when none runs. */
+	struct lm_library_scan_job *scan_job;
+	uint64_t scan_started_ms;
 	/* The development server, with dev.txt beside lumen.xex (lm_dev.h); NULL without. */
 	struct lm_dev *dev;
 	/* Covers Game Share has had from other consoles, when last looked. */

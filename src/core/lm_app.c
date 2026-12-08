@@ -26,6 +26,8 @@ enum {
 	CONFIRM_LAUNCH_MS = 5000,
 	/* How often Game Share's download is looked at for what the screen shows. */
 	DOWNLOAD_POLL_MS = 250,
+	/* A frame of the core's this long or longer is logged, with where its time went. */
+	SLOW_FRAME_MS = 100,
 	/* How long a game on the network shows, greyed, after its console stops sharing it. */
 	NET_GONE_MS = 60000,
 };
@@ -516,6 +518,9 @@ static void scan(lm_app *app)
 
 void lm_app_rescan(lm_app *app)
 {
+	/* A background scan running is waited for and thrown away: this one's newer. */
+	lm_library_scan_cancel(app->scan_job);
+	app->scan_job = NULL;
 	scan(app);
 	char text[64];
 	snprintf(text, sizeof text, "%u game%s found", (unsigned)app->library.count, app->library.count == 1 ? "" : "s");
@@ -555,17 +560,41 @@ static void open_db(lm_app *app)
 	app->library.db = app->db;
 }
 
-/* The games: from lumen.db when it has them for these folders, unless the settings say to scan at each start; else
- * scanned (and saved). */
+/* The games: from lumen.db when it has them, shown at once; scanned again on a thread of its own when the settings
+ * say to scan at each start or the folders aren't those lumen.db's games came from. Without games in lumen.db, scanned
+ * before the games show, as there's nothing to show meanwhile (and saved). */
 static void load_library(lm_app *app)
 {
-	if (app->settings[LM_SET_SCAN_AT_START] == 0 && app->db && lm_db_roots_match(app->db, &app->library) &&
-		lm_db_load_games(app->db, &app->library) > 0) {
+	const int roots_match = app->db && lm_db_roots_match(app->db, &app->library);
+	if (app->db && lm_db_load_games(app->db, &app->library) > 0) {
 		lm_library_resolve(&app->library);
-		lm_log("library: %u games from lumen.db; X on the games scans again", (unsigned)app->library.count);
-		return;
+		if (roots_match && app->settings[LM_SET_SCAN_AT_START] == 0) {
+			lm_log("library: %u games from lumen.db; X on the games scans again", (unsigned)app->library.count);
+			return;
+		}
+		app->scan_started_ms = lm_now_ms();
+		app->scan_job = lm_library_scan_start(&app->library);
+		if (app->scan_job) {
+			lm_log("library: %u games from lumen.db, scanned again in the background", (unsigned)app->library.count);
+			return;
+		}
 	}
 	scan(app);
+}
+
+/* The background scan done: its games in place of lumen.db's, saved, and shown. */
+static void finish_scan(lm_app *app)
+{
+	lm_library_scan_finish(app->scan_job, &app->library);
+	app->scan_job = NULL;
+	if (app->db && lm_db_save_games(app->db, &app->library) != 0)
+		lm_log("library: the scan couldn't be saved to lumen.db");
+	lm_log("library: %u games scanned in %u ms, in the background", (unsigned)app->library.count,
+		(unsigned)(lm_now_ms() - app->scan_started_ms));
+	library_changed(app);
+	refresh_system(app);
+	if (app->lua)
+		lm_lua_event(app->lua, "library");
 }
 
 /* The Download page, which A on the download's row opens: how it's going, and Stop download while it runs. */
@@ -1388,20 +1417,35 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 		app->repeat_at_ms = now_ms + REPEAT_EVERY_MS;
 	}
 	app->held = buttons;
+	/* Each part's time, for a frame slow enough to log. */
+	uint64_t mark = lm_now_ms(), took[6];
 	handle(app, pressed);
+	took[0] = lm_now_ms() - mark, mark += took[0];
+	if (app->scan_job && lm_library_scan_done(app->scan_job))
+		finish_scan(app);
+	took[1] = lm_now_ms() - mark, mark += took[1];
 	poll_download(app);
 	if (lm_dev_restart_wanted(app->dev))
 		dev_restart(app);
+	took[2] = lm_now_ms() - mark, mark += took[2];
 	lm_files_frame(app);
 	lm_music_frame(app);
+	took[3] = lm_now_ms() - mark, mark += took[3];
 	if (app->lua)
 		lm_lua_tick(app->lua);
+	took[4] = lm_now_ms() - mark, mark += took[4];
 	if (app->menu_dirty) {
 		app->menu_dirty = 0;
 		if (app->lua)
 			lm_lua_read_menu(app->lua);
 		lm_settings_refresh(app);
 	}
+	took[5] = lm_now_ms() - mark;
+	const uint64_t total = took[0] + took[1] + took[2] + took[3] + took[4] + took[5];
+	if (total >= SLOW_FRAME_MS)
+		lm_log("slow frame: the core took %u ms: buttons %u, scan %u, game share %u, files and music %u, plugins %u, "
+			   "menu %u", (unsigned)total, (unsigned)took[0], (unsigned)took[1], (unsigned)took[2], (unsigned)took[3],
+			(unsigned)took[4], (unsigned)took[5]);
 }
 
 void lm_app_free(lm_app *app)
@@ -1410,6 +1454,8 @@ void lm_app_free(lm_app *app)
 	app->gameshare = NULL;
 	lm_dev_stop(app->dev);
 	app->dev = NULL;
+	lm_library_scan_cancel(app->scan_job);
+	app->scan_job = NULL;
 	free(app->net);
 	app->net = NULL;
 	app->net_count = 0;

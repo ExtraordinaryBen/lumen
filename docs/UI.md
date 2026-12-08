@@ -132,7 +132,7 @@ it on to its next value, saved to `lumen.ini` at once, its other lines left as t
 | --- | --- | --- |
 | Games show as | `games_view = list` or `covers` | the main screen as a list or as covers |
 | Clock | `clock = 24h` or `12h` | "21:05", or "9:05 PM" |
-| Scan for games at start | `scan_at_start = no` or `yes` | scan at each start rather than taking the games from `lumen.db` |
+| Scan for games at start | `scan_at_start = no` or `yes` | scan again at each start, in the background, the games showing from `lumen.db` meanwhile, rather than only when the game folders change |
 
 Theme, below them, is the theme editor: the presets and a colour picker for each of the look's colours, shown as
 they're picked (docs/THEMES.md). Game folders opens the page of that name. A value `lumen.ini` has that isn't one of a setting's is logged,
