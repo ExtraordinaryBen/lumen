@@ -151,6 +151,21 @@ int ags_transfer_done(ags_transfer *t, uint32_t index)
     return 1;
 }
 
+void ags_transfer_heard(ags_transfer *t, unsigned source, uint32_t now_ms)
+{
+    uint32_t i;
+
+    if (t->chunks == NULL || source >= AGS_MAX_SOURCES || t->inflight[source] == 0u) {
+        return;
+    }
+    for (i = t->low; i < t->chunk_count; i++) {
+        ags_chunk_slot *slot = &t->chunks[i];
+        if (slot->state == AGS_CHUNK_INFLIGHT && slot->source == source) {
+            slot->start_ms = now_ms;
+        }
+    }
+}
+
 int ags_transfer_timeout(ags_transfer *t, uint32_t now_ms, unsigned *source, uint32_t *index)
 {
     uint32_t i;

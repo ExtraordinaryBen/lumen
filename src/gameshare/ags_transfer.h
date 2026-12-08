@@ -45,6 +45,9 @@ int ags_transfer_next(ags_transfer *t, unsigned source, uint32_t *index);
 void ags_transfer_inflight(ags_transfer *t, uint32_t index, unsigned source, uint32_t now_ms);
 int ags_transfer_done(ags_transfer *t, uint32_t index);
 int ags_transfer_timeout(ags_transfer *t, uint32_t now_ms, unsigned *source, uint32_t *index);
+/* Data came from source: its chunks in flight are counted from now, so a slow seeder that keeps sending isn't timed
+ * out while it works through them, only one that goes quiet for AGS_TRANSFER_TIMEOUT_MS. */
+void ags_transfer_heard(ags_transfer *t, unsigned source, uint32_t now_ms);
 int ags_transfer_complete(const ags_transfer *t);
 uint32_t ags_transfer_chunk_len(const ags_transfer *t, uint32_t index);
 size_t ags_transfer_bitmap_len(const ags_transfer *t);

@@ -1769,6 +1769,11 @@ static int conn_read(ags_node *app, ags_conn *c)
         if (n <= 0) {
             return (int)n;
         }
+        /* A seeder is timed out for going quiet, not for being slow: over a slow link its fourth chunk in flight
+         * comes well over 5 s after it was asked for, while data keeps coming. */
+        if (c->role == AGS_ROLE_CLIENT && c->source >= 0) {
+            ags_transfer_heard(&app->xfer, (unsigned)c->source, ags_plat_now_ms());
+        }
         if (c->body == NULL) {
             uint32_t expected;
 

@@ -288,6 +288,15 @@ static void test_transfer(void)
     CHECK(source == 1u && index == 0u && t.inflight[1] == 0u);
     CHECK(ags_transfer_next(&t, 1u, &index) == 0 && index == 0u);
 
+    /* a seeder that keeps sending isn't timed out, however long ago its chunks were asked for; one gone quiet is */
+    ags_transfer_inflight(&t, index, 1u, 10000u);
+    ags_transfer_heard(&t, 1u, 14000u);
+    CHECK(ags_transfer_timeout(&t, 10000u + AGS_TRANSFER_TIMEOUT_MS + 1u, &source, &index) == -1);
+    ags_transfer_heard(&t, 0u, 18000u);
+    CHECK(ags_transfer_timeout(&t, 14000u + AGS_TRANSFER_TIMEOUT_MS + 1u, &source, &index) == 0);
+    CHECK(source == 1u && index == 0u);
+    CHECK(ags_transfer_next(&t, 1u, &index) == 0 && index == 0u);
+
     for (i = 0; i < 10u; i++) {
         ags_transfer_done(&t, i);
     }

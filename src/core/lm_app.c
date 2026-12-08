@@ -808,8 +808,14 @@ static void poll_download(lm_app *app)
 		size_text(d.received, got, sizeof got);
 		size_text(d.size, total, sizeof total);
 		snprintf(progress, sizeof progress, "%d%% \xC2\xB7 %s of %s", percent, got, total);
-		snprintf(header, sizeof header, "%s \xC2\xB7 %d%%", title, percent);
-		snprintf(card, sizeof card, "%d%%", percent);
+		/* Under 1%, which a big game over a slow link is for minutes, what's come, so it doesn't look stuck. */
+		if (percent == 0) {
+			snprintf(header, sizeof header, "%s \xC2\xB7 %s", title, got);
+			snprintf(card, sizeof card, "%s", got);
+		} else {
+			snprintf(header, sizeof header, "%s \xC2\xB7 %d%%", title, percent);
+			snprintf(card, sizeof card, "%d%%", percent);
+		}
 	} else if (strcmp(d.state, "searching") == 0) {
 		snprintf(progress, sizeof progress, "Looking for consoles");
 		snprintf(header, sizeof header, "%s \xC2\xB7 looking", title);
