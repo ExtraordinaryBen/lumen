@@ -209,6 +209,7 @@ if(NOT XSDK)
 	add_test(NAME gameshare_packages COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/packages.sh $<TARGET_FILE:agsd>)
 	add_test(NAME gameshare_covers COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/covers.sh $<TARGET_FILE:agsd>)
 	add_test(NAME gameshare_slow COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/slow.sh $<TARGET_FILE:agsd>)
+	add_test(NAME gameshare_rescan COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/rescan.sh $<TARGET_FILE:agsd>)
 	add_test(NAME host COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST}
 		${CMAKE_BINARY_DIR}/native $<TARGET_FILE:agsd>)
 endif()

@@ -85,7 +85,10 @@ the drive: cOz's NetISO.xex or NetDisc360 today, Lumen's own drive later (docs/r
 network"). A console serves only while it's in Lumen, never while it plays: starting a game ends Lumen, and Net Disc
 with it. A server that's always there is `agsd` on a PC or NAS, which serves its `--share` folder's ISOs on 4323 too
 (`--netdisc-port 0` turns that off). `--folder` shares more folders, and `--content` is where content packages are
-downloaded to (the share unless given). agsd names packages by their headers, and folder games by their folders. A PC's
+downloaded to (the share unless given). agsd names packages by their headers, and folder games by their folders. It
+scans its folders again every minute (`--rescan <seconds>`, 0 never), so games copied in while it runs are shared without
+restarting it: a game a rescan finds is shared once the next finds it unchanged, so one still being copied isn't offered
+half-copied, and a game whose files are as they were keeps its id without its files being read again. A PC's
 firewall has to let the consoles in on UDP 49700 and TCP 49701 (and TCP 4323 for Net Disc): without them a console
 lists the PC's games, as the PC's announcements go out, but a download stays at 0% with no console sending, and the
 PC's `/api/peers` lists none. With firewalld, `sudo firewall-cmd --zone=<the LAN's zone> --add-port=49700/udp

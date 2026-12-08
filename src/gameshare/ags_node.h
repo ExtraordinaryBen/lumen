@@ -49,6 +49,9 @@ typedef struct {
     ags_seed seeds[AGS_NODE_MAX_SEEDS];   /* extra peers announced to by unicast */
     size_t seed_count;
     unsigned throttle_ms;     /* delay per served chunk, tests only */
+    /* How often the shared folders are scanned again for games added, changed or taken away; 0 never. A game a
+     * rescan finds is shared once a second rescan finds it unchanged, so one still being copied in isn't. */
+    unsigned rescan_ms;
     uint16_t isvr_port;       /* Net Disc (ags_isvr.h): the share's ISOs over NetISO's protocol; 0 disables */
 } ags_node_config;
 

@@ -81,7 +81,7 @@ static int game_title(void *ctx, const char *path, char *title, size_t cap, uint
 static void usage(void)
 {
     printf("usage: agsd [--name N] [--share DIR] [--content DIR] [--folder DIR]...\n"
-           "            [--covers DIR]\n"
+           "            [--covers DIR] [--rescan SECONDS]\n"
            "            [--peer IP[:UDPPORT]]...\n"
            "            [--udp-port P] [--tcp-port P] [--broadcast IP]\n"
            "            [--request GAMEID] [--scan] [--throttle-ms MS]\n"
@@ -94,6 +94,8 @@ static void usage(void)
            "--content (the share unless given) as <title ID>/<type>; each is\n"
            "seeded once verified. --covers shares the covers in DIR, as\n"
            "<title ID>.jpg or .png, and fills it from the other consoles'.\n"
+           "The folders are scanned again every --rescan seconds (60; 0 never);\n"
+           "a game a rescan finds is shared once the next finds it unchanged.\n"
            "The control API listens on 127.0.0.1:--http-port (default 49702,\n"
            "0 disables); see Lumen's docs/gameshare/API.md.\n"
            "--throttle-ms delays every served chunk (testing only).\n"
@@ -116,6 +118,8 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_signal);
     ags_node_config_defaults(&cfg);
     cfg.title_fn = game_title;
+    /* A server's folders are added to while it runs: scanned again every minute unless --rescan says otherwise. */
+    cfg.rescan_ms = 60000u;
     cfg.isvr_port = AGS_ISVR_PORT;
     snprintf(cfg.name, sizeof(cfg.name), "ags-%ld", (long)getpid());
 
@@ -124,6 +128,8 @@ int main(int argc, char **argv)
             snprintf(cfg.name, sizeof(cfg.name), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--share") == 0 && i + 1 < argc) {
             snprintf(cfg.share, sizeof(cfg.share), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--rescan") == 0 && i + 1 < argc) {
+            cfg.rescan_ms = (unsigned)atoi(argv[++i]) * 1000u;
         } else if (strcmp(argv[i], "--covers") == 0 && i + 1 < argc) {
             snprintf(cfg.covers, sizeof(cfg.covers), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--content") == 0 && i + 1 < argc) {

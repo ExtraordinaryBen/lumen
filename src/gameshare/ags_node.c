@@ -103,6 +103,12 @@ struct ags_node {
     uint32_t next_cover;
     size_t cover_peer;
     uint32_t covers_received;
+    /* Rescans: how often, when next, and the games the last one found that aren't shared yet, waiting to be found
+     * unchanged again. */
+    unsigned rescan_ms;
+    uint32_t next_rescan;
+    ags_local *pending[AGS_MAX_LOCAL];
+    size_t pending_count;
     uint32_t http_ip;
     /* The API is meant for this machine alone but listens on every address, as the 360 can't bind 127.0.0.1
      * (xsdk docs/GUIDE.md, "Loopback"): connections from elsewhere are closed as they come. */
@@ -268,6 +274,28 @@ static int walk_dir(ags_manifest *m, const char *root, char *rel, size_t rel_len
     return rc;
 }
 
+static int manifest_equal(const ags_manifest *a, const ags_manifest *b);
+
+/* While a rescan runs, the games the last scan found: a game whose files and sizes are as they were keeps its id
+ * rather than having it worked out again, which reads every file's ends. The node is one thread, and a rescan runs
+ * to its end before anything else, so this lives here rather than being passed down. */
+static ags_local *const *known_games;
+static size_t known_count;
+
+/* g's id from the last scan when it's the same game as then: 1 when it is. */
+static int known_id(ags_local *g)
+{
+    size_t i;
+
+    for (i = 0; i < known_count; i++) {
+        if (strcmp(known_games[i]->dir, g->dir) == 0 && manifest_equal(&known_games[i]->manifest, &g->manifest)) {
+            ags_id_copy(g->rec.id, known_games[i]->rec.id);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* A game: the files under dir/start (all of dir when start is empty), their manifest paths relative to dir. */
 static ags_local *scan_tree(const char *dir, const char *start, const char *title, uint32_t flags, uint32_t title_id,
                             uint32_t content_type)
@@ -291,7 +319,7 @@ static ags_local *scan_tree(const char *dir, const char *start, const char *titl
     ctx.m = &g->manifest;
     if (walk_dir(&g->manifest, g->dir, rel, start_len) != 0 ||
         ags_manifest_finish(&g->manifest) != 0 || g->manifest.total == 0u ||
-        ags_manifest_compute_id(&g->manifest, dir_read, &ctx, g->rec.id) != 0) {
+        (!known_id(g) && ags_manifest_compute_id(&g->manifest, dir_read, &ctx, g->rec.id) != 0)) {
         ags_logf("skipping %s%s%s: unreadable, empty, or has paths that cannot be shared",
                 dir, start_len ? "/" : "", start);
         ags_manifest_free(&g->manifest);
@@ -1945,7 +1973,83 @@ static void rescan(ags_node *app)
         app->local[i] = NULL;
     }
     app->local_count = 0;
+    for (i = 0; i < app->pending_count; i++) {
+        free_local(app->pending[i]);
+    }
+    app->pending_count = 0;
     scan_share(app);
+}
+
+static int has_id(ags_local *const *list, size_t count, const uint8_t *id)
+{
+    size_t i;
+
+    for (i = 0; i < count; i++) {
+        if (ags_id_equal(list[i]->rec.id, id)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The shared folders scanned again on a timer: games gone are no longer shared; a game found this time that the last
+ * scan found too, unchanged (shared then, or waiting), is shared; one found for the first time, or changed, waits for
+ * the next scan, so a game still being copied in isn't shared half-copied. The inventory goes out with the next
+ * announcement. */
+static void periodic_rescan(ags_node *app)
+{
+    /* The last scan's games: those shared, then those waiting. */
+    ags_local *old[AGS_MAX_LOCAL * 2];
+    const size_t was_shared = app->local_count;
+    const size_t was_waiting = app->pending_count;
+    const size_t old_count = was_shared + was_waiting;
+    ags_local *found[AGS_MAX_LOCAL];
+    size_t found_count;
+    size_t shared = 0;
+    size_t waiting = 0;
+    size_t changes = 0;
+    size_t i;
+
+    memcpy(old, app->local, was_shared * sizeof(old[0]));
+    memcpy(old + was_shared, app->pending, was_waiting * sizeof(old[0]));
+    known_games = old;
+    known_count = old_count;
+    app->local_count = 0;
+    /* Folder by folder, quietly: the log says what changed, not the whole share each time. */
+    for (i = 0; i < app->folder_count; i++) {
+        scan_folder(app, app->folders[i]);
+    }
+    known_games = NULL;
+    known_count = 0;
+    found_count = app->local_count;
+    memcpy(found, app->local, found_count * sizeof(found[0]));
+    for (i = 0; i < found_count; i++) {
+        ags_local *g = found[i];
+        if (has_id(old, was_shared, g->rec.id)) {
+            app->local[shared++] = g;
+        } else if (has_id(old + was_shared, was_waiting, g->rec.id)) {
+            ags_logf("now sharing %s", g->rec.title);
+            app->local[shared++] = g;
+            changes++;
+        } else {
+            ags_logf("found %s; shared once the next rescan finds it unchanged", g->rec.title);
+            app->pending[waiting++] = g;
+        }
+    }
+    for (i = 0; i < was_shared; i++) {
+        if (!has_id(app->local, shared, old[i]->rec.id)) {
+            ags_logf("no longer sharing %s", old[i]->rec.title);
+            changes++;
+        }
+    }
+    for (i = 0; i < old_count; i++) {
+        free_local(old[i]);
+    }
+    app->local_count = shared;
+    app->pending_count = waiting;
+    if (changes) {
+        ags_logf("sharing %zu game(s) from %zu folder(s)", app->local_count, app->folder_count);
+    }
 }
 
 /* Fills `j` and returns the HTTP status. Every endpoint accepts GET and POST: POST is the
@@ -2239,6 +2343,8 @@ static ags_node *node_alloc(const ags_node_config *cfg)
     app->seed_count = cfg->seed_count > AGS_MAX_SEEDS ? AGS_MAX_SEEDS : cfg->seed_count;
     memcpy(app->seeds, cfg->seeds, app->seed_count * sizeof(app->seeds[0]));
     app->throttle_ms = cfg->throttle_ms;
+    app->rescan_ms = cfg->rescan_ms;
+    app->next_rescan = ags_plat_now_ms() + cfg->rescan_ms;
     app->isvr_port = cfg->isvr_port;
     app->udp = AGS_SOCK_NONE;
     app->listener = AGS_SOCK_NONE;
@@ -2373,6 +2479,10 @@ void ags_node_step(ags_node *app, unsigned max_wait_ms)
             conn_close(app, i);
         }
     }
+    if (app->rescan_ms > 0u && (int32_t)(now - app->next_rescan) >= 0) {
+        periodic_rescan(app);
+        app->next_rescan = ags_plat_now_ms() + app->rescan_ms;
+    }
     if ((int32_t)(now - app->next_cover) >= 0) {
         /* Soon again while no console is known yet, so the first covers don't wait a whole round. */
         app->next_cover = now + (app->peers.count ? AGS_COVER_EVERY_MS : 1000u);
@@ -2501,6 +2611,9 @@ void ags_node_destroy(ags_node *app)
     }
     for (i = 0; i < app->local_count; i++) {
         free_local(app->local[i]);
+    }
+    for (i = 0; i < app->pending_count; i++) {
+        free_local(app->pending[i]);
     }
     ags_transfer_free(&app->xfer);
     ags_manifest_free(&app->dl_manifest);
