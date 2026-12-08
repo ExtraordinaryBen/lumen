@@ -37,6 +37,38 @@ run() {
 	fi
 }
 
+# Parts, each a ctest test of its own so they run side by side (CMakeLists.txt): those that wait on real time,
+# and the rest, main. LUMEN_HOST_PART names the one to run; without it, all of them run, in this order.
+part() { [ -z "${LUMEN_HOST_PART:-}" ] || [ "$LUMEN_HOST_PART" = "$1" ]; }
+MAKE_XEX="python3 $(dirname "$0")/make_xex.py"
+MAKE_STFS="python3 $(dirname "$0")/make_stfs.py"
+runlib_base() {
+	"$HOST" --base "$HOST_BASE" "$@" >"$WORK/out" 2>&1
+	if grep -qE "runtime error:|AddressSanitizer|LeakSanitizer" "$WORK/out"; then
+		echo "FAIL: sanitizer report for: $*"
+		grep -E -A5 "runtime error:|Sanitizer" "$WORK/out" | head -20
+		failures=$((failures + 1))
+	fi
+}
+# The packages' base, for the main part's package tests and the network part's.
+PKG="$WORK/pkg"
+runpkg() { HOST_BASE="$PKG" runlib_base "$@"; }
+make_pkg() {
+	G="$PKG/games"
+	mkdir -p "$G/58410001/00007000/ABCDEF01.data" "$G/Arcade Thing/584111F0/000D0000" "$G/4C410099/00005000" \
+		"$G/4D5309F0/00007000" "$G/4D5309F1/00007000" "$G/4D5309F2/00007000" "$G/plainxex"
+	cp -r "$DIST/lib" "$DIST/ui" "$PKG/"
+	$MAKE_STFS "$G/58410001/00007000/ABCDEF01" 58410001 "Alpha Demand" --icon
+	echo "data, not a package" >"$G/58410001/00007000/ABCDEF01.data/Data0000"
+	$MAKE_STFS "$G/Arcade Thing/584111F0/000D0000/0000ABCD" 584111F0 "Café Arcade" --type arcade --magic PIRS
+	$MAKE_STFS "$G/4C410099/00005000/4C410099" 4C410099 "Original Box" --type xbox --magic CON
+	$MAKE_STFS "$G/4D5309F0/00007000/DISC0001" 4D5309F0 "Two Discs" --disc 1/2
+	$MAKE_STFS "$G/4D5309F0/00007000/DISC0002" 4D5309F0 "Two Discs" --disc 2/2
+	$MAKE_STFS "$G/4D5309F1/00007000/SAVE0001" 4D5309F1 "A Save" --type save
+	echo "not a package" >"$G/4D5309F2/00007000/JUNK0001"
+	$MAKE_XEX "$G/plainxex/default.xex" 4D5309F3 "Plain Xex"
+}
+
 # A base folder like the console's: lib/ from dist, games, and test plugins.
 mkdir -p "$WORK/base/games/Zeta" "$WORK/base/games/alpha" "$WORK/base/games/Not a game" "$WORK/base/plugins"
 cp -r "$DIST/lib" "$DIST/ui" "$WORK/base/"
@@ -80,13 +112,16 @@ EOF
 cat >"$WORK/base/plugins/b_broken/main.lua" <<'EOF'
 lumen.menu("Broken", function() error("boom from the menu") end)
 EOF
+# Only its menu entry: a task stuck in a loop has a base of its own (below), as running out its instruction budget
+# takes seconds in a sanitizer build, and every run here would.
 cat >"$WORK/base/plugins/c_loop/main.lua" <<'EOF'
 lumen.menu("Loop", function() while true do end end)
-lumen.spawn(function() lumen.sleep(50) local n = 0 while true do n = n + 1 end end)
 EOF
 cat >"$WORK/base/plugins/d_syntax/main.lua" <<'EOF'
 this is not lua
 EOF
+
+if part main; then
 
 # The main screen is the games: every one, as there are no favorites yet, as a list. Start opens Settings: Test page,
 # Sticky, Broken, Loop (the plugins' entries), Files, Plugins, System, Scan for games, Game folders, Games show as,
@@ -144,7 +179,12 @@ check "the error shows on screen" last_screen_has "boom from the menu"
 run start down down down a screen
 check "a menu action stuck in a loop is stopped" has "plugin c_loop: error:"
 check "the dashboard keeps running after the loop is stopped" last_screen_has "Settings"
-run wait:500
+mkdir -p "$WORK/loop/plugins/e_task"
+cp -r "$DIST/lib" "$WORK/loop/"
+cat >"$WORK/loop/plugins/e_task/main.lua" <<'EOF'
+lumen.spawn(function() lumen.sleep(50) local n = 0 while true do n = n + 1 end end)
+EOF
+"$HOST" --base "$WORK/loop" wait:500 >"$WORK/out" 2>&1
 check "a task stuck in a loop is stopped" bash -c "grep -q 'ran too long' '$WORK/out'"
 
 # Games show as Covers (Settings): left and right move along the row, up and down don't; it's set back to List after.
@@ -193,7 +233,6 @@ check "the plugins page shows each plugin's state" bash -c "grep -q 'd_syntax' '
 
 
 # The library from .xex headers, and lumen.db: a base of its own with games made by tests/make_xex.py.
-MAKE_XEX="python3 $(dirname "$0")/make_xex.py"
 LIB="$WORK/lib"
 mkdir -p "$LIB/games/plain" "$LIB/games/basic" "$LIB/games/locked" "$LIB/games/broken"
 cp -r "$DIST/lib" "$DIST/ui" "$LIB/"
@@ -276,30 +315,7 @@ check "covers and icons load without RmlUi errors" bash -c "! grep -qE 'rml: (er
 
 # Games on Demand, arcade and original Xbox packages, by tests/make_stfs.py: <title ID>\<type>\<file> in a root, or
 # in a folder in it, beside a .xex game; packages that aren't games are left out.
-MAKE_STFS="python3 $(dirname "$0")/make_stfs.py"
-PKG="$WORK/pkg"
-G="$PKG/games"
-mkdir -p "$G/58410001/00007000/ABCDEF01.data" "$G/Arcade Thing/584111F0/000D0000" "$G/4C410099/00005000" \
-	"$G/4D5309F0/00007000" "$G/4D5309F1/00007000" "$G/4D5309F2/00007000" "$G/plainxex"
-cp -r "$DIST/lib" "$DIST/ui" "$PKG/"
-$MAKE_STFS "$G/58410001/00007000/ABCDEF01" 58410001 "Alpha Demand" --icon
-echo "data, not a package" >"$G/58410001/00007000/ABCDEF01.data/Data0000"
-$MAKE_STFS "$G/Arcade Thing/584111F0/000D0000/0000ABCD" 584111F0 "Café Arcade" --type arcade --magic PIRS
-$MAKE_STFS "$G/4C410099/00005000/4C410099" 4C410099 "Original Box" --type xbox --magic CON
-$MAKE_STFS "$G/4D5309F0/00007000/DISC0001" 4D5309F0 "Two Discs" --disc 1/2
-$MAKE_STFS "$G/4D5309F0/00007000/DISC0002" 4D5309F0 "Two Discs" --disc 2/2
-$MAKE_STFS "$G/4D5309F1/00007000/SAVE0001" 4D5309F1 "A Save" --type save
-echo "not a package" >"$G/4D5309F2/00007000/JUNK0001"
-$MAKE_XEX "$G/plainxex/default.xex" 4D5309F3 "Plain Xex"
-runpkg() { HOST_BASE="$PKG" runlib_base "$@"; }
-runlib_base() {
-	"$HOST" --base "$HOST_BASE" "$@" >"$WORK/out" 2>&1
-	if grep -qE "runtime error:|AddressSanitizer|LeakSanitizer" "$WORK/out"; then
-		echo "FAIL: sanitizer report for: $*"
-		grep -E -A5 "runtime error:|Sanitizer" "$WORK/out" | head -20
-		failures=$((failures + 1))
-	fi
-}
+make_pkg
 KINDS_LUA='for _, g in ipairs(lumen.games()) do lumen.log("game", g.kind, g.name, g.folder, g.title_id, g.disc, g.discs, g.xex ~= nil, g.path) end'
 
 runpkg --lua "$KINDS_LUA" screen
@@ -570,6 +586,10 @@ check "so does a plugin's" bash -c "grep -qF 'once the Guide closes' '$WORK/out'
 HOST_BASE="$GUIDE" runlib_base start guide-open up a wait:100 screen guide-close
 check "and Exit" bash -c "grep -qF 'exit: once the Guide closes' '$WORK/out' && grep -qF 'exit: to the Xbox dashboard' '$WORK/out'"
 
+fi
+
+if part discs; then
+
 # Discs: $LUMEN_DISC stands in for the drive on a PC, watched every 2 s, so these run in real time.
 DISCB="$WORK/discbase"
 DISC="$WORK/disc"
@@ -611,6 +631,10 @@ open(sys.argv[1], "wb").write(xbe)
 rundisc real:2500 screen start down down a screen
 check "an original Xbox disc gives its name" bash -c "grep -qF 'notify: Disc: Halo Test' '$WORK/out' && grep -qE '^\|> Halo Test +Disc · 4D530064' '$WORK/out'"
 check "and System says so" bash -c "grep -qE 'Disc drive +an original Xbox game, 4D530064' '$WORK/out'"
+
+fi
+
+if part main; then
 
 # Native plugins: tests/native/example.c as a shared library, called through lumen.native.
 if [ -n "$NATIVE" ] && [ -f "$NATIVE/example.so" ]; then
@@ -665,6 +689,16 @@ check "lumen.resolve looks a name up" has "lua: localhost 127.0.0.1"
 check "a name that isn't there is nil and why" has "lua: invalid nil true"
 check "a cancelled task's lookup is dropped" bash -c "grep -qF 'lua: resolve done' '$WORK/out' && ! grep -qF 'not cancelled' '$WORK/out'"
 check "lumen.resolve needs a task" bash -c "grep -F 'lua: outside false' '$WORK/out' | grep -q 'only inside lumen.spawn'"
+
+fi
+
+# The network: HTTP (and the covers plugin, into the packages' base), then Game Share.
+if part network; then
+# On its own, the packages' base as the main part leaves it: made, and showing the games as covers.
+if [ ! -d "$PKG" ]; then
+	make_pkg
+	printf 'games_view = covers\n' >"$PKG/lumen.ini"
+fi
 
 # lumen.http against tests/http_server.py: HTTP, and HTTPS under a test CA made here, which the base trusts as its
 # cacert.pem. real: steps run frames by the PC's clock, as the requests take real time.
@@ -972,6 +1006,10 @@ else
 	echo "SKIP: Game Share's tests need agsd, which the build makes"
 fi
 
+fi
+
+if part music; then
+
 # Music: albums from the music folder, each format decoded and played through lumen_host's sound, which goes to the
 # file $LUMEN_AUDIO_OUT names, as 48 kHz stereo floats, at the pace it would play.
 if command -v ffmpeg >/dev/null && ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libvorbis; then
@@ -1098,6 +1136,10 @@ else
 	echo "SKIP: music's tests need ffmpeg, with libvorbis, to make their tracks"
 fi
 
+fi
+
+if part main; then
+
 # LuaSocket, through the bundled netcheck plugin.
 mkdir -p "$WORK/base/plugins/netcheck"
 cp "$DIST/plugins/netcheck/main.lua" "$WORK/base/plugins/netcheck/"
@@ -1105,6 +1147,8 @@ run wait:3000
 check "LuaSocket loads" has "PASS: LuaSocket"
 check "LuaSocket UDP broadcast" has "PASS: UDP broadcast send"
 check "LuaSocket TCP loopback round trip" has "PASS: TCP loopback round trip"
+
+fi
 
 echo "checks: $failures failed"
 [ "$failures" -eq 0 ]

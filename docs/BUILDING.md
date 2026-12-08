@@ -6,8 +6,12 @@ A C compiler with C23's `#embed` and a C++20 compiler (GCC 15 or Clang 19), CMak
 
 ```bash
 cmake -S . -B build/host -G Ninja && cmake --build build/host
-ctest --test-dir build/host --output-on-failure
+ctest --test-dir build/host --output-on-failure -j6
 ```
+
+The host tests (`tests/run_host.sh`) are four ctest tests, `host_main`, `host_discs`, `host_network` and
+`host_music`, so `-j` runs them side by side: about two minutes in all, `host_network` the longest. The script still
+runs whole on its own, or one part with `LUMEN_HOST_PART=<part>`.
 
 For the sanitizers: add `-DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-fsanitize=address,undefined"
 -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"`; the tests fail on any report.

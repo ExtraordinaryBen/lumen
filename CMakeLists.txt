@@ -211,6 +211,10 @@ if(NOT XSDK)
 	add_test(NAME gameshare_covers COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/covers.sh $<TARGET_FILE:agsd>)
 	add_test(NAME gameshare_slow COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/slow.sh $<TARGET_FILE:agsd>)
 	add_test(NAME gameshare_rescan COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/rescan.sh $<TARGET_FILE:agsd>)
-	add_test(NAME host COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST}
-		${CMAKE_BINARY_DIR}/native $<TARGET_FILE:agsd>)
+	# In parts that run side by side (ctest -j), those waiting on real time apart from the rest.
+	foreach(part main discs network music)
+		add_test(NAME host_${part} COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST}
+			${CMAKE_BINARY_DIR}/native $<TARGET_FILE:agsd>)
+		set_tests_properties(host_${part} PROPERTIES ENVIRONMENT LUMEN_HOST_PART=${part})
+	endforeach()
 endif()
