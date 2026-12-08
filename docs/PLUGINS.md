@@ -21,7 +21,7 @@ JSON as Lua values, null as nil).
 
 | Call | What it does |
 | --- | --- |
-| `lumen.version`, `lumen.platform` | `"0.2.0"`; `"xbox360"` or `"host"` |
+| `lumen.version`, `lumen.platform` | `"0.3.0"`; `"xbox360"` or `"host"` |
 | `lumen.sep`, `lumen.base` | the path separator (`\` on the console); Lumen's folder |
 | `lumen.join(a, b, ...)` | paths joined with `lumen.sep` |
 | `lumen.log(...)` | a line in the log (`game:\lumen.log`), marked with the plugin's name |
