@@ -207,6 +207,7 @@ if(NOT XSDK)
 	set_tests_properties(gameshare_api PROPERTIES SKIP_RETURN_CODE 77)
 	add_test(NAME gameshare_netdisc COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/netdisc.sh $<TARGET_FILE:agsd>)
 	add_test(NAME gameshare_packages COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/packages.sh $<TARGET_FILE:agsd>)
+	add_test(NAME gameshare_covers COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/covers.sh $<TARGET_FILE:agsd>)
 	add_test(NAME host COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST}
 		${CMAKE_BINARY_DIR}/native $<TARGET_FILE:agsd>)
 endif()

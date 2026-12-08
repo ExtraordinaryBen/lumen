@@ -26,5 +26,7 @@ void ags_api_peers(ags_json *j, const ags_peer_table *peers, uint64_t now_ms);
 void ags_api_catalog(ags_json *j, const ags_peer_table *peers,
                      const ags_game *local, size_t local_count, const uint8_t *downloading);
 void ags_api_download(ags_json *j, const ags_dl_status *s);
+/* "god", "arcade", "xbox", or "folder" for a folder game, as Lumen's lumen.games() names kinds. */
+const char *ags_api_kind(uint32_t content_type);
 
 #endif

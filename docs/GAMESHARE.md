@@ -17,10 +17,20 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
      **Stop download** stops it and deletes what had come. Backing out leaves it running.
    - While it runs, it's on the games too, after the disc, with its progress, and the header shows it on every page.
      A on it opens a Download page with the same, and **Stop download**.
-   - When it's done, a notification says so. If where it went is one of System > Game folders, the games are
-     scanned again and the game is there at once; if not, the notification says to add it.
+   - When it's done, however it was started, the games are scanned again and a notification says so: the game is
+     there at once when where it went is one of System > Game folders; if not, the notification says which to add.
+     A download that fails says why.
    - **Consoles on the network**, **My shared games**, and **Rescan my shared games** for games put in the game
      folders by hand.
+
+3. Or browse them on the main screen: **On the network**, a category of the games after every kind (LB and RB), lists
+   what the other consoles share that this one hasn't got, by title: by their covers when this console has fetched them
+   (the covers plugin fetches the network's too), with their size, kind and how many consoles share each. A game this
+   console has, the same files or the same title, isn't listed. A game whose console has gone stays a minute, greyed.
+   A on one opens its page: its size, kind, title ID and consoles, and **Download to this console**, which says how
+   much space there is, or that there isn't enough, before it starts.
+4. Starting a game during a download stops the download, so Lumen asks first: the game starts if it's chosen again
+   within 5 seconds. A stopped download starts again from the beginning.
 
 ## What's shared
 
@@ -39,8 +49,15 @@ header, or by its folder.
 
 Up to 256 games a console. A change to the game folders starts Game Share again to share them, unless a download is
 running.
-3. Starting a game during a download stops the download, so Lumen asks first: the game starts if it's chosen again
-   within 5 seconds. A stopped download starts again from the beginning.
+## Covers
+
+While Game Share runs, consoles share their covers: Lumen asks the others for the covers its games and the network's
+games lack, a few at a time in the background, and answers theirs from its `covers` folder (beside `lumen.xex`, where
+the covers plugin puts what it fetches). A cover that comes shows at once. Only JPEG and PNG files under 1 MiB are taken,
+and a cover there is is never replaced, so covers put there by hand, and those in games' own folders, stay as they are.
+A console without the internet gets covers this way, and the covers plugin, which skips titles that have a cover, fetches
+less online.
+agsd shares and fills `--covers <folder>`: a PC that has fetched covers with `tools/fetch_covers.py` hands them out.
 
 ## Settings
 

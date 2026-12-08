@@ -149,6 +149,40 @@ static int c_games(lua_State *L)
 	return 1;
 }
 
+/* lumen.network(): the games on the network Game Share sees, those whose console has gone in the last minute with
+ * gone = true. */
+static int c_network(lua_State *L)
+{
+	const lm_app *app = lua_of(L)->app;
+	static const char *const KINDS[] = { "folder", "god", "arcade", "xbox" };
+	lua_createtable(L, (int)app->net_count, 0);
+	for (size_t i = 0; i < app->net_count; i++) {
+		const lm_netgame *game = &app->net[i].game;
+		lua_createtable(L, 0, 7);
+		lua_pushstring(L, game->title);
+		lua_setfield(L, -2, "name");
+		lua_pushstring(L, KINDS[game->content_type == 0x00007000 ? 1 : game->content_type == 0x000D0000 ? 2 :
+			game->content_type == 0x00005000 ? 3 : 0]);
+		lua_setfield(L, -2, "kind");
+		lua_pushinteger(L, (lua_Integer)game->size);
+		lua_setfield(L, -2, "size");
+		lua_pushinteger(L, (lua_Integer)game->seeders);
+		lua_setfield(L, -2, "consoles");
+		lua_pushboolean(L, app->net[i].gone_ms != 0);
+		lua_setfield(L, -2, "gone");
+		lua_pushboolean(L, game->local);
+		lua_setfield(L, -2, "here");
+		if (game->title_id) {
+			char text[16];
+			snprintf(text, sizeof text, "%08X", (unsigned)game->title_id);
+			lua_pushstring(L, text);
+			lua_setfield(L, -2, "title_id");
+		}
+		lua_rawseti(L, -2, (lua_Integer)i + 1);
+	}
+	return 1;
+}
+
 /* A title ID as plugins give it: eight hex digits ("4D5307E6"), or a number. */
 static uint32_t check_title_id(lua_State *L, int index)
 {
@@ -675,6 +709,7 @@ static const luaL_Reg primitives[] = {
 	{ "launch", c_launch },
 	{ "address", c_address },
 	{ "games", c_games },
+	{ "network", c_network },
 	{ "title", c_title },
 	{ "set_title", c_set_title },
 	{ "list", c_list },

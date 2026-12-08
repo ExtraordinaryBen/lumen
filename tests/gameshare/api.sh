@@ -73,7 +73,7 @@ PIDS+=($!)
 PIDS+=($!)
 
 wait_for /api/status '.name == "leech"'
-check '.protocol == 3 and .games == 0 and .download == "idle"'
+check '.protocol == 5 and .games == 0 and .download == "idle"'
 if command -v ss >/dev/null; then
     ss -ltnH 'sport = :49762' | grep -q '127.0.0.1:49762' || fail "API is not bound to loopback"
 fi

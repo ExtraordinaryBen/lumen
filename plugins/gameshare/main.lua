@@ -96,60 +96,8 @@ local function live(page, every_ms, build)
 	end)
 end
 
--- Finished downloads
-
-local watching = false
-
--- After a download: the library scanned again, and where the game is: a folder game's folder, or a content package's
--- <title ID>\<type> folder, which holds the packages the library lists.
-local function finished(d)
-	lumen.rescan()
-	local where = (d.path or ""):lower()
-	local function inside(path)
-		return path == where or path:sub(1, #where + 1) == where .. lumen.sep
-	end
-	for _, game in ipairs(lumen.games()) do
-		if inside((game.dir or ""):lower()) or inside((game.path or ""):lower()) then
-			lumen.notify(d.title .. " downloaded")
-			return
-		end
-	end
-	local node = lumen.gameshare()
-	lumen.notify(("%s downloaded: add %s in System > Game folders to see it"):format(d.title,
-		node and node.folder or "Game Share's folder"))
-end
-
--- Follows the download until it ends, telling how it ended, whichever page is open. A download that had ended before
--- Lumen started isn't told again.
-local function watch()
-	if watching then
-		return
-	end
-	watching = true
-	lumen.spawn(function()
-		local seen = false
-		while true do
-			local d = call("/api/download")
-			if not d then
-				break
-			elseif ACTIVE[d.state] then
-				seen = true
-			elseif seen and d.state == "done" then
-				lumen.log("downloaded", d.title, d.path)
-				finished(d)
-				break
-			elseif seen and d.state == "failed" then
-				lumen.log("download failed", d.title, d.error)
-				lumen.notify(("%s failed: %s"):format(d.title, d.error))
-				break
-			else
-				break
-			end
-			lumen.sleep(2000)
-		end
-		watching = false
-	end)
-end
+-- Finished downloads: Lumen scans the games again and tells how a download ended, however it was started (the Game
+-- Share page here, or On the network on the games), so this plugin doesn't.
 
 -- Pages
 
@@ -212,7 +160,6 @@ local function confirm_page(game)
 						return lumen.notify(err)
 					end
 					page:close()
-					watch()
 					download_page()
 				end)
 			end },
@@ -295,9 +242,6 @@ local function open()
 		if status.download ~= "idle" then
 			local d = call("/api/download")
 			if d then
-				if ACTIVE[d.state] then
-					watch()
-				end
 				local label = ({ done = "Downloaded: ", failed = "Failed: " })[d.state] or "Downloading: "
 				local detail = d.state == "downloading" and ("%d%%"):format(d.percent) or d.state
 				items[#items + 1] = { label = label .. (d.title or "?"), detail = detail, action = download_page }
@@ -318,5 +262,3 @@ local function open()
 end
 
 lumen.menu("Game Share", open)
--- A download left running from before Lumen started is followed too.
-lumen.after(2000, watch)

@@ -850,6 +850,24 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	check "where Stop download stops it, deleting what had come" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && grep -qF 'gameshare: download cancelled' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
 	check "and takes its row off the games" bash -c "! awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'Big Game'"
 
+	# The games on the network, a category of the games while Game Share runs (RB, after every kind): each with its
+	# size, kind and consoles; A opens its page, where Download to this console starts it; stopped on the Download page.
+	rungs real:1500 rb real:300 screen a real:300 screen
+	check "On the network lists the other consoles' games" bash -c "grep -qF '|On the network' '$WORK/out' && grep -qE '^\|> Big Game +23 MB · Folder game · 1 console' '$WORK/out' && grep -qE 'Small Game +3 MB · Folder game · 1 console' '$WORK/out'"
+	check "A opens a game's page, which offers it with the space there is" bash -c "grep -qF 'On the network > Big Game' '$WORK/out' && grep -qE 'Consoles sharing it +1' '$WORK/out' && grep -qE '^\|> Download to this console +[0-9.]+ [MG]B free' '$WORK/out'"
+	rungs real:1500 rb real:300 a real:300 a real:1000 screen a real:300 down down down down down a real:800
+	check "Download to this console starts it, on the games first" bash -c "grep -qF 'notify: Downloading Big Game' '$WORK/out' && grep -qE '^\|> Big Game +([0-9]+% · |Looking)' '$WORK/out'"
+	check "and the Download page stops it" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
+	rungs --lua "lumen.after(1500, function() for _, g in ipairs(lumen.network()) do lumen.log('net', g.name, g.kind, g.size, g.consoles, tostring(g.gone)) end end)" real:2000
+	check "lumen.network() lists them for plugins" bash -c "grep -qF 'net Big Game folder 24000000 1 false' '$WORK/out' && grep -qF 'net Small Game folder' '$WORK/out'"
+	# A download started on On the network into a game folder: the games scanned again as it finishes, and it's on them.
+	gs_ini "$GS/share" on >"$GS/lumen.ini"
+	rungs real:1500 rb real:300 down a real:300 a real:4000 lb real:300 screen
+	check "a finished download is scanned in at once, however it was started" bash -c "grep -qF 'library: rescanned after a download' '$WORK/out' && grep -qF 'notify: Small Game downloaded' '$WORK/out' && ! grep -qF 'Small Game downloaded: add' '$WORK/out'"
+	check "and it's on the games" last_screen_has "Small Game"
+	rm -rf "$GS/share/Small Game"
+	gs_ini "$GS/elsewhere" on >"$GS/lumen.ini"
+
 	rungs start a real:1500 a real:800 a a real:7000
 	check "a finished download is told, with where to add its folder when Lumen doesn't scan it" \
 		has "notify: Big Game downloaded: add $GS/share in System > Game folders to see it"
@@ -858,7 +876,7 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	gs_ini "$GS/share" on >"$GS/lumen.ini"
 	rungs start a real:1500 screen a real:800 screen a a real:3000 b b b b screen
 	check "games this console has aren't offered" bash -c "! grep -qE 'Big Game +22.9 MB' '$WORK/out'"
-	check "a download into a game folder is in the library at once" bash -c "grep -qF 'notify: Small Game downloaded' '$WORK/out' && grep -qF 'library: rescanned for a plugin' '$WORK/out'"
+	check "a download into a game folder is in the library at once" bash -c "grep -qF 'notify: Small Game downloaded' '$WORK/out' && grep -qF 'library: rescanned after a download' '$WORK/out'"
 	check "and on the games" last_screen_has "Small Game"
 	check "every file of it" bash -c "diff -r '$GS/seed/Small Game' '$GS/share/Small Game' >/dev/null"
 
@@ -889,6 +907,22 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 end) end)" real:3000
 	check "Net Disc serves the shared folder's ISOs while Lumen runs" bash -c "grep -qF 'gameshare: net disc: serving 1 ISO(s) on tcp 49898' '$WORK/out' && grep -qF 'netdisc connected ISVRokOK Disc Game.iso' '$WORK/out'"
 	rm -f "$GS/share/Disc Game.iso"
+
+	# Covers between consoles: Lumen shares its covers folder, and another console (agsd) without Alpha Demand's cover
+	# asks Lumen for it while it's on the network.
+	ls "$PKG/covers/58410001."* >/dev/null 2>&1 || { mkdir -p "$PKG/covers"; { printf '\xff\xd8\xff\xe0'; head -c 2000 /dev/urandom; } >"$PKG/covers/58410001.jpg"; }
+	PKG_COVER=$(ls "$PKG/covers/58410001."* | head -1)
+	mkdir -p "$WORK/taker/share" "$WORK/taker/covers"
+	cp "$PKG/lumen.ini" "$WORK/pkg.ini"
+	printf 'scan = %s\ngameshare = on\ngameshare_port = 49875\ngameshare_peer = 127.0.0.1:49870\ngameshare_broadcast = 127.0.0.1\ngameshare_netdisc = no\n' "$G" >"$PKG/lumen.ini"
+	"$AGSD" --name taker --share "$WORK/taker/share" --covers "$WORK/taker/covers" --udp-port 49870 --tcp-port 49871 \
+		--http-port 0 --netdisc-port 0 --peer 127.0.0.1:49875 --broadcast 127.0.0.1 >"$WORK/taker.log" 2>&1 &
+	TAKER=$!
+	AGS_PIDS="$AGS_PIDS $TAKER"
+	runpkg real:4000
+	kill "$TAKER" 2>/dev/null
+	cp "$WORK/pkg.ini" "$PKG/lumen.ini"
+	check "another console takes a cover from Lumen's covers folder" bash -c "cmp -s '$PKG_COVER' '$WORK/taker/covers/$(basename "$PKG_COVER")' && grep -qF 'cover 58410001 from another console' '$WORK/taker.log'"
 
 	# A game started during a download: refused once, as it stops the download, then started, the node stopped first.
 	rm -rf "$GS/share/Big Game"

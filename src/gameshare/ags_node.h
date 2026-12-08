@@ -16,9 +16,10 @@
 typedef struct ags_node ags_node;
 
 /* Whether a game's file at path (a folder game's default.xex, or a content package's first package) is a game to
- * share, with its title written into title (cap bytes), or left empty for its folder's name or its title ID: 1 when it
- * is, 0 to leave it out (a save, or not a package). Called on the node's thread. */
-typedef int (*ags_title_fn)(void *ctx, const char *path, char *title, size_t cap);
+ * share, with its title written into title (cap bytes), or left empty for its folder's name or its title ID, and its
+ * title ID into *title_id when it's known: 1 when it is, 0 to leave it out (a save, or not a package). Called on the
+ * node's thread. */
+typedef int (*ags_title_fn)(void *ctx, const char *path, char *title, size_t cap, uint32_t *title_id);
 
 typedef struct {
     char name[AGS_NAME_LEN];
@@ -32,6 +33,9 @@ typedef struct {
     /* More folders shared, as the share is. */
     char folders[AGS_NODE_MAX_FOLDERS][AGS_PATH_CAP];
     size_t folder_count;
+    /* Where covers are kept as <title ID>.jpg or .png, shared with the other consoles and filled from theirs: empty
+     * for none. */
+    char covers[AGS_PATH_CAP];
     /* Names games, and says which packages are games; NULL to share each, by its folder's name or its title ID. */
     ags_title_fn title_fn;
     void *title_ctx;
@@ -70,6 +74,19 @@ void ags_node_download(ags_node *node, ags_dl_status *status, char *path_buf, si
 void ags_node_cancel_download(ags_node *node);
 /* Shared games: 0..count-1, NULL past the end. */
 const ags_game *ags_node_local_game(const ags_node *node, size_t index);
+
+/* A game on the network: the other consoles' games, one row per game however many share it. */
+typedef struct {
+    ags_game game;
+    /* How many consoles share it, and whether this one has it too. */
+    uint32_t seeders;
+    int local;
+} ags_net_game;
+
+/* The network's games into out, at most cap of them, in the order they were first seen: how many. */
+size_t ags_node_network(const ags_node *node, ags_net_game *out, size_t cap);
+/* Goes up with each cover another console has sent, written to the covers folder. */
+uint32_t ags_node_covers_received(const ags_node *node);
 
 /* printf-style logging through ags_plat_log. */
 void ags_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));

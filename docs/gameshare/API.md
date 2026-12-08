@@ -27,7 +27,7 @@ The UI is expected to poll: `/api/download` about once a second while a download
 ## `GET /api/status`
 
 ```json
-{"name":"console-a","node":"860767e613fbb485","protocol":3,"share":"Hdd:\\Games",
+{"name":"console-a","node":"860767e613fbb485","protocol":5,"share":"Hdd:\\Games",
  "games":3,"peers":1,"download":"idle"}
 ```
 
@@ -46,10 +46,12 @@ currently seen on the LAN, `download` the download state (below).
 Every game on this console and on every peer, one row per id.
 
 ```json
-{"games":[{"id":"0102...","title":"Some Game","size":7838695424,"seeders":2,
-           "local":false,"downloading":false}]}
+{"games":[{"id":"0102...","title":"Some Game","size":7838695424,"title_id":"4D5307E6",
+           "kind":"god","seeders":2,"local":false,"downloading":false}]}
 ```
 
+- `title_id`: eight hex digits, or `null` when it isn't known.
+- `kind`: `"god"`, `"arcade"` or `"xbox"` for a content package, `"folder"` for a folder game.
 - `seeders`: how many other consoles offer it.
 - `local`: this console already has it, so it cannot be downloaded again.
 - `downloading`: it is the current download.

@@ -1,11 +1,11 @@
-# LAN Game Share protocol v3
+# LAN Game Share protocol v5
 
 LAN-only, unauthenticated, little-endian. Every packet starts with the same header:
 
 | Offset | Type | Field |
 | --- | --- | --- |
 | 0 | `u8[4]` | magic `AGS1` |
-| 4 | `u8` | version = 3 |
+| 4 | `u8` | version = 5 |
 | 5 | `u8` | type |
 | 6 | `u16` | flags |
 | 8 | `u32` | total packet length, header included |
@@ -18,7 +18,9 @@ Max UDP datagram: 65507 bytes; max TCP frame: 2 MiB.
 Header flags: bit 0 `REPLY` marks a HELLO sent in answer to another HELLO. A REPLY HELLO
 is never answered, which stops two peers from answering each other forever.
 
-v3 adds the game record's `CONTENT` flag (below) and up to 256 games a node, in up to 32 INVENTORY pages. A v2 node
+v5 adds covers, COVER_REQ and COVER_DATA (below). v4 added the title ID and content type to the game record, so a console shows another's games by their covers and
+knows a game it has from another copy of it; the record is 104 bytes. v3 added the game record's `CONTENT` flag (below)
+and up to 256 games a node, in up to 32 INVENTORY pages. A v2 node
 would put a content package in a folder named after its title, so v3 doesn't talk to v2. v2 was not compatible with
 v1: the game record is 96 bytes, WANT is 32 bytes, games are folders described by a MANIFEST, and the game id is
 computed differently.
@@ -62,7 +64,9 @@ and doesn't overwrite a `<title ID>/<type>` folder it has.
 
 `caps` bit 0 = seeder (has games), bit 1 = leecher (wants games).
 
-Game record (96 bytes): `u8 id[16]`, `char title[64]`, `u64 size`, `u32 flags`, `u32 chunk_size`.
+Game record (104 bytes): `u8 id[16]`, `char title[64]`, `u64 size`, `u32 flags`, `u32 chunk_size`, `u32 title_id`,
+`u32 content_type`. `title_id` is 0 when it isn't known (a folder game whose `.xex` wasn't read); `content_type` is the
+package's (`0x00007000` Games on Demand, `0x000D0000` arcade, `0x00005000` original Xbox), 0 for a folder game.
 
 - Every 5 s a node sends HELLO and its INVENTORY pages to the broadcast address and to
   any statically configured peers.
@@ -84,6 +88,8 @@ Frames are length-prefixed by the common header. Types:
 | `0x14` | STATUS | `u8 id[16]`, `u64 received`, `u64 total`, `u32 chunks_done`, `u32 peers` |
 | `0x15` | CANCEL | `u8 id[16]`, `u32 reason`, `u32 reserved` |
 | `0x16` | MANIFEST | `u8 id[16]`, `u64 total`, `u32 chunk_size`, `u32 file_count`, then per file `u64 size`, `u16 path_len`, path bytes |
+| `0x17` | COVER_REQ | `u32 title_id`, `u32 reserved` |
+| `0x18` | COVER_DATA | `u32 title_id`, `u32 format` (0 none, 1 JPEG, 2 PNG), then the image's bytes, at most 1 MiB; none with format 0 |
 
 CANCEL reasons: 1 = game not found, 2 = seeder I/O error.
 
@@ -114,6 +120,15 @@ The id covers the file list and the start and end of every file, not every byte.
 seeder whose files are corrupt in the middle would pass verification; per-chunk CRC32
 only covers transport. The protocol does not authenticate peers, so it is intended for a
 trusted LAN.
+
+### Covers
+
+A node with a covers folder asks the others for the covers it lacks, `<title ID>.jpg` or `.png`: its own games' titles
+first, then the network's. Every 10 s, while no covers connection is open, it connects to one console, in turn, sends
+up to 8 COVER_REQs and closes once each has its COVER_DATA (or after 20 s). A title a console had no cover for is asked
+for again 3 minutes on, of the next console. A node answers COVER_REQ from its covers folder, with format 0 when it has
+none. The asker keeps only covers it asked for that start as their format says (JPEG `FF D8 FF`, PNG's signature),
+writes each beside its name and moves it there, and never replaces a cover it has.
 
 ## agsd, and the tests
 

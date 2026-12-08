@@ -223,6 +223,8 @@ static void ags_game_write(uint8_t *p, const ags_game *g)
     ags_put64(p + AGS_GAME_ID_LEN + AGS_TITLE_LEN, g->size);
     ags_put32(p + AGS_GAME_ID_LEN + AGS_TITLE_LEN + 8u, g->flags);
     ags_put32(p + AGS_GAME_ID_LEN + AGS_TITLE_LEN + 12u, g->chunk_size);
+    ags_put32(p + AGS_GAME_ID_LEN + AGS_TITLE_LEN + 16u, g->title_id);
+    ags_put32(p + AGS_GAME_ID_LEN + AGS_TITLE_LEN + 20u, g->content_type);
 }
 
 static void ags_game_read(const uint8_t *p, ags_game *g)
@@ -233,6 +235,8 @@ static void ags_game_read(const uint8_t *p, ags_game *g)
     g->size = ags_get64(p + AGS_GAME_ID_LEN + AGS_TITLE_LEN);
     g->flags = ags_get32(p + AGS_GAME_ID_LEN + AGS_TITLE_LEN + 8u);
     g->chunk_size = ags_get32(p + AGS_GAME_ID_LEN + AGS_TITLE_LEN + 12u);
+    g->title_id = ags_get32(p + AGS_GAME_ID_LEN + AGS_TITLE_LEN + 16u);
+    g->content_type = ags_get32(p + AGS_GAME_ID_LEN + AGS_TITLE_LEN + 20u);
 }
 
 size_t ags_build_inventory(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq,
@@ -582,6 +586,70 @@ int ags_parse_cancel(const uint8_t *buf, size_t len, ags_header *h, const uint8_
     }
     if (reason != NULL) {
         *reason = ags_get32(p + 16);
+    }
+    return 0;
+}
+
+size_t ags_build_cover_req(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq, uint32_t title_id)
+{
+    uint8_t *p = ags_packet_init(buf, cap, AGS_MSG_COVER_REQ, sender, seq);
+    size_t len = AGS_HEADER_LEN + AGS_COVER_REQ_PAYLOAD_LEN;
+
+    if (p == NULL || len > cap) {
+        return 0;
+    }
+    ags_put32(p, title_id);
+    ags_put32(p + 4, 0u);
+    ags_packet_finish(buf, len);
+    return len;
+}
+
+int ags_parse_cover_req(const uint8_t *buf, size_t len, ags_header *h, uint32_t *title_id)
+{
+    if (ags_header_read(buf, len, h) != 0 || h->type != AGS_MSG_COVER_REQ ||
+        !ags_check_len(len, AGS_HEADER_LEN + AGS_COVER_REQ_PAYLOAD_LEN)) {
+        return -1;
+    }
+    *title_id = ags_get32(buf + AGS_HEADER_LEN);
+    return 0;
+}
+
+size_t ags_build_cover_data(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq, uint32_t title_id,
+                            uint32_t format, const uint8_t *data, size_t data_len)
+{
+    uint8_t *p = ags_packet_init(buf, cap, AGS_MSG_COVER_DATA, sender, seq);
+    size_t len;
+
+    if (format == AGS_COVER_NONE) {
+        data_len = 0u;
+    }
+    len = AGS_HEADER_LEN + AGS_COVER_DATA_FIXED_LEN + data_len;
+    if (p == NULL || data_len > AGS_MAX_COVER || len > cap || (data_len > 0u && data == NULL)) {
+        return 0;
+    }
+    ags_put32(p, title_id);
+    ags_put32(p + 4, format);
+    if (data_len > 0u) {
+        memcpy(p + AGS_COVER_DATA_FIXED_LEN, data, data_len);
+    }
+    ags_packet_finish(buf, len);
+    return len;
+}
+
+int ags_parse_cover_data(const uint8_t *buf, size_t len, ags_header *h, uint32_t *title_id, uint32_t *format,
+                         const uint8_t **data, size_t *data_len)
+{
+    if (ags_header_read(buf, len, h) != 0 || h->type != AGS_MSG_COVER_DATA ||
+        len < AGS_HEADER_LEN + AGS_COVER_DATA_FIXED_LEN || h->length != len ||
+        len - AGS_HEADER_LEN - AGS_COVER_DATA_FIXED_LEN > AGS_MAX_COVER) {
+        return -1;
+    }
+    *title_id = ags_get32(buf + AGS_HEADER_LEN);
+    *format = ags_get32(buf + AGS_HEADER_LEN + 4);
+    *data = buf + AGS_HEADER_LEN + AGS_COVER_DATA_FIXED_LEN;
+    *data_len = len - AGS_HEADER_LEN - AGS_COVER_DATA_FIXED_LEN;
+    if (*format > AGS_COVER_PNG || (*format == AGS_COVER_NONE) != (*data_len == 0u)) {
+        return -1;
     }
     return 0;
 }

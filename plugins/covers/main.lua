@@ -191,6 +191,18 @@ local function run(auto)
 			end
 		end
 	end
+	-- The games on the network too, for their covers on "On the network": not named, as they aren't this console's.
+	for _, game in ipairs(lumen.network and lumen.network() or {}) do
+		local id = game.title_id
+		if id and not names[id] then
+			names[id] = game.name
+			want_cover[id] = not has_cover(id)
+			local recent_miss = misses[id] and now - misses[id] < MISS_DAYS * 86400
+			if want_cover[id] and not (auto and recent_miss) then
+				titles[#titles + 1] = id
+			end
+		end
+	end
 	local lines = { { label = "Fetching...", detail = "0 of " .. #titles } }
 	local fetched, missing, named = 0, 0, 0
 	if not auto then
@@ -269,3 +281,4 @@ end)
 lumen.after(START_MS, auto)
 lumen.on("library", auto)
 lumen.on("disc", auto)
+lumen.on("network", auto)

@@ -9,6 +9,7 @@
 #include "ags_wire.h"
 
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define AGS_MAX_CONNS 32
@@ -20,8 +21,16 @@
 #define AGS_MAX_HTTP 8
 #define AGS_HTTP_TIMEOUT_MS 5000u
 #define AGS_RATE_MS 1000u
+/* Covers: how often a console is asked for some, how many at a time, how long one none of them had waits to be
+ * asked again (another console is asked meanwhile), how long a covers connection may take, and misses remembered. */
+#define AGS_COVER_EVERY_MS 10000u
+#define AGS_COVERS_PER_ASK 8u
+#define AGS_COVER_RETRY_MS 180000u
+#define AGS_COVER_CONN_MS 20000u
+#define AGS_MAX_COVER_MISSES 512u
 
-enum conn_role { AGS_ROLE_SERVER, AGS_ROLE_CLIENT };
+/* A client downloads; a covers connection asks a console for covers, a few at a time, and closes once answered. */
+enum conn_role { AGS_ROLE_SERVER, AGS_ROLE_CLIENT, AGS_ROLE_COVERS };
 enum conn_state { AGS_CONN_ACTIVE, AGS_CONN_CONNECTING };
 enum dl_state {
     AGS_DL_IDLE,
@@ -45,6 +54,11 @@ typedef struct {
     uint8_t *body;
     size_t body_got;
     size_t body_cap;
+    /* A covers connection's titles asked for, how many answered, and when it opened. */
+    uint32_t covers[AGS_COVERS_PER_ASK];
+    uint32_t covers_count;
+    uint32_t covers_answered;
+    uint32_t started_ms;
 } ags_conn;
 
 typedef struct {
@@ -78,6 +92,17 @@ struct ags_node {
     size_t folder_count;
     ags_title_fn title_fn;
     void *title_ctx;
+    /* Covers: their folder, empty for none; titles none of the asked consoles had, and when to ask again; when to
+     * ask next, which console next, and how many have come. */
+    char covers_dir[AGS_PATH_CAP];
+    struct {
+        uint32_t title_id;
+        uint32_t retry_ms;
+    } cover_misses[AGS_MAX_COVER_MISSES];
+    size_t cover_miss_count;
+    uint32_t next_cover;
+    size_t cover_peer;
+    uint32_t covers_received;
     uint32_t http_ip;
     /* The API is meant for this machine alone but listens on every address, as the 360 can't bind 127.0.0.1
      * (xsdk docs/GUIDE.md, "Loopback"): connections from elsewhere are closed as they come. */
@@ -244,7 +269,8 @@ static int walk_dir(ags_manifest *m, const char *root, char *rel, size_t rel_len
 }
 
 /* A game: the files under dir/start (all of dir when start is empty), their manifest paths relative to dir. */
-static ags_local *scan_tree(const char *dir, const char *start, const char *title, uint32_t flags)
+static ags_local *scan_tree(const char *dir, const char *start, const char *title, uint32_t flags, uint32_t title_id,
+                            uint32_t content_type)
 {
     ags_local *g = (ags_local *)ags_calloc(1, sizeof(*g));
     char rel[AGS_MAX_PATH + 1u];
@@ -275,13 +301,15 @@ static ags_local *scan_tree(const char *dir, const char *start, const char *titl
     ags_snprintf(g->rec.title, AGS_TITLE_LEN, "%s", title);
     g->rec.size = g->manifest.total;
     g->rec.flags = AGS_GAME_SHARED | flags;
+    g->rec.title_id = title_id;
+    g->rec.content_type = content_type;
     g->rec.chunk_size = ags_chunk_size_for(g->manifest.total);
     return g;
 }
 
-static ags_local *scan_game(const char *dir, const char *title)
+static ags_local *scan_game(const char *dir, const char *title, uint32_t title_id)
 {
-    return scan_tree(dir, "", title, 0u);
+    return scan_tree(dir, "", title, 0u, title_id, 0u);
 }
 
 static void free_local(ags_local *g)
@@ -359,6 +387,7 @@ static void scan_title(ags_node *app, const char *parent, const char *title_id)
         char type_dir[AGS_PATH_CAP];
         char package[AGS_PATH_CAP];
         char title[AGS_TITLE_LEN];
+        uint32_t id = 0u;
         ags_local *g;
 
         ags_snprintf(rel, sizeof(rel), "%s/%s", title_id, PACKAGE_TYPES[t]);
@@ -369,13 +398,14 @@ static void scan_title(ags_node *app, const char *parent, const char *title_id)
         title[0] = '\0';
         if (app->title_fn != NULL &&
             (first_package(type_dir, package, sizeof(package)) != 0 ||
-             !app->title_fn(app->title_ctx, package, title, sizeof(title)))) {
+             !app->title_fn(app->title_ctx, package, title, sizeof(title), &id))) {
             continue;
         }
         if (title[0] == '\0') {
             ags_snprintf(title, sizeof(title), "%s", title_id);
         }
-        g = scan_tree(parent, rel, title, AGS_GAME_CONTENT);
+        g = scan_tree(parent, rel, title, AGS_GAME_CONTENT, (uint32_t)strtoul(title_id, NULL, 16),
+                      (uint32_t)strtoul(PACKAGE_TYPES[t], NULL, 16));
         if (g != NULL) {
             add_local(app, g);
         }
@@ -411,13 +441,14 @@ static void scan_folder(ags_node *app, const char *root)
         }
         if (ags_path_join(xex, sizeof(xex), full, "default.xex") == 0 && ags_path_kind(xex, NULL) == AGS_KIND_FILE) {
             char title[AGS_TITLE_LEN];
+            uint32_t title_id = 0u;
             ags_local *g;
 
             title[0] = '\0';
-            if (app->title_fn != NULL && !app->title_fn(app->title_ctx, xex, title, sizeof(title))) {
+            if (app->title_fn != NULL && !app->title_fn(app->title_ctx, xex, title, sizeof(title), &title_id)) {
                 continue;
             }
-            g = scan_game(full, title[0] != '\0' ? title : name);
+            g = scan_game(full, title[0] != '\0' ? title : name, title_id);
             if (g != NULL) {
                 add_local(app, g);
             }
@@ -999,6 +1030,250 @@ static int serve_chunk_req(ags_node *app, ags_conn *c, const uint8_t *buf, size_
     return rc;
 }
 
+/* ---- covers ---- */
+
+/* covers_dir/<title ID>.jpg or .png, the one there is into path; 0 when there's one. */
+static int cover_path(const ags_node *app, uint32_t title_id, char *path, size_t cap, uint32_t *format)
+{
+    static const char *const EXTS[] = { ".jpg", ".png" };
+    size_t e;
+
+    for (e = 0; e < 2u; e++) {
+        char name[16];
+        ags_snprintf(name, sizeof(name), "%08X%s", (unsigned)title_id, EXTS[e]);
+        if (ags_path_join(path, cap, app->covers_dir, name) == 0 && ags_path_kind(path, NULL) == AGS_KIND_FILE) {
+            *format = e == 0u ? AGS_COVER_JPEG : AGS_COVER_PNG;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static int cover_wanted(ags_node *app, uint32_t title_id, uint32_t now)
+{
+    char path[AGS_PATH_CAP];
+    uint32_t format;
+    size_t i;
+
+    if (title_id == 0u || cover_path(app, title_id, path, sizeof(path), &format) == 0) {
+        return 0;
+    }
+    for (i = 0; i < app->cover_miss_count; i++) {
+        if (app->cover_misses[i].title_id == title_id) {
+            return (int32_t)(now - app->cover_misses[i].retry_ms) >= 0;
+        }
+    }
+    return 1;
+}
+
+static void cover_missed(ags_node *app, uint32_t title_id, uint32_t now)
+{
+    size_t i;
+
+    for (i = 0; i < app->cover_miss_count && app->cover_misses[i].title_id != title_id; i++) {
+    }
+    if (i == app->cover_miss_count) {
+        if (app->cover_miss_count == AGS_MAX_COVER_MISSES) {
+            i = (size_t)(now % AGS_MAX_COVER_MISSES);
+        } else {
+            app->cover_miss_count++;
+        }
+    }
+    app->cover_misses[i].title_id = title_id;
+    app->cover_misses[i].retry_ms = now + AGS_COVER_RETRY_MS;
+}
+
+static void want_cover(ags_node *app, ags_conn *c, uint32_t title_id, uint32_t now)
+{
+    uint32_t k;
+
+    if (c->covers_count == AGS_COVERS_PER_ASK || !cover_wanted(app, title_id, now)) {
+        return;
+    }
+    for (k = 0; k < c->covers_count; k++) {
+        if (c->covers[k] == title_id) {
+            return;
+        }
+    }
+    c->covers[c->covers_count++] = title_id;
+}
+
+/* Another console asked for the covers this one lacks, a few at a time: its own games' first, then the network's,
+ * a console in turn, while no covers connection is open. */
+static void ask_covers(ags_node *app, uint32_t now)
+{
+    ags_conn want;
+    size_t i;
+    size_t tried;
+    ags_conn *c;
+    ags_sock fd;
+
+    if (app->covers_dir[0] == '\0' || app->peers.count == 0u) {
+        return;
+    }
+    for (i = 0; i < AGS_MAX_CONNS; i++) {
+        if (app->conns[i] != NULL && app->conns[i]->role == AGS_ROLE_COVERS) {
+            return;
+        }
+    }
+    for (tried = 0; tried < app->peers.count; tried++) {
+        const ags_peer *peer = &app->peers.peers[(app->cover_peer + tried) % app->peers.count];
+        size_t k;
+
+        if (peer->id == 0u || peer->port == 0u) {
+            continue;
+        }
+        memset(&want, 0, sizeof(want));
+        for (i = 0; i < app->local_count; i++) {
+            want_cover(app, &want, app->local[i]->rec.title_id, now);
+        }
+        for (k = 0; k < app->peers.count; k++) {
+            const ags_peer *other = &app->peers.peers[k];
+            for (i = 0; other->id != 0u && i < other->game_count; i++) {
+                want_cover(app, &want, other->games[i].title_id, now);
+            }
+        }
+        app->cover_peer = (app->cover_peer + tried + 1u) % app->peers.count;
+        if (want.covers_count == 0u) {
+            return;
+        }
+        fd = ags_tcp_connect(peer->ipv4, peer->port);
+        if (fd == AGS_SOCK_NONE) {
+            return;
+        }
+        c = conn_add(app, fd, AGS_ROLE_COVERS);
+        if (c == NULL) {
+            ags_sock_close(fd);
+            return;
+        }
+        c->state = AGS_CONN_CONNECTING;
+        c->peer_id = peer->id;
+        memcpy(c->covers, want.covers, sizeof(c->covers));
+        c->covers_count = want.covers_count;
+        c->started_ms = now;
+        return;
+    }
+}
+
+static int send_cover_reqs(ags_node *app, ags_conn *c)
+{
+    uint32_t k;
+
+    for (k = 0; k < c->covers_count; k++) {
+        uint8_t buf[AGS_HEADER_LEN + AGS_COVER_REQ_PAYLOAD_LEN];
+        size_t len = ags_build_cover_req(buf, sizeof(buf), app->id, app->seq++, c->covers[k]);
+        if (len == 0u || send_all(c->sock, buf, len) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* A cover as it came: only one asked for, only a JPEG or PNG that starts as one, written beside its name and moved
+ * there, never over a cover there is. Returns -1 to close the connection, once every one asked for is answered. */
+static int on_cover_data(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+{
+    static const uint8_t JPEG[] = { 0xFF, 0xD8, 0xFF };
+    static const uint8_t PNG[] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+    uint32_t now = ags_plat_now_ms();
+    ags_header h;
+    uint32_t title_id;
+    uint32_t format;
+    uint32_t existing;
+    const uint8_t *data;
+    size_t data_len;
+    uint32_t k;
+    char name[24];
+    char path[AGS_PATH_CAP];
+    char part[AGS_PATH_CAP];
+    ags_fh f;
+    int ok;
+
+    if (ags_parse_cover_data(buf, len, &h, &title_id, &format, &data, &data_len) != 0) {
+        return -1;
+    }
+    for (k = 0; k < c->covers_count && c->covers[k] != title_id; k++) {
+    }
+    if (k == c->covers_count) {
+        return -1;
+    }
+    c->covers[k] = 0u;
+    c->covers_answered++;
+    if (format == AGS_COVER_NONE) {
+        cover_missed(app, title_id, now);
+    } else if ((format == AGS_COVER_JPEG && data_len >= sizeof(JPEG) && memcmp(data, JPEG, sizeof(JPEG)) == 0) ||
+               (format == AGS_COVER_PNG && data_len >= sizeof(PNG) && memcmp(data, PNG, sizeof(PNG)) == 0)) {
+        if (cover_path(app, title_id, path, sizeof(path), &existing) != 0 && ags_mkdir(app->covers_dir) == 0) {
+            ags_snprintf(name, sizeof(name), ".%08X.part", (unsigned)title_id);
+            ok = ags_path_join(part, sizeof(part), app->covers_dir, name) == 0;
+            ags_snprintf(name, sizeof(name), "%08X%s", (unsigned)title_id, format == AGS_COVER_JPEG ? ".jpg" : ".png");
+            ok = ok && ags_path_join(path, sizeof(path), app->covers_dir, name) == 0;
+            f = ok ? ags_file_open(part, AGS_OPEN_WRITE) : AGS_FH_NONE;
+            if (f != AGS_FH_NONE) {
+                ok = ags_file_set_size(f, 0u) == 0 && ags_file_write_at(f, data, data_len, 0u) == 0;
+                ags_file_close(f);
+                if (ok && ags_rename(part, path) == 0) {
+                    app->covers_received++;
+                    ags_logf("cover %08X from another console, %zu bytes", (unsigned)title_id, data_len);
+                } else {
+                    ags_unlink(part);
+                }
+            }
+        }
+    } else {
+        ags_logf("cover %08X from another console isn't a JPEG or PNG; not kept", (unsigned)title_id);
+        cover_missed(app, title_id, now);
+    }
+    return c->covers_answered == c->covers_count ? -1 : 0;
+}
+
+/* A cover asked for, from the covers folder: the file as it is, or none. */
+static int serve_cover_req(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+{
+    ags_header h;
+    uint32_t title_id;
+    uint32_t format = AGS_COVER_NONE;
+    char path[AGS_PATH_CAP];
+    uint64_t size = 0;
+    uint8_t *data = NULL;
+    uint8_t *out;
+    size_t out_len;
+    int rc;
+
+    if (ags_parse_cover_req(buf, len, &h, &title_id) != 0) {
+        return -1;
+    }
+    if (app->covers_dir[0] != '\0' && title_id != 0u && cover_path(app, title_id, path, sizeof(path), &format) == 0 &&
+        ags_path_kind(path, &size) == AGS_KIND_FILE && size > 0u && size <= AGS_MAX_COVER &&
+        (data = (uint8_t *)ags_calloc(1, (size_t)size)) != NULL) {
+        ags_fh f = ags_file_open(path, AGS_OPEN_READ);
+        if (f == AGS_FH_NONE || ags_file_read_at(f, data, (size_t)size, 0u) != 0) {
+            format = AGS_COVER_NONE;
+        }
+        if (f != AGS_FH_NONE) {
+            ags_file_close(f);
+        }
+    } else {
+        format = AGS_COVER_NONE;
+    }
+    out_len = AGS_HEADER_LEN + AGS_COVER_DATA_FIXED_LEN + (format != AGS_COVER_NONE ? (size_t)size : 0u);
+    out = (uint8_t *)ags_calloc(1, out_len);
+    if (out == NULL) {
+        ags_free(data);
+        return -1;
+    }
+    out_len = ags_build_cover_data(out, out_len, app->id, app->seq++, title_id, format, data, (size_t)size);
+    rc = out_len > 0u ? send_all(c->sock, out, out_len) : -1;
+    ags_free(out);
+    ags_free(data);
+    return rc;
+}
+
+uint32_t ags_node_covers_received(const ags_node *node)
+{
+    return node->covers_received;
+}
+
 /* ---- downloader side ---- */
 
 static int on_manifest(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
@@ -1222,8 +1497,9 @@ static void finish_download(ags_node *app)
         ags_plat_notify(note);
     }
     ags_snprintf(app->dl_path, sizeof(app->dl_path), "%s", final_dir);
-    g = (app->want.flags & AGS_GAME_CONTENT) ? scan_tree(app->content, prefix, app->want.title, AGS_GAME_CONTENT) :
-                                               scan_game(final_dir, app->want.title);
+    g = (app->want.flags & AGS_GAME_CONTENT) ?
+            scan_tree(app->content, prefix, app->want.title, AGS_GAME_CONTENT, app->want.title_id, app->want.content_type) :
+            scan_game(final_dir, app->want.title, app->want.title_id);
     if (g != NULL) {
         add_local(app, g);
     }
@@ -1451,7 +1727,13 @@ static int handle_frame(ags_node *app, ags_conn *c, const uint8_t *buf, size_t l
         if (h.type == AGS_MSG_CHUNK_REQ) {
             return serve_chunk_req(app, c, buf, len);
         }
+        if (h.type == AGS_MSG_COVER_REQ) {
+            return serve_cover_req(app, c, buf, len);
+        }
         return h.type == AGS_MSG_CANCEL ? -1 : 0;
+    }
+    if (c->role == AGS_ROLE_COVERS) {
+        return h.type == AGS_MSG_COVER_DATA ? on_cover_data(app, c, buf, len) : 0;
     }
     switch (h.type) {
     case AGS_MSG_MANIFEST:
@@ -1943,6 +2225,7 @@ static ags_node *node_alloc(const ags_node_config *cfg)
     }
     app->title_fn = cfg->title_fn;
     app->title_ctx = cfg->title_ctx;
+    ags_snprintf(app->covers_dir, sizeof(app->covers_dir), "%s", cfg->covers);
     app->udp_port = cfg->udp_port;
     app->tcp_port = cfg->tcp_port;
     app->http_port = cfg->http_port;
@@ -2007,6 +2290,40 @@ const ags_game *ags_node_local_game(const ags_node *app, size_t index)
     return index < app->local_count ? &app->local[index]->rec : NULL;
 }
 
+size_t ags_node_network(const ags_node *app, ags_net_game *out, size_t cap)
+{
+    size_t n = 0;
+    size_t i;
+
+    for (i = 0; i < app->peers.count; i++) {
+        const ags_peer *peer = &app->peers.peers[i];
+        size_t k;
+
+        if (peer->id == 0u || (peer->caps & AGS_CAP_SEEDER) == 0u) {
+            continue;
+        }
+        for (k = 0; k < peer->game_count; k++) {
+            const ags_game *game = &peer->games[k];
+            size_t j;
+
+            for (j = 0; j < n && !ags_id_equal(out[j].game.id, game->id); j++) {
+            }
+            if (j < n) {
+                out[j].seeders++;
+                continue;
+            }
+            if (n == cap) {
+                continue;
+            }
+            out[n].game = *game;
+            out[n].seeders = 1u;
+            out[n].local = find_local((ags_node *)app, game->id) != NULL;
+            n++;
+        }
+    }
+    return n;
+}
+
 /* Timers first, then one wait for socket readiness, then the ready sockets. */
 void ags_node_step(ags_node *app, unsigned max_wait_ms)
 {
@@ -2045,6 +2362,17 @@ void ags_node_step(ags_node *app, unsigned max_wait_ms)
     }
     pump_download(app);
     update_rate(app, now);
+    for (i = 0; i < AGS_MAX_CONNS; i++) {
+        const ags_conn *c = app->conns[i];
+        if (c != NULL && c->role == AGS_ROLE_COVERS && (uint32_t)(now - c->started_ms) > AGS_COVER_CONN_MS) {
+            conn_close(app, i);
+        }
+    }
+    if ((int32_t)(now - app->next_cover) >= 0) {
+        /* Soon again while no console is known yet, so the first covers don't wait a whole round. */
+        app->next_cover = now + (app->peers.count ? AGS_COVER_EVERY_MS : 1000u);
+        ask_covers(app, now);
+    }
     for (i = 0; i < AGS_MAX_HTTP; i++) {
         if (app->http[i] != NULL &&
             (uint32_t)(now - app->http[i]->start_ms) > AGS_HTTP_TIMEOUT_MS) {
@@ -2118,7 +2446,7 @@ void ags_node_step(ags_node *app, unsigned max_wait_ms)
                 continue;
             }
             c->state = AGS_CONN_ACTIVE;
-            if (send_want(app, c) != 0) {
+            if ((c->role == AGS_ROLE_COVERS ? send_cover_reqs(app, c) : send_want(app, c)) != 0) {
                 conn_close(app, slot);
             }
         } else if (conn_read(app, c) != 0) {

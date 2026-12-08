@@ -27,6 +27,8 @@ enum {
 	LM_TOAST_MS = 4000,
 	/* How far LB and RB move, and left and right in a list. */
 	LM_PAGE_STEP = 8,
+	/* The games' category for the games on the network (Game Share), after the kinds of game. */
+	LM_CATEGORY_NETWORK = 100,
 };
 
 typedef enum lm_input {
@@ -107,6 +109,9 @@ typedef enum lm_action {
 	/* Game Share's download in progress (lm_app.c): its row on the games, which opens the Download page; stopping it. */
 	LM_ACT_DOWNLOAD,
 	LM_ACT_DOWNLOAD_STOP,
+	/* A game on the network, arg its index in the app's net, which opens its page; downloading it. */
+	LM_ACT_NETGAME,
+	LM_ACT_NETGAME_GET,
 } lm_action;
 
 typedef struct lm_item {
@@ -163,6 +168,13 @@ typedef struct lm_toast {
 	char text[LM_LABEL_BYTES];
 	uint64_t until_ms;
 } lm_toast;
+
+/* A game on the network, as the games show it: gone_ms is when its console stopped sharing it, 0 while one does; it's
+ * shown greyed for a minute after. */
+typedef struct lm_app_netgame {
+	lm_netgame game;
+	uint64_t gone_ms;
+} lm_app_netgame;
 
 typedef struct lm_menu_entry {
 	char label[LM_LABEL_BYTES];
@@ -245,6 +257,15 @@ typedef struct lm_app {
 	char download_header[LM_LABEL_BYTES];
 	uint32_t download_version;
 	uint64_t download_poll_ms;
+	/* The games on the network, by title, those gone in the last minute among them; Game Share's version of them when
+	 * last taken; and the one whose page is open. */
+	lm_app_netgame *net;
+	size_t net_count;
+	uint32_t net_version;
+	/* Covers Game Share has had from other consoles, when last looked. */
+	uint32_t covers_received;
+	uint8_t net_open_id[16];
+	int net_page_id;
 	/* A game asked for during a download, which stops it: started if it's asked for again before then. */
 	char confirm_launch[LM_PATH_BYTES];
 	uint64_t confirm_until_ms;

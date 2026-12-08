@@ -143,6 +143,10 @@ struct Shell::State {
 	// Per cell of the row (a page item): its game, kept so covers can be released after the page has gone, and
 	// whether its cover is showing.
 	std::vector<int> cell_game;
+	// Per cell, the network game it shows (an index into the app's net), -1 for none; and the cover file it shows, to
+	// release when it's put away.
+	std::vector<int> cell_net;
+	std::vector<Rml::String> cell_src;
 	// The download's name, for its card.
 	Rml::String download_title;
 	std::vector<bool> cover_shown;
@@ -181,7 +185,7 @@ struct Shell::State {
 			rml += Rml::String("<span class=\"button ") + button + (rml.empty() ? " first" : "") + "\">" + key + "</span>" + what;
 		};
 		const bool on_download = page.kind == LM_PAGE_GAMES && page.selected < page.count &&
-			page.items[page.selected].action == LM_ACT_DOWNLOAD;
+			(page.items[page.selected].action == LM_ACT_DOWNLOAD || page.items[page.selected].action == LM_ACT_NETGAME);
 		if (on_download) {
 			hint("a", "A", "details");
 		} else if (page.kind == LM_PAGE_GAMES) {
@@ -189,9 +193,10 @@ struct Shell::State {
 			hint("x", "X", "favorite");
 		}
 		if (page.kind == LM_PAGE_GAMES) {
-			hint("y", "Y", app->show_all ? "favorites" : "all games");
+			if (app->category != LM_CATEGORY_NETWORK)
+				hint("y", "Y", app->show_all ? "favorites" : "all games");
 			// LB and RB only when there's more than one kind of game to go through.
-			bool kinds = false;
+			bool kinds = app->gameshare != nullptr;
 			for (size_t i = 1; i < app->library.count && !kinds; i++)
 				kinds = app->library.games[i].kind != app->library.games[0].kind;
 			if (kinds)
@@ -256,7 +261,9 @@ struct Shell::State {
 			if (item.action == LM_ACT_DOWNLOAD)
 				download_index = (int)i;
 			rows[i] = { LabelRml(item), item.detail };
-			rml += Rml::String("<div class=\"row") + (IsDisc(page, i) ? " disc" : "") + "\" id=\"r" + std::to_string(i) +
+			const lm_app_netgame* net = NetOf(page, i);
+			rml += Rml::String("<div class=\"row") + (IsDisc(page, i) ? " disc" : "") + (net ? " network" : "") +
+				(net && net->gone_ms ? " away" : "") + "\" id=\"r" + std::to_string(i) +
 				"\"><div class=\"label\">" + rows[i].first +
 				"</div><div class=\"detail\">" + escape(item.detail) + "</div></div>";
 		}
@@ -285,10 +292,20 @@ struct Shell::State {
 
 	const lm_game* GameOf(const lm_page& page, size_t index)
 	{
-		if (page.kind != LM_PAGE_GAMES)
+		// Only a game's row: the download's and the network's games' aren't the library's.
+		if (page.kind != LM_PAGE_GAMES || index >= page.count || page.items[index].action != LM_ACT_LAUNCH)
 			return nullptr;
-		const int game = index < page.count ? page.items[index].arg : -1;
+		const int game = page.items[index].arg;
 		return game >= 0 && (size_t)game < app->library.count ? &app->library.games[game] : nullptr;
+	}
+
+	// A game on the network's row: its game, nullptr for any other.
+	const lm_app_netgame* NetOf(const lm_page& page, size_t index)
+	{
+		if (page.kind != LM_PAGE_GAMES || index >= page.count || page.items[index].action != LM_ACT_NETGAME)
+			return nullptr;
+		const int net = page.items[index].arg;
+		return net >= 0 && (size_t)net < app->net_count ? &app->net[net] : nullptr;
 	}
 
 	// The game in the disc drive, which is highlighted in its own colour.
@@ -306,6 +323,8 @@ struct Shell::State {
 		cover_file.assign(app->library.count, Rml::String());
 		cover_shown.assign(page.count, false);
 		cell_game.assign(page.count, -1);
+		cell_net.assign(page.count, -1);
+		cell_src.assign(page.count, Rml::String());
 		download_index = -1;
 		download_title.clear();
 		Rml::String rml;
@@ -317,8 +336,10 @@ struct Shell::State {
 				download_index = (int)i;
 				download_title = page.items[i].label;
 			}
+			const lm_app_netgame* net = NetOf(page, i);
+			cell_net[i] = net ? (int)(net - app->net) : -1;
 			rml += Rml::String("<div class=\"cell") + (IsDisc(page, i) ? " disc" : "") + (download ? " download" : "") +
-				"\" id=\"c" + std::to_string(i) +
+				(net ? " network" : "") + (net && net->gone_ms ? " away" : "") + "\" id=\"c" + std::to_string(i) +
 				"\"><div class=\"cover\" id=\"v" + std::to_string(i) + "\"></div></div>";
 		}
 		SetText("cover-row", rml);
@@ -453,6 +474,28 @@ struct Shell::State {
 			download_version = UINT32_MAX;
 			return;
 		}
+		// A game on the network: covers/<title ID>.jpg or .png when this console has fetched one, else a card.
+		if (index < cell_net.size() && cell_net[index] >= 0 && cover) {
+			const lm_app_netgame& net = app->net[(size_t)cell_net[index]];
+			Rml::String source;
+			char name[32];
+			for (const char* ext : { ".jpg", ".png" }) {
+				snprintf(name, sizeof name, "../covers/%08X%s", (unsigned)net.game.title_id, ext);
+				if (!net.game.title_id || !source.empty())
+					break;
+				if (Rml::FileHandle handle = Rml::GetFileInterface()->Open(PageFile(name))) {
+					Rml::GetFileInterface()->Close(handle);
+					source = name;
+				}
+			}
+			cell_src[index] = source;
+			if (!source.empty())
+				cover->SetInnerRML("<img src=\"" + escape(source.c_str()) + "\"/>");
+			else
+				cover->SetInnerRML("<div class=\"blank\">" + escape(net.game.title) + "</div>");
+			cover_shown[index] = true;
+			return;
+		}
 		if (game_index < 0 || !cover)
 			return;
 		const lm_game* game = &app->library.games[game_index];
@@ -475,6 +518,10 @@ struct Shell::State {
 		const int game_index = cell_game[index];
 		if (game_index >= 0 && (size_t)game_index < cover_src.size() && !cover_src[game_index].empty())
 			Rml::ReleaseTexture(PageFile(cover_src[game_index]));
+		if (index < cell_src.size() && !cell_src[index].empty()) {
+			Rml::ReleaseTexture(PageFile(cell_src[index]));
+			cell_src[index].clear();
+		}
 	}
 
 	// Every cover released, when the row is remade or put away.
@@ -485,6 +532,8 @@ struct Shell::State {
 				HideCover(i);
 		cover_shown.clear();
 		cell_game.clear();
+		cell_net.clear();
+		cell_src.clear();
 	}
 
 	// Covers near the selected game shown, far ones released.
@@ -544,10 +593,13 @@ struct Shell::State {
 		element->SetClass("selected", true);
 		if (covers) {
 			const lm_game* game = GameOf(page, index);
+			const lm_app_netgame* net = NetOf(page, index);
 			const bool download = (int)index == download_index;
-			SetText("cover-title", game ? escape(game->name) : download ? escape(download_title.c_str()) : "");
+			SetText("cover-title", game ? escape(game->name) : download ? escape(download_title.c_str()) :
+				net ? escape(net->game.title) : "");
 			SetText("cover-count", Rml::String(IsDisc(page, index) ? "Disc \xC2\xB7 " : "") +
 				(download ? "Downloading \xC2\xB7 " + escape(app->download_progress) + " \xC2\xB7 " : Rml::String()) +
+				(net ? escape(page.items[index].detail) + " \xC2\xB7 " : Rml::String()) +
 				std::to_string(index + 1) + " of " + std::to_string(page.count));
 			ShowCovers(index);
 			if (!remade)

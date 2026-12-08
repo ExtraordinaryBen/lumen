@@ -337,6 +337,16 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	color: var(--card-text);
 }
 
+/* A game on the network whose console has gone: greyed until it's dropped, a minute on. */
+.row.away {
+	color: var(--text-faint);
+}
+
+.cell.away .cover,
+.cell.away.selected .cover {
+	opacity: 0.35;
+}
+
 /* Game Share's download: its name, a bar and how far it's got, the card dimmed until it's here. */
 .cell.download .cover {
 	border-color: var(--accent-soft);

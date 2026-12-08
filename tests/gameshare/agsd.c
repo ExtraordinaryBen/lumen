@@ -58,7 +58,7 @@ static int parse_peer(const char *value, uint32_t *ip, uint16_t *port)
 
 /* A content package named by its header, and left out when it isn't a game, as Lumen does (src/core/lm_stfs.c); a
  * folder game by its folder. */
-static int game_title(void *ctx, const char *path, char *title, size_t cap)
+static int game_title(void *ctx, const char *path, char *title, size_t cap, uint32_t *title_id)
 {
     lm_stfs_info info;
     char error[128];
@@ -72,6 +72,7 @@ static int game_title(void *ctx, const char *path, char *title, size_t cap)
     game = lm_stfs_read(path, &info, error, sizeof(error)) == 0 && lm_stfs_is_game(info.content_type);
     if (game) {
         snprintf(title, cap, "%s", info.name);
+        *title_id = info.title_id;
     }
     lm_stfs_info_free(&info);
     return game;
@@ -80,6 +81,7 @@ static int game_title(void *ctx, const char *path, char *title, size_t cap)
 static void usage(void)
 {
     printf("usage: agsd [--name N] [--share DIR] [--content DIR] [--folder DIR]...\n"
+           "            [--covers DIR]\n"
            "            [--peer IP[:UDPPORT]]...\n"
            "            [--udp-port P] [--tcp-port P] [--broadcast IP]\n"
            "            [--request GAMEID] [--scan] [--throttle-ms MS]\n"
@@ -90,7 +92,8 @@ static void usage(void)
            "original Xbox), there or in a folder in it. --scan prints the ids and\n"
            "exits. Folder games download into the share, content packages into\n"
            "--content (the share unless given) as <title ID>/<type>; each is\n"
-           "seeded once verified.\n"
+           "seeded once verified. --covers shares the covers in DIR, as\n"
+           "<title ID>.jpg or .png, and fills it from the other consoles'.\n"
            "The control API listens on 127.0.0.1:--http-port (default 49702,\n"
            "0 disables); see Lumen's docs/gameshare/API.md.\n"
            "--throttle-ms delays every served chunk (testing only).\n"
@@ -121,6 +124,8 @@ int main(int argc, char **argv)
             snprintf(cfg.name, sizeof(cfg.name), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--share") == 0 && i + 1 < argc) {
             snprintf(cfg.share, sizeof(cfg.share), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--covers") == 0 && i + 1 < argc) {
+            snprintf(cfg.covers, sizeof(cfg.covers), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--content") == 0 && i + 1 < argc) {
             snprintf(cfg.content, sizeof(cfg.content), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--folder") == 0 && i + 1 < argc) {

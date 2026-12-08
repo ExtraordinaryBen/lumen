@@ -82,11 +82,40 @@ typedef struct lm_gameshare_download {
 	uint64_t rate;
 	uint32_t seeders;
 	char error[128];
+	/* The game's content ID, all zeros with none. */
+	uint8_t id[16];
+	/* Where a finished download went: a folder game's folder, or a package's <title ID>\<type> folder. */
+	char path[LM_PATH_BYTES];
 } lm_gameshare_download;
 
 /* The download as it was after the node's last step; idle when there's no node. */
 void lm_gameshare_download_get(lm_gameshare *share, lm_gameshare_download *download);
 /* Stops the download at the node's next step, deleting what had come. */
 void lm_gameshare_cancel(lm_gameshare *share);
+/* Starts downloading the game with content ID id at the node's next step. */
+void lm_gameshare_request(lm_gameshare *share, const uint8_t id[16]);
+
+/* A game on the network, as the node had it at its last look (once a second). */
+typedef struct lm_netgame {
+	uint8_t id[16];
+	char title[64];
+	uint64_t size;
+	/* 0 when it isn't known; and the package's content type, 0 for a folder game. */
+	uint32_t title_id;
+	uint32_t content_type;
+	/* How many consoles share it, and whether this console has it too. */
+	uint32_t seeders;
+	int local;
+} lm_netgame;
+
+/* Goes up with each cover another console has sent into Lumen's covers folder. */
+uint32_t lm_gameshare_covers(lm_gameshare *share);
+/* Goes up when the network's games change. */
+uint32_t lm_gameshare_network_version(lm_gameshare *share);
+/* The network's games, malloc'd into *games (free it), *count of them; 0 and NULL with none. */
+void lm_gameshare_network_get(lm_gameshare *share, lm_netgame **games, size_t *count);
+/* Where a game downloads to, a content package (into the console's content folder) or a folder game (into the
+ * download folder), into path. */
+void lm_gameshare_destination(lm_gameshare *share, int package, char *path, size_t path_bytes);
 
 #endif

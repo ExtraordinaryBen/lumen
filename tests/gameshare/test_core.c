@@ -132,6 +132,8 @@ static void test_wire(void)
             games[i].size = 1000u + i;
             games[i].flags = (uint32_t)i;
             games[i].chunk_size = 4096u + (uint32_t)i;
+            games[i].title_id = 0x4D530000u + (uint32_t)i;
+            games[i].content_type = i % 2u ? 0x00007000u : 0u;
         }
         len = ags_build_inventory(page_buf, sizeof(page_buf) - 4u, 99u, 1u, 0u, 1u,
                                   games, AGS_INV_MAX);
@@ -143,6 +145,7 @@ static void test_wire(void)
         for (i = 0; i < count; i++) {
             CHECK(games[i].id[0] == 0x10u + i && games[i].size == 1000u + i);
             CHECK(games[i].chunk_size == 4096u + i);
+            CHECK(games[i].title_id == 0x4D530000u + i && games[i].content_type == (i % 2u ? 0x00007000u : 0u));
         }
     }
 
@@ -539,6 +542,8 @@ static void test_json_api(void)
     make_id(local[0].id, 1);
     strcpy(local[0].title, "Mine");
     local[0].size = 10u;
+    local[0].title_id = 0x4D5307E6u;
+    local[0].content_type = 0x00007000u;
     remote[0] = local[0];
     make_id(remote[1].id, 2);
     strcpy(remote[1].title, "Theirs");
@@ -552,9 +557,9 @@ static void test_json_api(void)
     ags_api_catalog(&j, &table, local, 1u, id);
     CHECK(strcmp(j.buf, "{\"games\":["
         "{\"id\":\"0102030405060708090a0b0c0d0e0f10\",\"title\":\"Mine\",\"size\":10,"
-        "\"seeders\":1,\"local\":true,\"downloading\":false},"
+        "\"title_id\":\"4D5307E6\",\"kind\":\"god\",\"seeders\":1,\"local\":true,\"downloading\":false},"
         "{\"id\":\"02030405060708090a0b0c0d0e0f1011\",\"title\":\"Theirs\",\"size\":20,"
-        "\"seeders\":1,\"local\":false,\"downloading\":true}]}") == 0);
+        "\"title_id\":null,\"kind\":\"folder\",\"seeders\":1,\"local\":false,\"downloading\":true}]}") == 0);
     ags_json_free(&j);
 
     ags_json_init(&j);

@@ -47,6 +47,11 @@ every milestone done since the last, through docs/CONSOLE.md's checklist.
    - Done on a PC, console run pending: every game folder shared, as the games list finds them: folder games, and
      Games on Demand, arcade and original Xbox packages by their `<title ID>\<type>` folders, downloaded into the
      console's `Content\0000000000000000` (protocol v3).
+   - Done on a PC, console run pending: Game Share on the main screen: the download in progress on the games and in the
+     header, and On the network, a category of the games with the network's games by their covers, each one's page
+     with Download to this console and its space; title IDs and kinds in the game record (protocol v4).
+   - Done on a PC, console run pending: covers shared between consoles while Game Share runs, each asking the others
+     for those it lacks (protocol v5); agsd's `--covers`.
    - Done on a PC, console run pending: Net Disc's server, the game folders' ISOs over NetISO's protocol (TCP 4323)
      while Lumen runs, and in agsd on a PC or NAS, for consoles' virtual disc drives (NetISO.xex, NetDisc360). Only
      from a dedicated source, never a console playing (docs/research.md, "Streaming games over the network").

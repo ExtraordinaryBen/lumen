@@ -29,6 +29,7 @@ JSON as Lua values, null as nil).
 | `lumen.now()` | milliseconds since a fixed point, for timing |
 | `lumen.address()` | the console's IP address, or nil |
 | `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package, or `"disc"` for the game in the disc drive, which comes and goes; `path` is the file `lumen.launch` takes, the `default.xex` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
+| `lumen.network()` | the games on the network that Game Share sees: `{ { name, kind, size, consoles, title_id, gone, here }, ... }`. `kind` is `"folder"`, `"god"`, `"arcade"` or `"xbox"`; `consoles` how many share it; `gone` true for a minute after its console stops sharing it; `here` when this console has it too. `title_id` is missing when it isn't known. Empty while Game Share is off |
 | `lumen.rescan()` | scans the game folders again, as X on the games does, and returns how many games there are now |
 | `lumen.gameshare()` | Game Share's node (docs/GAMESHARE.md): `{ running, state, name, folder, api }`, or nil and why when it's off. `api` is its control API's address (docs/gameshare/API.md); until `running`, `state` says what it's waiting for |
 | `lumen.title(id)` | a title's name from Lumen's database, or nil; `id` is eight hex digits or a number |
@@ -37,7 +38,7 @@ JSON as Lua values, null as nil).
 | `lumen.mkdir(path)` | makes a folder (its parent must be there); true when it's there, made or as it was, or nil and why |
 | `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't. While the Guide is open it waits for it to close, as ending under it hangs the console |
 | `lumen.setting(key)` | a setting's value as `lumen.ini` has it, `"yes"` for `online`, or nil for a key that isn't one. A plugin fetching from the internet by itself waits while `online` is `"no"` |
-| `lumen.on(event, fn)` | `fn()` when it happens: `"library"`, the games scanned again; `"disc"`, what's in the disc drive changed |
+| `lumen.on(event, fn)` | `fn()` when it happens: `"library"`, the games scanned again; `"disc"`, what's in the disc drive changed; `"network"`, the games on the network changed |
 | `lumen.disc()` | what's in the disc drive, or nil: `{ kind = "xbox360" \| "xbox" \| "other" \| "audio" }`; a game's `path` and `title_id`; a music CD's `disc_id` (MusicBrainz's), `toc` (as MusicBrainz's `toc` parameter takes it) and `tracks`, and its `album` and `artist` once they're known |
 | `lumen.set_disc_info(disc_id, info)` | a music CD's details, `{ album, artist, year, release, tracks = { titles } }`: kept in `lumen.db` and shown at once, in the games, Music and Now Playing |
 | `lumen.art_changed()` | covers may have changed (a plugin wrote some in `covers\`): the games look for them again |

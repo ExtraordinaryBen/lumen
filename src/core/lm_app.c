@@ -24,7 +24,11 @@ enum {
 	CONFIRM_LAUNCH_MS = 5000,
 	/* How often Game Share's download is looked at for what the screen shows. */
 	DOWNLOAD_POLL_MS = 250,
+	/* How long a game on the network shows, greyed, after its console stops sharing it. */
+	NET_GONE_MS = 60000,
 };
+
+static void size_text(uint64_t bytes, char *out, size_t out_bytes);
 
 static const char DOWNLOAD_TITLE[] = "Download";
 
@@ -150,11 +154,15 @@ static void append_part(char *out, size_t out_bytes, const char *text)
 /* What a category is called: a game kind's label, "Folder games" for those in folders, nothing for every kind. */
 static const char *category_name(int category)
 {
-	return category < 0 ? "" : category == LM_GAME_XEX ? "Folder games" : lm_game_kind_label((lm_game_kind)category);
+	return category < 0                     ? "" :
+		category == LM_CATEGORY_NETWORK     ? "On the network" :
+		category == LM_GAME_XEX             ? "Folder games" :
+											  lm_game_kind_label((lm_game_kind)category);
 }
 
-/* The categories there are, for LB and RB: every kind (-1) first, then each kind of game the library has. */
-static size_t categories(const lm_app *app, int out[5])
+/* The categories there are, for LB and RB: every kind (-1) first, then each kind of game the library has, then the
+ * games on the network while Game Share runs. */
+static size_t categories(const lm_app *app, int out[6])
 {
 	static const lm_game_kind order[] = { LM_GAME_GOD, LM_GAME_ARCADE, LM_GAME_XBOX, LM_GAME_XEX };
 	size_t count = 0;
@@ -167,6 +175,8 @@ static size_t categories(const lm_app *app, int out[5])
 			}
 		}
 	}
+	if (app->gameshare)
+		out[count++] = LM_CATEGORY_NETWORK;
 	return count;
 }
 
@@ -186,19 +196,94 @@ static void add_download(lm_app *app, lm_page *page)
 		-1);
 }
 
+/* What a game on the network is, as the games say it. */
+static const char *net_kind(uint32_t content_type)
+{
+	return content_type == 0x00007000 ? "Games on Demand" :
+		content_type == 0x000D0000    ? "Arcade" :
+		content_type == 0x00005000    ? "Xbox" :
+										"Folder game";
+}
+
+/* A game on the network this console has: the same files, the same title, or the one downloading. */
+static int net_hidden(const lm_app *app, const lm_app_netgame *net)
+{
+	if (net->game.local || (app->download.active && memcmp(app->download.id, net->game.id, sizeof net->game.id) == 0))
+		return 1;
+	if (net->game.title_id)
+		for (size_t i = 0; i < app->library.count; i++)
+			if (app->library.games[i].title_id == net->game.title_id && app->library.games[i].kind != LM_GAME_DISC)
+				return 1;
+	return 0;
+}
+
+static void net_detail(const lm_app_netgame *net, char *out, size_t out_bytes)
+{
+	char size[32];
+	size_text(net->game.size, size, sizeof size);
+	if (net->gone_ms)
+		snprintf(out, out_bytes, "%s \xC2\xB7 its console has gone", size);
+	else
+		snprintf(out, out_bytes, "%s \xC2\xB7 %s \xC2\xB7 %u console%s", size, net_kind(net->game.content_type),
+			(unsigned)net->game.seeders, net->game.seeders == 1 ? "" : "s");
+}
+
+/* The games page as the games on the network: what other consoles share that this one hasn't got, by title, the
+ * download first while one runs; the game selected stays so when it can. */
+static void fill_network(lm_app *app, lm_page *page)
+{
+	uint8_t was[16];
+	int had = 0, was_download = 0;
+	if (page->count && page->selected < page->count) {
+		const lm_item *item = &page->items[page->selected];
+		was_download = item->action == LM_ACT_DOWNLOAD;
+		if (item->action == LM_ACT_NETGAME && item->arg >= 0 && (size_t)item->arg < app->net_count) {
+			memcpy(was, app->net[item->arg].game.id, sizeof was);
+			had = 1;
+		}
+	}
+	lm_page_clear(page);
+	snprintf(page->title, sizeof page->title, "%s", category_name(LM_CATEGORY_NETWORK));
+	size_t select = 0;
+	if (app->download.active)
+		add_download(app, page);
+	for (size_t i = 0; i < app->net_count; i++) {
+		const lm_app_netgame *net = &app->net[i];
+		if (net_hidden(app, net))
+			continue;
+		if (had && memcmp(was, net->game.id, sizeof was) == 0)
+			select = page->count;
+		char detail[LM_LABEL_BYTES];
+		net_detail(net, detail, sizeof detail);
+		lm_page_add(page, net->game.title, detail, LM_ACT_NETGAME, (int)i);
+	}
+	if (was_download)
+		select = 0;
+	page->selected = select;
+	snprintf(page->empty, sizeof page->empty,
+		"Nothing on the network this console hasn't got. Consoles running Lumen with Game Share on, and agsd on a PC, "
+		"share theirs here.");
+	clamp_selection(page);
+	lm_page_changed(page);
+}
+
 static void fill_games(lm_app *app, lm_page *page)
 {
 	const int was_download = page->count && page->selected < page->count &&
 		page->items[page->selected].action == LM_ACT_DOWNLOAD;
 	const int was = page->count && page->selected < page->count ? page->items[page->selected].arg : -1;
 	int download_added = !app->download.active;
-	int kinds[5];
+	int kinds[6];
 	const size_t kind_count = categories(app, kinds);
 	int known = 0;
 	for (size_t k = 0; k < kind_count; k++)
 		known |= kinds[k] == app->category;
 	if (!known)
 		app->category = -1;
+	if (app->category == LM_CATEGORY_NETWORK) {
+		fill_network(app, page);
+		return;
+	}
 	lm_page_clear(page);
 	snprintf(page->title, sizeof page->title, "%s%s%s", app->show_all ? "All games" : "Favorites",
 		app->category < 0 ? "" : " \xC2\xB7 ", category_name(app->category));
@@ -272,7 +357,7 @@ static void toggle_favorite(lm_app *app, lm_page *page)
 /* LB or RB on the games: the category before or after this one. */
 static void change_category(lm_app *app, lm_page *page, int by)
 {
-	int kinds[5];
+	int kinds[6];
 	const size_t count = categories(app, kinds);
 	if (count <= 1)
 		return;
@@ -528,6 +613,173 @@ static lm_page *find_download_page(lm_app *app)
 	return NULL;
 }
 
+static const lm_app_netgame *net_find(const lm_app *app, const uint8_t id[16])
+{
+	for (size_t i = 0; i < app->net_count; i++)
+		if (memcmp(app->net[i].game.id, id, 16) == 0)
+			return &app->net[i];
+	return NULL;
+}
+
+/* The bytes free where path is, or its nearest folder that's there: 0 when known. */
+static int free_bytes(const char *path, uint64_t *free)
+{
+	char dir[LM_PATH_BYTES], parent[LM_PATH_BYTES];
+	snprintf(dir, sizeof dir, "%s", path);
+	for (int up = 0; up < 4 && dir[0]; up++) {
+		struct statvfs info;
+		if (statvfs(dir, &info) == 0 && info.f_blocks) {
+			*free = (uint64_t)info.f_bavail * (info.f_frsize ? info.f_frsize : info.f_bsize);
+			return 0;
+		}
+		if (lm_path_parent(dir, parent, sizeof parent, NULL, 0) != 0 || strcmp(parent, dir) == 0)
+			break;
+		snprintf(dir, sizeof dir, "%s", parent);
+	}
+	return -1;
+}
+
+/* A game on the network's page: what it is, and Download to this console when it can be. */
+static void fill_netgame(lm_app *app, lm_page *page)
+{
+	const lm_app_netgame *net = net_find(app, app->net_open_id);
+	char text[LM_LABEL_BYTES];
+	lm_page_clear(page);
+	if (net == NULL) {
+		lm_page_add(page, "It's no longer on the network", "", LM_ACT_NONE, 0);
+		return;
+	}
+	size_text(net->game.size, text, sizeof text);
+	lm_page_add(page, "Size", text, LM_ACT_NONE, 0);
+	lm_page_add(page, "Kind", net_kind(net->game.content_type), LM_ACT_NONE, 0);
+	if (net->game.title_id) {
+		snprintf(text, sizeof text, "%08X", (unsigned)net->game.title_id);
+		lm_page_add(page, "Title ID", text, LM_ACT_NONE, 0);
+	}
+	snprintf(text, sizeof text, "%u", (unsigned)net->game.seeders);
+	lm_page_add(page, "Consoles sharing it", net->gone_ms ? "none now" : text, LM_ACT_NONE, 0);
+	char where[LM_PATH_BYTES], free_text[32], size[32];
+	lm_gameshare_destination(app->gameshare, net->game.content_type != 0, where, sizeof where);
+	uint64_t free = 0;
+	const int known = where[0] && free_bytes(where, &free) == 0;
+	if (known)
+		size_text(free, free_text, sizeof free_text);
+	if (net->gone_ms) {
+		lm_page_add(page, "Its console has gone", "it can't be downloaded", LM_ACT_NONE, 0);
+	} else if (app->download.active) {
+		lm_page_add(page, "A download is running", app->download.title, LM_ACT_NONE, 0);
+	} else if (known && free < net->game.size) {
+		size_text(net->game.size, size, sizeof size);
+		snprintf(text, sizeof text, "needs %s, %s free", size, free_text);
+		lm_page_add(page, "Not enough space", text, LM_ACT_NONE, 0);
+	} else {
+		snprintf(text, sizeof text, "%s free", known ? free_text : "");
+		lm_page_add(page, "Download to this console", known ? text : "", LM_ACT_NETGAME_GET, 0);
+	}
+	page->selected = page->count - 1;
+}
+
+static int by_net_title(const void *a, const void *b)
+{
+	const lm_app_netgame *left = a, *right = b;
+	const int order = strcasecmp(left->game.title, right->game.title);
+	return order ? order : memcmp(left->game.id, right->game.id, sizeof left->game.id);
+}
+
+/* The games on the network taken again when Game Share's have changed, those gone kept, greyed, for NET_GONE_MS; the
+ * games page filled again when it shows them, and a game's page when it's open. */
+static void poll_network(lm_app *app)
+{
+	int changed = 0;
+	const uint32_t version = lm_gameshare_network_version(app->gameshare);
+	if (version != app->net_version || (app->gameshare == NULL && app->net_count)) {
+		app->net_version = version;
+		lm_netgame *games;
+		size_t count;
+		lm_gameshare_network_get(app->gameshare, &games, &count);
+		lm_app_netgame *merged = calloc(count + app->net_count + 1, sizeof *merged);
+		if (merged) {
+			size_t n = 0;
+			for (size_t i = 0; i < count; i++)
+				merged[n++] = (lm_app_netgame){ games[i], 0 };
+			for (size_t i = 0; i < app->net_count && app->gameshare; i++) {
+				size_t j = 0;
+				while (j < count && memcmp(games[j].id, app->net[i].game.id, sizeof games[j].id) != 0)
+					j++;
+				if (j == count) {
+					merged[n] = app->net[i];
+					if (!merged[n].gone_ms)
+						merged[n].gone_ms = app->now_ms ? app->now_ms : 1;
+					n++;
+				}
+			}
+			qsort(merged, n, sizeof *merged, by_net_title);
+			free(app->net);
+			app->net = merged;
+			app->net_count = n;
+			changed = 1;
+		}
+		free(games);
+	}
+	for (size_t i = 0; i < app->net_count;) {
+		if (app->net[i].gone_ms && app->now_ms - app->net[i].gone_ms >= NET_GONE_MS) {
+			memmove(&app->net[i], &app->net[i + 1], (app->net_count - i - 1) * sizeof *app->net);
+			app->net_count--;
+			changed = 1;
+		} else {
+			i++;
+		}
+	}
+	if (!changed)
+		return;
+	for (size_t i = 0; i < app->depth; i++)
+		if (app->stack[i]->kind == LM_PAGE_GAMES && app->category == LM_CATEGORY_NETWORK)
+			fill_games(app, app->stack[i]);
+	if (app->lua)
+		lm_lua_event(app->lua, "network");
+	lm_page *page = app->net_page_id ? lm_app_find_page(app, app->net_page_id) : NULL;
+	if (page)
+		fill_netgame(app, page);
+}
+
+/* A path inside folder, or folder itself, ignoring case, as drives' paths compare. */
+static int path_within(const char *path, const char *folder)
+{
+	const size_t length = strlen(folder);
+	return length && strncasecmp(path, folder, length) == 0 && (path[length] == '\0' || path[length] == lm_sep);
+}
+
+/* A download finished: the games scanned again, quietly, so it's on the games at once, and told: where to add it when
+ * it went into a folder that isn't a game folder. */
+static void download_finished(lm_app *app, const lm_gameshare_download *d)
+{
+	scan(app);
+	lm_log("library: rescanned after a download");
+	library_changed(app);
+	refresh_system(app);
+	if (app->lua)
+		lm_lua_event(app->lua, "library");
+	int listed = 0;
+	for (size_t i = 0; i < app->library.count && !listed && d->path[0]; i++)
+		listed = path_within(app->library.games[i].dir, d->path) || path_within(app->library.games[i].path, d->path);
+	char text[LM_LABEL_BYTES + LM_PATH_BYTES], folder[LM_PATH_BYTES], up[LM_PATH_BYTES], name[LM_NAME_BYTES];
+	const char *title = d->title[0] ? d->title : "The game";
+	if (listed || !d->path[0]) {
+		snprintf(text, sizeof text, "%s downloaded", title);
+	} else {
+		/* The folder to add: a folder game's parent, or a package's content folder, above <title ID>\<type>. */
+		snprintf(folder, sizeof folder, "%s", d->path);
+		if (lm_path_parent(d->path, up, sizeof up, name, sizeof name) == 0) {
+			snprintf(folder, sizeof folder, "%s", up);
+			if (strlen(name) == 8 && strncmp(name, "000", 3) == 0 && lm_path_parent(up, folder, sizeof folder, NULL, 0) != 0)
+				snprintf(folder, sizeof folder, "%s", up);
+		}
+		snprintf(text, sizeof text, "%s downloaded: add %s in System > Game folders to see it", title, folder);
+	}
+	lm_log("gameshare: %s, %s", text, listed ? "on the games" : "not in a game folder");
+	lm_app_notify(app, text);
+}
+
 /* Game Share's download looked at again: what the screen shows of it worked out, the download's row put on the games
  * or taken off when it starts or ends, and the Download page, when it's open, filled again. */
 static void poll_download(lm_app *app)
@@ -538,7 +790,15 @@ static void poll_download(lm_app *app)
 	lm_gameshare_download d;
 	lm_gameshare_download_get(app->gameshare, &d);
 	const int row_changed = d.active != app->download.active || (d.active && strcmp(d.title, app->download.title) != 0);
+	const int ended = app->download.active && !d.active;
 	app->download = d;
+	if (ended && strcmp(d.state, "done") == 0) {
+		download_finished(app, &d);
+	} else if (ended && strcmp(d.state, "failed") == 0) {
+		char text[LM_LABEL_BYTES + 160];
+		snprintf(text, sizeof text, "%s failed: %s", d.title[0] ? d.title : "The download", d.error[0] ? d.error : "no reason given");
+		lm_app_notify(app, text);
+	}
 	char progress[LM_LABEL_BYTES], header[LM_LABEL_BYTES], card[32];
 	int percent = -1;
 	const char *title = d.title[0] ? d.title : "A game";
@@ -581,6 +841,14 @@ static void poll_download(lm_app *app)
 	lm_page *page = find_download_page(app);
 	if (page)
 		fill_download(app, page);
+	poll_network(app);
+	/* Covers another console sent: the shell looks for covers again. */
+	const uint32_t covers = lm_gameshare_covers(app->gameshare);
+	if (covers != app->covers_received) {
+		if (covers > app->covers_received)
+			app->art_version++;
+		app->covers_received = covers;
+	}
 }
 
 static void activate(lm_app *app, lm_page *page)
@@ -626,6 +894,32 @@ static void activate(lm_app *app, lm_page *page)
 		lm_page *opened = lm_app_push_page(app, DOWNLOAD_TITLE, 0);
 		if (opened)
 			fill_download(app, opened);
+		break;
+	}
+	case LM_ACT_NETGAME: {
+		if (item.arg < 0 || (size_t)item.arg >= app->net_count)
+			break;
+		const lm_app_netgame *net = &app->net[item.arg];
+		memcpy(app->net_open_id, net->game.id, sizeof app->net_open_id);
+		lm_page *opened = lm_app_push_page(app, net->game.title, 0);
+		if (opened) {
+			app->net_page_id = opened->id;
+			fill_netgame(app, opened);
+		}
+		break;
+	}
+	case LM_ACT_NETGAME_GET: {
+		const lm_app_netgame *net = net_find(app, app->net_open_id);
+		if (net == NULL || net->gone_ms)
+			break;
+		char text[LM_LABEL_BYTES + 16];
+		snprintf(text, sizeof text, "Downloading %s", net->game.title);
+		lm_log("gameshare: downloading %s", net->game.title);
+		lm_gameshare_request(app->gameshare, net->game.id);
+		lm_app_notify(app, text);
+		lm_app_close_page(app, page->id);
+		app->net_page_id = 0;
+		app->download_poll_ms = 0;
 		break;
 	}
 	case LM_ACT_DOWNLOAD_STOP:
@@ -1087,6 +1381,9 @@ void lm_app_free(lm_app *app)
 {
 	lm_gameshare_stop(app->gameshare);
 	app->gameshare = NULL;
+	free(app->net);
+	app->net = NULL;
+	app->net_count = 0;
 	lm_music_free(app);
 	if (app->lua)
 		lm_lua_close(app->lua);

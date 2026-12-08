@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define AGS_VERSION 3
+#define AGS_VERSION 5
 #define AGS_UDP_PORT 49700
 #define AGS_TCP_PORT 49701
 #define AGS_MAX_PACKET (2u << 20)
@@ -32,7 +32,7 @@
 #define AGS_MIN_CHUNK_SIZE 262144u
 #define AGS_MAX_CHUNK_SIZE 1048576u
 #define AGS_TARGET_CHUNKS 65536u
-#define AGS_GAME_REC_LEN 96u
+#define AGS_GAME_REC_LEN 104u
 #define AGS_INV_MAX 8u
 #define AGS_INV_PAGE_LEN 8u
 
@@ -43,6 +43,14 @@
 #define AGS_CHUNK_DATA_FIXED_LEN 32u
 #define AGS_STATUS_PAYLOAD_LEN 40u
 #define AGS_CANCEL_PAYLOAD_LEN 24u
+#define AGS_COVER_REQ_PAYLOAD_LEN 8u
+#define AGS_COVER_DATA_FIXED_LEN 8u
+/* The largest cover a node sends or takes. */
+#define AGS_MAX_COVER (1024u * 1024u)
+/* A cover's format in COVER_DATA: none (the node has none for that title), JPEG or PNG. */
+#define AGS_COVER_NONE 0u
+#define AGS_COVER_JPEG 1u
+#define AGS_COVER_PNG 2u
 
 enum ags_msg_type {
     AGS_MSG_HELLO = 0x01,
@@ -54,7 +62,9 @@ enum ags_msg_type {
     AGS_MSG_CHUNK_DATA = 0x13,
     AGS_MSG_STATUS = 0x14,
     AGS_MSG_CANCEL = 0x15,
-    AGS_MSG_MANIFEST = 0x16
+    AGS_MSG_MANIFEST = 0x16,
+    AGS_MSG_COVER_REQ = 0x17,
+    AGS_MSG_COVER_DATA = 0x18
 };
 
 typedef struct {
@@ -63,6 +73,10 @@ typedef struct {
     uint64_t size;
     uint32_t flags;
     uint32_t chunk_size;
+    /* The title it is, 0 when not known (a folder game whose .xex isn't read); and for a content package its type,
+     * 0x00007000 Games on Demand, 0x000D0000 arcade, 0x00005000 original Xbox, or 0 for a folder game. */
+    uint32_t title_id;
+    uint32_t content_type;
 } ags_game;
 
 typedef struct {
@@ -141,5 +155,13 @@ size_t ags_build_cancel(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq,
                         const uint8_t *id, uint32_t reason);
 int ags_parse_cancel(const uint8_t *buf, size_t len, ags_header *h, const uint8_t **id,
                      uint32_t *reason);
+
+size_t ags_build_cover_req(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq, uint32_t title_id);
+int ags_parse_cover_req(const uint8_t *buf, size_t len, ags_header *h, uint32_t *title_id);
+/* The cover's bytes follow the fixed part; format AGS_COVER_NONE with none. */
+size_t ags_build_cover_data(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq, uint32_t title_id,
+                            uint32_t format, const uint8_t *data, size_t data_len);
+int ags_parse_cover_data(const uint8_t *buf, size_t len, ags_header *h, uint32_t *title_id, uint32_t *format,
+                         const uint8_t **data, size_t *data_len);
 
 #endif

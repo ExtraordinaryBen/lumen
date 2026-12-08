@@ -96,6 +96,16 @@ static ags_catalog_row *ags_catalog_find(ags_catalog_row *rows, size_t n, const 
     return NULL;
 }
 
+const char *ags_api_kind(uint32_t content_type)
+{
+    switch (content_type) {
+    case 0x00007000u: return "god";
+    case 0x000D0000u: return "arcade";
+    case 0x00005000u: return "xbox";
+    default: return "folder";
+    }
+}
+
 /* One row per game id across this node and every seeder, in first-seen order. */
 void ags_api_catalog(ags_json *j, const ags_peer_table *peers,
                      const ags_game *local, size_t local_count, const uint8_t *downloading)
@@ -144,6 +154,16 @@ void ags_api_catalog(ags_json *j, const ags_peer_table *peers,
         ags_api_title(j, rows[i].game->title);
         ags_json_key(j, "size");
         ags_json_u64(j, rows[i].game->size);
+        ags_json_key(j, "title_id");
+        if (rows[i].game->title_id != 0u) {
+            char hex[9];
+            ags_snprintf(hex, sizeof(hex), "%08X", (unsigned)rows[i].game->title_id);
+            ags_json_str(j, hex);
+        } else {
+            ags_json_null(j);
+        }
+        ags_json_key(j, "kind");
+        ags_json_str(j, ags_api_kind(rows[i].game->content_type));
         ags_json_key(j, "seeders");
         ags_json_u64(j, rows[i].seeders);
         ags_json_key(j, "local");
