@@ -525,6 +525,8 @@ void lm_app_rescan(lm_app *app)
 	char text[64];
 	snprintf(text, sizeof text, "%u game%s found", (unsigned)app->library.count, app->library.count == 1 ? "" : "s");
 	lm_app_notify(app, text);
+	/* Covers looked for again too, for any put in place since. */
+	app->art_version++;
 	library_changed(app);
 	refresh_system(app);
 	if (app->lua)
@@ -582,11 +584,18 @@ static void load_library(lm_app *app)
 	scan(app);
 }
 
-/* The background scan done: its games in place of lumen.db's, saved, and shown. */
+/* The background scan done: its games in place of lumen.db's, saved, and shown; or, when they're the games lumen.db
+ * had, nothing to save or show again, as writing to the drive and remaking the games page stalls a frame. */
 static void finish_scan(lm_app *app)
 {
-	lm_library_scan_finish(app->scan_job, &app->library);
+	int changed = 0;
+	lm_library_scan_finish(app->scan_job, &app->library, &changed);
 	app->scan_job = NULL;
+	if (!changed) {
+		lm_log("library: %u games scanned in %u ms, in the background; none changed", (unsigned)app->library.count,
+			(unsigned)(lm_now_ms() - app->scan_started_ms));
+		return;
+	}
 	if (app->db && lm_db_save_games(app->db, &app->library) != 0)
 		lm_log("library: the scan couldn't be saved to lumen.db");
 	lm_log("library: %u games scanned in %u ms, in the background", (unsigned)app->library.count,

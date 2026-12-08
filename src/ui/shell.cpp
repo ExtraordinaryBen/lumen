@@ -11,6 +11,7 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "ui_covers.h"
@@ -32,6 +33,9 @@ namespace {
 // are released, so only a screenful or two of images is ever in memory.
 constexpr size_t COVER_LOAD = 6;
 constexpr size_t COVER_KEEP = 10;
+// Images loaded in a frame at most: each is read and uploaded as the page is laid out, so a screenful at once stalls
+// a frame. The others show their cards until a later frame.
+constexpr size_t LOADS_PER_FRAME = 3;
 // The cover row eases to its new place with this time constant.
 constexpr float ROW_EASE_MS = 60.0f;
 
@@ -133,24 +137,37 @@ struct Shell::State {
 	bool settle = false;
 	float keep_scroll = 0;
 
-	// Covers, per game in the library: looked for on first need, cover.jpg or cover.png in the game's folder, else
-	// covers/<title ID>.jpg or .png in Lumen's folder, else covers/<folder name>; without any, the title's icon from
-	// lumen.db goes on the card with its name. A cover file is shown through the cover cache: Pending while it's made
-	// from cover_file, with a card with the name meanwhile.
-	enum class Cover : uint8_t { Unknown, None, Found, Icon, Pending };
-	std::vector<Cover> cover_found;
-	std::vector<Rml::String> cover_src;
-	std::vector<Rml::String> cover_file;
-	// Per cell of the row (a page item): its game, kept so covers can be released after the page has gone, and
-	// whether its cover is showing.
+	// Covers, by what they're for: a game in the library by its path (a music CD by its disc ID), a game on the network
+	// by its title ID. Each looked for on first need, on the cover cache's thread, as each look for a file on a USB
+	// drive takes a while: cover.jpg or cover.png in the game's folder, else covers/<title ID>.jpg or .png in Lumen's
+	// folder, else covers/<folder name>; without any, the title's icon from lumen.db goes on the card with its name.
+	// Pending while it's looked for or made, with a card with the name meanwhile. Kept when the page is remade, as
+	// the games mostly stay the same, and looked for again when the app says covers may have changed (art_version).
+	enum class Cover : uint8_t { Unknown, Pending, None, Found, Icon };
+	struct Found {
+		Cover state = Cover::Unknown;
+		// The image: the cover's texture from the cache (or without the cache, its file), or the title's icon.
+		Rml::String src;
+		bool logged = false;
+	};
+	std::unordered_map<std::string, Found> found;
+	// Per cell of the row (a page item): what its cover is for, a key of found's ("" for the download's card); its
+	// game (an index into the library) or network game (into the app's net), -1 for none; the image it shows; whether
+	// its cover is showing, and whether a card stands in until a frame has time to load its image.
+	std::vector<std::string> cell_key;
 	std::vector<int> cell_game;
-	// Per cell, the network game it shows (an index into the app's net), -1 for none; and the cover file it shows, to
-	// release when it's put away.
 	std::vector<int> cell_net;
 	std::vector<Rml::String> cell_src;
+	std::vector<bool> cover_shown;
+	std::vector<bool> cell_waiting;
+	bool waiting = false;
+	// How many cells show each image, released when none do; images of a row remade, released once the new row has
+	// taken those it shows too; and the images loaded this frame.
+	std::unordered_map<Rml::String, int> loaded;
+	std::vector<Rml::String> retired;
+	size_t loads = 0;
 	// The download's name, for its card.
 	Rml::String download_title;
-	std::vector<bool> cover_shown;
 	float row_target = 0;
 	uint64_t row_ms = 0;
 
@@ -318,27 +335,32 @@ struct Shell::State {
 
 	void FillCovers(const lm_page& page)
 	{
-		HideCovers();
-		cover_found.assign(app->library.count, Cover::Unknown);
-		cover_src.assign(app->library.count, Rml::String());
-		cover_file.assign(app->library.count, Rml::String());
-		cover_shown.assign(page.count, false);
+		cell_key.assign(page.count, std::string());
 		cell_game.assign(page.count, -1);
 		cell_net.assign(page.count, -1);
 		cell_src.assign(page.count, Rml::String());
+		cover_shown.assign(page.count, false);
+		cell_waiting.assign(page.count, false);
 		download_index = -1;
 		download_title.clear();
 		Rml::String rml;
 		for (size_t i = 0; i < page.count; i++) {
-			if (const lm_game* game = GameOf(page, i))
+			const lm_game* game = GameOf(page, i);
+			const lm_app_netgame* net = NetOf(page, i);
+			if (game) {
 				cell_game[i] = (int)(game - app->library.games);
+				cell_key[i] = strcmp(game->path, LM_MUSIC_CD_PATH) == 0 ? std::string("cd:") + app->cd.disc_id : game->path;
+			} else if (net) {
+				char key[16];
+				snprintf(key, sizeof key, "net:%08X", (unsigned)net->game.title_id);
+				cell_net[i] = (int)(net - app->net);
+				cell_key[i] = key;
+			}
 			const bool download = page.items[i].action == LM_ACT_DOWNLOAD;
 			if (download) {
 				download_index = (int)i;
 				download_title = page.items[i].label;
 			}
-			const lm_app_netgame* net = NetOf(page, i);
-			cell_net[i] = net ? (int)(net - app->net) : -1;
 			rml += Rml::String("<div class=\"cell") + (IsDisc(page, i) ? " disc" : "") + (download ? " download" : "") +
 				(net ? " network" : "") + (net && net->gone_ms ? " away" : "") + "\" id=\"c" + std::to_string(i) +
 				"\"><div class=\"cover\" id=\"v" + std::to_string(i) + "\"></div></div>";
@@ -354,161 +376,177 @@ struct Shell::State {
 		return file;
 	}
 
-	const Rml::String& CoverSource(size_t game_index)
+	// Where a cell's cover may be, relative to the page, ui/shell.rml, in the order they're tried; and the title whose
+	// icon stands in without one, and the name the log gives it by (nullptr not to log it).
+	std::vector<Rml::String> CoverFiles(size_t index, uint32_t& title_id, const char*& name)
 	{
-		if (cover_found[game_index] != Cover::Unknown)
-			return cover_src[game_index];
-		cover_found[game_index] = Cover::None;
-		const lm_game& game = app->library.games[game_index];
+		std::vector<Rml::String> files;
+		title_id = 0;
+		name = nullptr;
+		char text[LM_PATH_BYTES];
+		if (cell_net[index] >= 0) {
+			// A game on the network: covers/<title ID> when this console has fetched one.
+			const lm_app_netgame& net = app->net[(size_t)cell_net[index]];
+			for (const char* ext : { ".jpg", ".png" }) {
+				snprintf(text, sizeof text, "../covers/%08X%s", (unsigned)net.game.title_id, ext);
+				if (net.game.title_id)
+					files.push_back(text);
+			}
+			return files;
+		}
+		if (cell_game[index] < 0)
+			return files;
+		const lm_game& game = app->library.games[cell_game[index]];
+		name = game.folder;
 		// A music CD: its cover when a plugin has fetched one (covers/cd-<disc ID>.jpg), else the bundled picture of one.
 		if (strcmp(game.path, LM_MUSIC_CD_PATH) == 0) {
-			cover_found[game_index] = Cover::Found;
-			cover_src[game_index] = "images/music-cd.png";
+			for (const char* ext : { ".jpg", ".png" })
+				if (app->cd.disc_id[0])
+					files.push_back(Rml::String("../covers/cd-") + app->cd.disc_id + ext);
+			files.push_back("images/music-cd.png");
+			return files;
+		}
+		for (const char* file : { "cover.jpg", "cover.png" })
+			if (lm_path_join(text, sizeof text, game.dir, file) == 0)
+				files.push_back(text);
+		// Lumen's folder's covers/: by title ID, as a name may hold characters a file's can't, and by folder, as the name
+		// a game is shown by can change.
+		if (game.title_id) {
 			for (const char* ext : { ".jpg", ".png" }) {
-				const Rml::String fetched = Rml::String("../covers/cd-") + app->cd.disc_id + ext;
-				if (!app->cd.disc_id[0])
-					break;
-				if (Rml::FileHandle handle = Rml::GetFileInterface()->Open(PageFile(fetched))) {
+				snprintf(text, sizeof text, "../covers/%08X%s", (unsigned)game.title_id, ext);
+				files.push_back(text);
+			}
+		}
+		files.push_back(Rml::String("../covers/") + game.folder + ".jpg");
+		files.push_back(Rml::String("../covers/") + game.folder + ".png");
+		title_id = game.title_id;
+		return files;
+	}
+
+	// A cell's cover as found so far: looked for when it's not known, through the cache, which looks on its thread;
+	// without the cache, here, its file shown as it is.
+	const Found& Look(size_t index)
+	{
+		Found& cover = found[cell_key[index]];
+		if (cover.state != Cover::Unknown && cover.state != Cover::Pending)
+			return cover;
+		uint32_t title_id = 0;
+		const char* name = nullptr;
+		const std::vector<Rml::String> files = CoverFiles(index, title_id, name);
+		std::string path, file;
+		CoverCache::State state = CoverCache::State::Failed;
+		if (cache) {
+			std::vector<std::string> sources;
+			for (const Rml::String& candidate : files)
+				sources.push_back(PageFile(candidate));
+			state = cache->Find(sources, path, file);
+		} else {
+			for (const Rml::String& candidate : files) {
+				if (Rml::FileHandle handle = Rml::GetFileInterface()->Open(PageFile(candidate))) {
 					Rml::GetFileInterface()->Close(handle);
-					cover_src[game_index] = fetched;
+					state = CoverCache::State::Ready;
+					path = candidate;
 					break;
 				}
 			}
-			cover_file[game_index] = cover_src[game_index];
-			FromCache(game_index);
-			return cover_src[game_index];
 		}
-		Rml::String candidates[6];
-		char path_text[LM_PATH_BYTES];
-		if (lm_path_join(path_text, sizeof path_text, game.dir, "cover.jpg") == 0)
-			candidates[0] = path_text;
-		if (lm_path_join(path_text, sizeof path_text, game.dir, "cover.png") == 0)
-			candidates[1] = path_text;
-		// Relative to the page, ui/shell.rml: Lumen's folder's covers/. By title ID, as a name may hold characters a
-		// file's can't, and by folder, as the name a game is shown by can change.
-		if (game.title_id) {
-			snprintf(path_text, sizeof path_text, "../covers/%08X", (unsigned)game.title_id);
-			candidates[2] = Rml::String(path_text) + ".jpg";
-			candidates[3] = Rml::String(path_text) + ".png";
-		}
-		candidates[4] = Rml::String("../covers/") + game.folder + ".jpg";
-		candidates[5] = Rml::String("../covers/") + game.folder + ".png";
-		for (const Rml::String& candidate : candidates) {
-			if (candidate.empty())
-				continue;
-			if (Rml::FileHandle handle = Rml::GetFileInterface()->Open(PageFile(candidate))) {
-				Rml::GetFileInterface()->Close(handle);
-				cover_found[game_index] = Cover::Found;
-				cover_src[game_index] = candidate;
-				cover_file[game_index] = candidate;
-				FromCache(game_index);
-				break;
-			}
-		}
-		if (cover_found[game_index] == Cover::None && game.title_id && app->db) {
-			size_t bytes = 0;
-			unsigned char* icon = lm_db_title_icon(app->db, game.title_id, &bytes);
-			if (icon) {
-				cover_found[game_index] = Cover::Icon;
-				cover_src[game_index] = icon_path(game.title_id);
-			}
-			free(icon);
-		}
-		if (cover_found[game_index] == Cover::Pending)
-			lm_log("ui: %s: making %s", game.folder, cover_file[game_index].c_str());
-		else
-			lm_log("ui: %s: %s", game.folder, cover_src[game_index].empty() ? "no cover" : cover_src[game_index].c_str());
-		return cover_src[game_index];
-	}
-
-	// The game's cover file through the cache: its texture when it's made, Pending while it's being made, or none when
-	// it can't be made. Without the cache, the file itself.
-	void FromCache(size_t game_index)
-	{
-		if (!cache)
-			return;
-		std::string path;
-		switch (cache->Get(PageFile(cover_file[game_index]), path)) {
-		case CoverCache::State::Ready:
-			cover_found[game_index] = Cover::Found;
-			cover_src[game_index] = path;
-			break;
+		switch (state) {
 		case CoverCache::State::Pending:
-			cover_found[game_index] = Cover::Pending;
-			cover_src[game_index].clear();
+			cover.state = Cover::Pending;
+			// Found, and being made: said once.
+			if (!file.empty() && !cover.logged && name) {
+				for (const Rml::String& candidate : files)
+					if (PageFile(candidate) == file)
+						lm_log("ui: %s: making %s", name, candidate.c_str());
+				cover.logged = true;
+			}
+			return cover;
+		case CoverCache::State::Ready:
+			cover.state = Cover::Found;
+			cover.src = path;
 			break;
 		case CoverCache::State::Failed:
-			// The log says why; the card with the name stands in.
-			cover_found[game_index] = Cover::None;
-			cover_src[game_index].clear();
+			// The log says why, when there was a file; the title's icon or a card with the name stands in.
+			cover.state = Cover::None;
+			cover.src.clear();
+			if (title_id && app->db && lm_db_has_title_icon(app->db, title_id)) {
+				cover.state = Cover::Icon;
+				cover.src = icon_path(title_id);
+			}
 			break;
 		}
+		if (name)
+			lm_log("ui: %s: %s", name, cover.src.empty() ? "no cover" : cover.src.c_str());
+		return cover;
 	}
 
-	// Covers the cache has finished since the last frame, shown in place of their cards.
+	// Covers the cache has found or made since the last frame, shown in place of their cards.
 	void PumpCovers()
 	{
 		if (!cache || !cache->Pump())
 			return;
-		for (size_t game = 0; game < cover_found.size(); game++) {
-			if (cover_found[game] != Cover::Pending)
+		for (size_t cell = 0; cell < cover_shown.size(); cell++) {
+			if (!cover_shown[cell] || cell_key[cell].empty())
 				continue;
-			FromCache(game);
-			if (cover_found[game] == Cover::Pending)
-				continue;
-			for (size_t cell = 0; cell < cell_game.size(); cell++)
-				if (cell_game[cell] == (int)game && cover_shown[cell])
-					ShowCover(cell);
+			auto cover = found.find(cell_key[cell]);
+			if (cover != found.end() && cover->second.state == Cover::Pending && Look(cell).state != Cover::Pending)
+				ShowCover(cell);
 		}
+	}
+
+	void Load(const Rml::String& src) { loaded[src]++; }
+
+	void Unload(const Rml::String& src)
+	{
+		auto known = loaded.find(src);
+		if (known == loaded.end() || --known->second > 0)
+			return;
+		loaded.erase(known);
+		Rml::ReleaseTexture(PageFile(src));
 	}
 
 	void ShowCover(size_t index)
 	{
-		const int game_index = cell_game[index];
 		Rml::Element* cover = Get(id_of("v", index));
+		if (!cover)
+			return;
+		cover_shown[index] = true;
 		// Game Share's download: a card with its name, a bar and its percentage, which ShowDownload keeps up to date.
-		if ((int)index == download_index && cover) {
+		if ((int)index == download_index) {
 			cover->SetInnerRML("<div class=\"blank download\">" + escape(download_title.c_str()) +
 				"<div class=\"download-bar\"><div class=\"download-fill\" id=\"card-fill\"></div></div>"
 				"<div class=\"download-percent\" id=\"card-percent\"></div></div>");
-			cover_shown[index] = true;
 			download_version = UINT32_MAX;
 			return;
 		}
-		// A game on the network: covers/<title ID>.jpg or .png when this console has fetched one, else a card.
-		if (index < cell_net.size() && cell_net[index] >= 0 && cover) {
-			const lm_app_netgame& net = app->net[(size_t)cell_net[index]];
-			Rml::String source;
-			char name[32];
-			for (const char* ext : { ".jpg", ".png" }) {
-				snprintf(name, sizeof name, "../covers/%08X%s", (unsigned)net.game.title_id, ext);
-				if (!net.game.title_id || !source.empty())
-					break;
-				if (Rml::FileHandle handle = Rml::GetFileInterface()->Open(PageFile(name))) {
-					Rml::GetFileInterface()->Close(handle);
-					source = name;
-				}
-			}
-			cell_src[index] = source;
-			if (!source.empty())
-				cover->SetInnerRML("<img src=\"" + escape(source.c_str()) + "\"/>");
-			else
-				cover->SetInnerRML("<div class=\"blank\">" + escape(net.game.title) + "</div>");
-			cover_shown[index] = true;
+		if (cell_key[index].empty())
 			return;
+		const Found& found_cover = Look(index);
+		const char* name = cell_game[index] >= 0 ? app->library.games[cell_game[index]].name :
+			cell_net[index] >= 0 ? app->net[(size_t)cell_net[index]].game.title : "";
+		// An image not loaded yet waits for a frame with time for it, its card meanwhile.
+		Rml::String src = found_cover.state == Cover::Found || found_cover.state == Cover::Icon ? found_cover.src : "";
+		const bool load = !src.empty() && !loaded.count(src);
+		cell_waiting[index] = load && loads >= LOADS_PER_FRAME;
+		if (cell_waiting[index]) {
+			src.clear();
+			waiting = true;
+		} else if (load) {
+			loads++;
 		}
-		if (game_index < 0 || !cover)
-			return;
-		const lm_game* game = &app->library.games[game_index];
-		const Rml::String& source = CoverSource((size_t)game_index);
 		// Without a cover, a card with the game's name, and its icon when there's one.
-		if (cover_found[game_index] == Cover::Found && !source.empty())
-			cover->SetInnerRML("<img src=\"" + escape(source.c_str()) + "\"/>");
-		else if (cover_found[game_index] == Cover::Icon)
-			cover->SetInnerRML("<div class=\"blank icon\"><img src=\"" + escape(source.c_str()) + "\"/>" + escape(game->name) + "</div>");
+		if (!src.empty() && found_cover.state == Cover::Found)
+			cover->SetInnerRML("<img src=\"" + escape(src.c_str()) + "\"/>");
+		else if (!src.empty())
+			cover->SetInnerRML("<div class=\"blank icon\"><img src=\"" + escape(src.c_str()) + "\"/>" + escape(name) + "</div>");
 		else
-			cover->SetInnerRML("<div class=\"blank\">" + escape(game->name) + "</div>");
-		cover_shown[index] = true;
+			cover->SetInnerRML("<div class=\"blank\">" + escape(name) + "</div>");
+		// Taken before the old one's let go, so the same image stays loaded.
+		if (!src.empty())
+			Load(src);
+		if (!cell_src[index].empty())
+			Unload(cell_src[index]);
+		cell_src[index] = src;
 	}
 
 	void HideCover(size_t index)
@@ -516,37 +554,70 @@ struct Shell::State {
 		if (Rml::Element* cover = Get(id_of("v", index)))
 			cover->SetInnerRML("");
 		cover_shown[index] = false;
-		const int game_index = cell_game[index];
-		if (game_index >= 0 && (size_t)game_index < cover_src.size() && !cover_src[game_index].empty())
-			Rml::ReleaseTexture(PageFile(cover_src[game_index]));
-		if (index < cell_src.size() && !cell_src[index].empty()) {
-			Rml::ReleaseTexture(PageFile(cell_src[index]));
-			cell_src[index].clear();
-		}
+		cell_waiting[index] = false;
+		if (!cell_src[index].empty())
+			Unload(cell_src[index]);
+		cell_src[index].clear();
 	}
 
-	// Every cover released, when the row is remade or put away.
-	void HideCovers()
+	// The row's cells let go of as it's remade or put away, their images kept until the new row has taken the ones it
+	// shows too (ReleaseRetired).
+	void RetireCovers()
 	{
-		for (size_t i = 0; i < cover_shown.size(); i++)
-			if (cover_shown[i])
-				HideCover(i);
-		cover_shown.clear();
+		for (size_t i = 0; i < cell_src.size(); i++)
+			if (!cell_src[i].empty())
+				retired.push_back(cell_src[i]);
+		cell_key.clear();
 		cell_game.clear();
 		cell_net.clear();
 		cell_src.clear();
+		cover_shown.clear();
+		cell_waiting.clear();
+		waiting = false;
 	}
 
-	// Covers near the selected game shown, far ones released.
+	void ReleaseRetired()
+	{
+		for (const Rml::String& src : retired)
+			Unload(src);
+		retired.clear();
+	}
+
+	// The cells at distance from centre, the nearer first.
+	template <typename F> void ByDistance(size_t centre, size_t most, F each)
+	{
+		for (size_t distance = 0; distance <= most; distance++) {
+			if (centre >= distance && centre - distance < cover_shown.size())
+				each(centre - distance, distance);
+			if (distance && centre + distance < cover_shown.size())
+				each(centre + distance, distance);
+		}
+	}
+
+	// Covers near the selected game shown, the nearest first, far ones released.
 	void ShowCovers(size_t centre)
 	{
+		ByDistance(centre, COVER_LOAD, [this](size_t i, size_t) {
+			if (!cover_shown[i])
+				ShowCover(i);
+		});
 		for (size_t i = 0; i < cover_shown.size(); i++) {
 			const size_t distance = i > centre ? i - centre : centre - i;
-			if (distance <= COVER_LOAD && !cover_shown[i])
-				ShowCover(i);
-			else if (cover_shown[i] && distance > COVER_KEEP)
+			if (cover_shown[i] && distance > COVER_KEEP)
 				HideCover(i);
 		}
+	}
+
+	// Images that waited for a frame with time for them, the nearest first.
+	void ShowWaiting()
+	{
+		if (!waiting || !covers)
+			return;
+		waiting = false;
+		ByDistance(selected, COVER_KEEP, [this](size_t i, size_t) {
+			if (cell_waiting[i])
+				ShowCover(i);
+		});
 	}
 
 	// The row's scroll that puts the selected cover in the middle, there at once or eased to by AnimateRow. The row's
@@ -730,6 +801,11 @@ struct Shell::State {
 		// Covers that may have changed are looked for again, the page remade as if new.
 		const bool new_art = app->art_version != art_version;
 		art_version = app->art_version;
+		if (new_art) {
+			found.clear();
+			if (cache)
+				cache->Forget();
+		}
 		const bool new_page = page.id != page_id || want_covers != covers || new_art;
 		bool remade = false;
 		if (new_page || page.version != version) {
@@ -739,8 +815,7 @@ struct Shell::State {
 				UpdateList(page);
 			} else {
 				keep_scroll = !new_page && list ? list->GetScrollTop() : 0.0f;
-				if (covers)
-					HideCovers();
+				RetireCovers();
 				covers = want_covers;
 				page_id = page.id;
 				if (covers) {
@@ -772,6 +847,7 @@ struct Shell::State {
 		}
 		if (remade || page.selected != selected)
 			Select(page, page.selected, remade);
+		ReleaseRetired();
 		ShowPath();
 		ShowToasts();
 		ShowClock();
@@ -872,9 +948,11 @@ void Shell::Update(uint64_t now_ms)
 	using clock = std::chrono::steady_clock;
 	const auto ms = [](clock::duration d) { return (unsigned)std::chrono::duration_cast<std::chrono::milliseconds>(d).count(); };
 	const auto start = clock::now();
+	s.loads = 0;
 	s.Sync();
 	const auto synced = clock::now();
 	s.PumpCovers();
+	s.ShowWaiting();
 	const auto pumped = clock::now();
 	s.context->Update();
 	const auto laid_out = clock::now();

@@ -311,6 +311,17 @@ unsigned char *lm_db_title_icon(lm_db *db, uint32_t title_id, size_t *icon_bytes
 	return icon;
 }
 
+int lm_db_has_title_icon(lm_db *db, uint32_t title_id)
+{
+	sqlite3_stmt *statement = prepare(db, "SELECT 1 FROM titles WHERE title_id = ? AND icon IS NOT NULL");
+	if (statement == NULL)
+		return 0;
+	sqlite3_bind_int64(statement, 1, title_id);
+	const int found = sqlite3_step(statement) == SQLITE_ROW;
+	sqlite3_finalize(statement);
+	return found;
+}
+
 long lm_db_title_count(lm_db *db)
 {
 	sqlite3_stmt *statement = prepare(db, "SELECT count(*) FROM titles");

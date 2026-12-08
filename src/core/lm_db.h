@@ -39,6 +39,8 @@ int lm_db_set_title(lm_db *db, uint32_t title_id, const char *name, lm_title_sou
 	size_t icon_bytes);
 /* The title's icon, malloc'd; NULL when there's none. */
 unsigned char *lm_db_title_icon(lm_db *db, uint32_t title_id, size_t *icon_bytes);
+/* Whether the title has an icon, without reading it. */
+int lm_db_has_title_icon(lm_db *db, uint32_t title_id);
 long lm_db_title_count(lm_db *db);
 
 /* A music CD's details, by info->disc_id; 0 when they're known. */

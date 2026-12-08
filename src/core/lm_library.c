@@ -431,13 +431,56 @@ static void job_free(lm_library_scan_job *job)
 	pthread_mutex_destroy(&job->lock);
 }
 
-size_t lm_library_scan_finish(lm_library_scan_job *job, lm_library *library)
+static int by_path_pointer(const void *a, const void *b)
+{
+	return strcmp((*(const lm_game *const *)a)->path, (*(const lm_game *const *)b)->path);
+}
+
+/* The games, without the disc, as pointers sorted by path; NULL when there are none or there's no memory. */
+static const lm_game **sorted_games(const lm_library *library, size_t *count)
+{
+	*count = 0;
+	const lm_game **sorted = library->count ? malloc(library->count * sizeof *sorted) : NULL;
+	for (size_t i = 0; sorted && i < library->count; i++)
+		if (library->games[i].kind != LM_GAME_DISC)
+			sorted[(*count)++] = &library->games[i];
+	if (sorted)
+		qsort(sorted, *count, sizeof *sorted, by_path_pointer);
+	return sorted;
+}
+
+/* Whether two lists hold the same games (but for the disc), as read from their files and as lumen.db keeps them. */
+static int same_games(const lm_library *a, const lm_library *b)
+{
+	size_t a_count, b_count;
+	const lm_game **a_sorted = sorted_games(a, &a_count), **b_sorted = sorted_games(b, &b_count);
+	int same = a_count == b_count && (a_count == 0 || (a_sorted && b_sorted));
+	for (size_t i = 0; same && i < a_count; i++) {
+		const lm_game *x = a_sorted[i], *y = b_sorted[i];
+		same = strcmp(x->path, y->path) == 0 && strcmp(x->dir, y->dir) == 0 && strcmp(x->folder, y->folder) == 0 &&
+			strcmp(x->given_name, y->given_name) == 0 && x->kind == y->kind && x->title_id == y->title_id &&
+			x->media_id == y->media_id && x->version == y->version && x->disc_number == y->disc_number &&
+			x->disc_count == y->disc_count && x->file_size == y->file_size && x->file_mtime == y->file_mtime;
+	}
+	free(a_sorted);
+	free(b_sorted);
+	return same;
+}
+
+size_t lm_library_scan_finish(lm_library_scan_job *job, lm_library *library, int *changed)
 {
 	job_free(job);
 	lm_library *found = &job->library;
 	for (size_t i = 0; i < found->found_count && library->db; i++)
 		lm_db_set_title(library->db, found->found[i].title_id, found->found[i].name, LM_TITLE_FILE, found->found[i].icon,
 			found->found[i].icon_bytes);
+	/* Nothing new: the list stays as it is, its names, order and the page's places in it with it. */
+	*changed = found->found_count > 0 || !same_games(library, found);
+	if (!*changed) {
+		lm_library_free(found);
+		free(job);
+		return library->count;
+	}
 	/* The disc as it is now, not as it was when the scan started. */
 	lm_game disc;
 	int has_disc = 0;

@@ -111,37 +111,74 @@ void CoverCache::Close()
 	sqlite3_close(db);
 	db = nullptr;
 	entries.clear();
+	lookups.clear();
 	jobs.clear();
 	done.clear();
 	stopping = false;
 }
 
-CoverCache::State CoverCache::Get(const std::string& source, std::string& path)
+std::string CoverCache::FileOf(const std::string& source) const
 {
-	if (!db)
-		return State::Failed;
-	auto known = entries.find(source);
-	if (known != entries.end()) {
-		if (known->second.state == State::Ready)
-			path = PATH_PREFIX + std::to_string(known->second.id);
-		return known->second.state;
+	return ui_path_absolute(source) ? source : base + source;
+}
+
+void CoverCache::Queue(Job job)
+{
+	{
+		std::lock_guard<std::mutex> guard(lock);
+		jobs.push_front(std::move(job));
 	}
-	Job job;
-	job.source = source;
-	job.file = ui_path_absolute(source) ? source : base + source;
-	struct stat info;
-	if (stat(job.file.c_str(), &info) != 0) {
-		entries[source] = { State::Failed, 0 };
+	wake.notify_one();
+}
+
+CoverCache::State CoverCache::Find(const std::vector<std::string>& sources, std::string& path, std::string& file)
+{
+	if (!db || sources.empty())
 		return State::Failed;
+	std::string key;
+	for (const std::string& source : sources)
+		key += source + "\n";
+	auto known = lookups.find(key);
+	if (known == lookups.end()) {
+		lookups[key] = Lookup();
+		Job job;
+		job.key = key;
+		job.sources = sources;
+		Queue(std::move(job));
+		return State::Pending;
 	}
-	job.size = (int64_t)info.st_size;
-	job.mtime = (int64_t)info.st_mtime;
-	// Made before from the file as it is now: ready.
+	if (!known->second.done)
+		return State::Pending;
+	if (known->second.source.empty())
+		return State::Failed;
+	file = known->second.source;
+	auto entry = entries.find(file);
+	if (entry == entries.end())
+		return State::Failed;
+	if (entry->second.state == State::Ready)
+		path = PATH_PREFIX + std::to_string(entry->second.id);
+	return entry->second.state;
+}
+
+void CoverCache::Forget()
+{
+	lookups.clear();
+	for (auto entry = entries.begin(); entry != entries.end();)
+		entry = entry->second.state == State::Pending ? std::next(entry) : entries.erase(entry);
+}
+
+// A lookup's file found, on the caller's thread: ready when covers.db has it, made from the file as it is now, else
+// made on the thread.
+void CoverCache::Found(const Job& job)
+{
+	auto known = entries.find(job.source);
+	if (known != entries.end())
+		return;
 	sqlite3_stmt* select = nullptr;
 	int64_t id = 0;
 	if (sqlite3_prepare_v2(db, "SELECT id FROM covers WHERE source = ? AND size = ? AND mtime = ?", -1, &select, nullptr) ==
 		SQLITE_OK) {
-		sqlite3_bind_text(select, 1, source.c_str(), -1, SQLITE_STATIC);
+		sqlite3_bind_text(select, 1, job.source.c_str(), -1, SQLITE_STATIC);
 		sqlite3_bind_int64(select, 2, job.size);
 		sqlite3_bind_int64(select, 3, job.mtime);
 		if (sqlite3_step(select) == SQLITE_ROW)
@@ -149,17 +186,16 @@ CoverCache::State CoverCache::Get(const std::string& source, std::string& path)
 	}
 	sqlite3_finalize(select);
 	if (id) {
-		entries[source] = { State::Ready, id };
-		path = PATH_PREFIX + std::to_string(id);
-		return State::Ready;
+		entries[job.source] = { State::Ready, id };
+		return;
 	}
-	entries[source] = { State::Pending, 0 };
-	{
-		std::lock_guard<std::mutex> guard(lock);
-		jobs.push_front(std::move(job));
-	}
-	wake.notify_one();
-	return State::Pending;
+	entries[job.source] = { State::Pending, 0 };
+	Job make;
+	make.source = job.source;
+	make.file = job.file;
+	make.size = job.size;
+	make.mtime = job.mtime;
+	Queue(std::move(make));
 }
 
 void CoverCache::Work()
@@ -174,10 +210,32 @@ void CoverCache::Work()
 			result.job = std::move(jobs.front());
 			jobs.pop_front();
 		}
-		Make(result);
+		result.lookup = !result.job.key.empty();
+		if (result.lookup)
+			Look(result.job);
+		else
+			Make(result);
 		std::lock_guard<std::mutex> guard(lock);
 		done.push_back(std::move(result));
 	}
+}
+
+// On the thread (base is set before it starts): the first of the job's sources that's a file, as its source, with its
+// size and time.
+void CoverCache::Look(Job& job) const
+{
+	for (const std::string& source : job.sources) {
+		const std::string file = FileOf(source);
+		struct stat info;
+		if (stat(file.c_str(), &info) == 0 && S_ISREG(info.st_mode)) {
+			job.source = source;
+			job.file = file;
+			job.size = (int64_t)info.st_size;
+			job.mtime = (int64_t)info.st_mtime;
+			return;
+		}
+	}
+	job.file.clear();
 }
 
 // On the thread: the file read, decoded, resized and compressed, each timed, into done.blocks or done.error.
@@ -260,6 +318,17 @@ bool CoverCache::Pump()
 	// One transaction for all of them, as each commit waits for the disk.
 	sqlite3_exec(db, "BEGIN", nullptr, nullptr, nullptr);
 	for (const Done& result : finished) {
+		if (result.lookup) {
+			// Forgotten meanwhile: looked for again by the next Find.
+			auto lookup = lookups.find(result.job.key);
+			if (lookup == lookups.end() || lookup->second.done)
+				continue;
+			lookup->second.done = true;
+			lookup->second.source = result.job.source;
+			if (!result.job.source.empty())
+				Found(result.job);
+			continue;
+		}
 		Entry& entry = entries[result.job.source];
 		int64_t id = 0;
 		if (!result.error.empty()) {

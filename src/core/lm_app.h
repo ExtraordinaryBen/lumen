@@ -232,7 +232,8 @@ typedef struct lm_app {
 	int disc_kind;
 	/* The music CD in the drive's details, as far as they're known (its disc_id empty without one). */
 	lm_cd_info cd;
-	/* Goes up when covers may have changed (a plugin fetched some, or a CD's details came), so the UI looks again. */
+	/* Goes up when covers may have changed (a plugin fetched some, a CD's details came, or X scanned again), so the UI
+	 * looks again. */
 	uint32_t art_version;
 	/* The Guide or a dialog of XAM's is showing (lm_system_ui_open): a launch or an exit waits for it to close. */
 	int system_ui;

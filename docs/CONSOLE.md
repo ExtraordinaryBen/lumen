@@ -72,7 +72,8 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    `lua: Lua 5.4.7 ready`, the two `rml: font ui/fonts/LatoLatin-...` lines and `ui: RmlUi 6.3, 1280x720`.
    From the second start on, the games come from `lumen.db` at once (`library: <n> games from lumen.db`), and with Scan
    for games at start on, or the game folders changed, are scanned again in the background
-   (`library: <n> games scanned in <ms> ms, in the background`), the games page already showing. A frame of 100 ms or
+   (`library: <n> games scanned in <ms> ms, in the background`), the games page already showing; when the scan finds
+   the games `lumen.db` had, that line ends `; none changed`, and nothing is saved or shown again. A frame of 100 ms or
    more logs where its time went: `slow frame: the core took ...` (buttons, the scan, Game Share, files and music,
    plugins, the menu), `slow frame: the UI took ...` (the page, covers, layout, scrolling) or `slow frame: drawing
    took ...`. Send those lines: they say what holds the first frames up.

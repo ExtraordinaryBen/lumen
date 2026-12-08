@@ -100,9 +100,10 @@ lm_library_scan_job *lm_library_scan_start(const lm_library *library);
 /* 1 once the scan has finished. */
 int lm_library_scan_done(lm_library_scan_job *job);
 /* The scan's games put in library's place (its folders and database kept, and the game in the disc drive as library has
- * it now), the titles the scan found written to the database, names resolved; the job freed. Waits for the scan when
- * it hasn't finished. Returns how many games there are. */
-size_t lm_library_scan_finish(lm_library_scan_job *job, lm_library *library);
+ * it now), the titles the scan found written to the database, names resolved; the job freed. When the scan found the
+ * games library has already, library is left as it is and changed set to 0, else to 1. Waits for the scan when it
+ * hasn't finished. Returns how many games there are. */
+size_t lm_library_scan_finish(lm_library_scan_job *job, lm_library *library, int *changed);
 /* Waits for the scan and throws it away. */
 void lm_library_scan_cancel(lm_library_scan_job *job);
 /* The disc's game put in the list in place of the one there was, or taken out (disc NULL); names resolved and the

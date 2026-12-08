@@ -428,6 +428,7 @@ runset start down down down down down a screen
 check "a setting changed back is written in place" bash -c "grep -qx 'games_view = list' '$SET/lumen.ini' && [ \"\$(grep -c '^games_view' '$SET/lumen.ini')\" = 1 ]"
 runset start wait:100 pixel:1,1
 check "the 12-hour clock draws without errors" lacks "rml: warning"
+check "a background scan that finds the same games saves and shows nothing again" bash -c "grep -qF 'library: 1 games scanned in' '$WORK/out' && grep -qF 'in the background; none changed' '$WORK/out' && ! grep -qF 'games found' '$WORK/out'"
 runset start down down down down a screen
 check "Game folders opens from Settings too" last_screen_has "Settings > Game folders"
 printf 'clock = sundial\n' >>"$SET/lumen.ini"
