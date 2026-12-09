@@ -140,6 +140,12 @@ check "Start opens Settings, the plugins' entries first" bash -c "grep -qx '|All
 check "and Files, Plugins, System, the settings and Exit with them" bash -c "grep -qE '^\|  Files' '$WORK/out' && grep -qE '^\|  Plugins +4' '$WORK/out' && grep -qE '^\|  Scan for games +2 games' '$WORK/out' && grep -qF 'Exit to the Xbox dashboard' '$WORK/out'"
 run down a
 check "A on a game launches its default.xex" has "launched: $WORK/base/games/Zeta/default.xex"
+run screen
+check "the next start selects the game launched last" bash -c "grep -qE '^\|> Zeta' '$WORK/out'"
+run up a screen
+check "launching another selects that one next time" bash -c "grep -qF 'launched: $WORK/base/games/alpha/default.xex' '$WORK/out'"
+run screen
+check "a game launched again is selected at the next start" bash -c "grep -qE '^\|> alpha' '$WORK/out'"
 
 # Favorites: X makes one, Y shows them, the next start opens on them, and X again unmakes it.
 run x screen y screen
@@ -346,6 +352,8 @@ runpkg a
 check "A starts the package's default.xex, from inside it" has "launched: $G/58410001/00007000/ABCDEF01, its default.xex"
 runpkg down down a
 check "and an original Xbox package's default.xbe" has "launched: $G/4C410099/00005000/4C410099, its default.xbe"
+runpkg up up a
+check "a package launched last is selected at the next start" bash -c "grep -qF 'launched: $G/58410001/00007000/ABCDEF01, its default.xex' '$WORK/out'"
 printf 'games_view = covers\n' >"$PKG/lumen.ini"
 runpkg wait:400 pixel:640,274
 check "a package's thumbnail is the title's icon on its card" has "pixel 640,274 = FF00FFFF"

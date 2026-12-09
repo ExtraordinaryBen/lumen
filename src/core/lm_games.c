@@ -105,7 +105,8 @@ void lm_games_fill(lm_app *app, lm_page *page)
 		for (size_t p = 0; p < sizeof parts / sizeof parts[0]; p++)
 			if (parts[p][0])
 				append_part(detail, sizeof detail, parts[p]);
-		if ((int)i == was)
+		/* The game selected before; on a page filled for the first time, the game launched last. */
+		if ((int)i == was || (was < 0 && !was_download && strcmp(game->path, app->last_launched) == 0))
 			select = page->count;
 		lm_page_add(page, game->name, detail, LM_ACT_LAUNCH, (int)i);
 	}
@@ -328,6 +329,8 @@ static void finish_scan(lm_app *app)
 void lm_games_load(lm_app *app)
 {
 	open_db(app);
+	if (app->db)
+		lm_db_last_launched(app->db, app->last_launched, sizeof app->last_launched);
 	load_library(app);
 }
 

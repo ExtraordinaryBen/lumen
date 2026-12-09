@@ -238,6 +238,8 @@ typedef struct lm_app {
 	/* The Guide or a dialog of XAM's is showing (lm_system_ui_open): a launch or an exit waits for it to close. */
 	int system_ui;
 	char pending_launch[LM_PATH_BYTES];
+	/* The path launched last, from lumen.db: the main screen starts on its game when it shows it. */
+	char last_launched[LM_PATH_BYTES];
 	int pending_exit;
 	/* Music (lm_music.c): the music folders, lumen.ini's music lines or the defaults, and the albums and player. */
 	char music_roots[LM_MAX_MUSIC_ROOTS][LM_PATH_BYTES];

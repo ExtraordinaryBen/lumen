@@ -53,7 +53,9 @@ The cover row's overflow must stay hidden: the shell scrolls it itself, easing t
 ## The main screen
 
 Lumen opens on the games: the favorites, as covers or a list (the Games show as setting), or every game when there
-are no favorites yet. Its title says which, and which kind of game when only one is shown: "Favorites · Arcade".
+are no favorites yet (or what the Main screen shows setting says). Its title says which, and which kind of game when
+only one is shown: "Favorites · Arcade". The game launched last is selected, when it's among those shown, so coming
+back from a game finds it where it was; `lumen.db` keeps which it was.
 
 | Button | |
 | --- | --- |

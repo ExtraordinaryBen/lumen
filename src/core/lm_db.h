@@ -48,6 +48,11 @@ int lm_db_cd(lm_db *db, const char *disc_id, lm_cd_info *info);
 /* Stores a music CD's details, replacing what was known; 0 on success. */
 int lm_db_set_cd(lm_db *db, const lm_cd_info *info);
 
+/* The game launched last, by the path of the file it launches, for the main screen to start on; 0 when there's one. */
+int lm_db_last_launched(lm_db *db, char *path, size_t path_bytes);
+/* Stores the game launched last; 0 on success. */
+int lm_db_set_last_launched(lm_db *db, const char *path);
+
 /* The player's favorite games, by the path of the file each launches. */
 int lm_db_is_favorite(lm_db *db, const char *path);
 /* Makes path a favorite, or not; 0 on success. */

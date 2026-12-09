@@ -516,6 +516,12 @@ int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes
 	}
 	app->confirm_launch[0] = '\0';
 	lm_log("launch: %s", path);
+	/* Before it starts, as Lumen ends with it: the main screen starts on it next time. */
+	if (strcmp(path, app->last_launched) != 0) {
+		snprintf(app->last_launched, sizeof app->last_launched, "%s", path);
+		if (app->db && lm_db_set_last_launched(app->db, path) != 0)
+			lm_log("db: the game launched last couldn't be saved");
+	}
 	lm_music_stop(app);
 	/* Nothing is shared while a game runs. */
 	lm_gameshare_stop(app->gameshare);

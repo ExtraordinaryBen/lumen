@@ -402,3 +402,13 @@ int lm_db_set_favorite(lm_db *db, const char *path, int favorite)
 	sqlite3_finalize(statement);
 	return result;
 }
+
+int lm_db_last_launched(lm_db *db, char *path, size_t path_bytes)
+{
+	return meta_get(db, "last_launched", path, path_bytes);
+}
+
+int lm_db_set_last_launched(lm_db *db, const char *path)
+{
+	return meta_set(db, "last_launched", path);
+}
