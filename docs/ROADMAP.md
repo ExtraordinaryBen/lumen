@@ -11,7 +11,7 @@ Seen working on a retail RGH console (December 2026):
 
 - Start-up: the banner while it loads, no stale colours on the first frame, the games from `lumen.db` at once and
   scanned again in the background, with no slow frames (the covers looked for on the cover cache's thread).
-- The UI on RmlUi, the games as covers and as a list, covers from `covers.db`.
+- The UI on RmlUi, the games as covers and as a list, covers from the cover cache (`cache\covers\`), read on its thread.
 - The library: folder games, and Games on Demand, arcade and original Xbox packages, named from their headers.
 - Launching folder games and packages (a package through XAM's `XamContentLaunchImageFromFileInternal`).
 - Lua plugins, LuaSocket (UDP, TCP, broadcast), DNS, HTTPS with mbedTLS (the netcheck plugin's checks all pass).
@@ -32,7 +32,7 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
 1. **Shell.** Boots, home menu, game list from folders, launching, Lua 5.4 plugins with pages, menu entries, tasks
    and timers, LuaSocket. Done, on a console.
 2. **Library and look.** Done, on a console: the UI on RmlUi (RML and RCSS, TrueType text, images; docs/UI.md), and
-   the games as covers, from local files and `covers.db`. Title IDs, versions and discs from `.xex` headers, with
+   the games as covers, from local files, made once into textures in `cache\covers\`. Title IDs, versions and discs from `.xex` headers, with
    names and icons where the `.xex` isn't encrypted (retail ones are, so they're named by folder until a package or
    plugin names them). Games on Demand, arcade and original Xbox packages, named from their headers, with their
    thumbnails as icons. `lumen.db` (SQLite) caches the scan and keeps titles' names and icons; the games show from

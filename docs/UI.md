@@ -166,17 +166,23 @@ within six places of the selected game are loaded, and ones more than ten places
 doesn't fill memory.
 
 A cover file isn't shown as it is: the cover cache (`src/ui/ui_covers.cpp`) makes it once into a 256x352 DXT1 texture,
-45 KB, kept in `covers.db` beside `lumen.xex`, and that is what's drawn, as `lumen:cover/<n>`. The console's GPU
-samples DXT1 as it is, so showing a cover is a read and an upload with nothing to decode, and each takes a twentieth
-of the memory of the full image; the PC's renderers unpack it. Covers are looked for and made on a thread of the
-cache's own, as even looking for a file on a USB drive takes a while: the first time a cover is shown its card has
-the name, and the cover takes its place once found (or made). At most three covers are loaded in a frame, the nearest
+45 KB, kept as a file of its own in `cache\covers\` beside `lumen.xex` (named by a hash of the image's path, and
+holding that path and the image's size and date), and that is what's drawn, as `lumen:cover/<name>`. The console's GPU
+samples DXT1 as it is, so showing a cover is an upload with nothing to decode, and each takes a twentieth of the
+memory of the full image; the PC's renderers unpack it. All of the cache's reading and writing is on a thread of its
+own: looking for a cover's image, reading its texture back or making it. The texture comes to the main thread in
+memory, so showing it costs that a tenth of a millisecond; read there, a cover took 10 to 50 ms on the console while
+the scan used the USB drive. The 96 textures used last are kept in memory, others read again on the thread when
+wanted. The first time a cover is shown its card has the name, and the cover takes its place once found (or made). At most three covers are loaded in a frame, the nearest
 the selection first, the others showing their cards a frame or two longer, so a screenful doesn't stall one. A page
 remade (the games scanned again, say) keeps the covers it found, looking again only for new games, or after X scans
 again or a plugin fetches covers. A cover is made again
 when its file's size or date changes. The log has a line for each one made, with how long reading, decoding,
-resizing and compressing took. `covers.db` only holds what can be made again: deleting it is safe, and one that can't
-be read is made again. Without it, covers are decoded as they're shown.
+resizing, compressing and writing took. `cache\covers\` only holds what can be made again: deleting it is safe, and
+a texture that can't be read is made again. Once the covers asked for at start are found, the cache looks on its
+thread for textures whose images are gone and removes them (`ui: <folder>: <n> covers whose image is gone removed`),
+keeping those whose folder isn't there either, as on a USB drive not plugged in; damaged ones are removed too. An
+older Lumen's `covers.db` is removed. Without the folder, covers are decoded as they're shown.
 
 `tools/fetch_covers.py` fills `covers/` on a PC from XboxUnity's community covers, as archived on archive.org in
 2023, taking the title IDs from a `lumen.db` (copied off the console after Lumen has run there) or the command line:

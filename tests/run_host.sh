@@ -211,9 +211,9 @@ check "the first time, a cover is made in the background" has "ui: alpha: making
 check "it's logged with how long each part took" bash -c "grep -E 'ui: cover .*alpha/cover.png: made from 80x80 in' '$WORK/out' | grep -q 'decode'"
 check "then the cover is drawn in the middle of the row" bash -c "grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
 check "covers are released once another page is on top" has "left over: 0 geometries, 0 textures"
-check "the covers are kept in covers.db" test -s "$WORK/base/covers.db"
+check "the covers are kept in cache/covers" bash -c "ls '$WORK/base/cache/covers/'*.lmc >/dev/null"
 run wait:100 pixel:640,326
-check "the next start draws them from covers.db at once" bash -c "grep -qF 'ui: alpha: lumen:cover/' '$WORK/out' && grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
+check "the next start draws them from cache/covers at once" bash -c "grep -qF 'ui: alpha: lumen:cover/' '$WORK/out' && grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
 touch -d "2020-01-01" "$WORK/base/games/alpha/cover.png"
 run real:600 pixel:1,1
 check "a changed cover file is made again" bash -c "grep -q 'ui: alpha: making ' '$WORK/out' && grep -q 'alpha/cover.png: made from' '$WORK/out'"
@@ -221,9 +221,18 @@ echo "not an image" >"$WORK/base/games/Zeta/cover.png"
 run right real:600 pixel:1,1
 check "a cover that isn't an image is logged, and the card stands in" bash -c "grep -q 'ui: cover .*Zeta/cover.png: ' '$WORK/out' && ! grep -q 'rml: warning' '$WORK/out'"
 rm "$WORK/base/games/Zeta/cover.png"
-echo "this is not a database, just some text that is long enough to look like a header....." >"$WORK/base/covers.db"
+for cached in "$WORK/base/cache/covers/"*.lmc; do
+	echo "this is not a cover, just some text that is long enough to look like a header....." >"$cached"
+done
+echo "an older Lumen's cover cache" >"$WORK/base/covers.db"
 run real:600 pixel:640,326
-check "a damaged covers.db is made again" bash -c "grep -q 'covers.db: .*made again' '$WORK/out' && grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
+check "a damaged cached cover is made again" bash -c "grep -q 'alpha/cover.png: made from' '$WORK/out' && grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
+check "an older Lumen's covers.db is removed" bash -c "grep -q \"covers.db, an older Lumen's cover cache, removed\" '$WORK/out' && test ! -e '$WORK/base/covers.db'"
+check "with every cover's image there, none is removed from the cache" lacks "whose image is gone removed"
+mv "$WORK/base/games/alpha/cover.png" "$WORK/alpha-cover.png"
+run real:600 pixel:1,1
+check "a cover whose image is gone is removed from the cache" bash -c "grep -qE 'covers.: 1 cover whose image is gone removed' '$WORK/out'"
+mv "$WORK/alpha-cover.png" "$WORK/base/games/alpha/cover.png"
 rm "$WORK/base/lumen.ini"
 run start a a wait:300 shot:"$WORK/plugin.png"
 check "a plugin page with a notification draws without errors" bash -c "test -s '$WORK/plugin.png' && ! grep -qE 'rml: (error|warning)' '$WORK/out'"

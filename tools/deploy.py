@@ -2,7 +2,7 @@
 """Sends a build to a console over the network and starts it, rather than on a USB drive: every file of the console
 build's dist/Lumen (lumen.xex last), to Lumen's development server (src/core/lm_dev.h), which runs while dev.txt is
 beside lumen.xex, holding the token this takes; then Lumen starts again, as the new build. The console's lumen.ini,
-lumen.db, covers.db and covers aren't in dist/Lumen, so they're left as they are.
+lumen.db, cache and covers aren't in dist/Lumen, so they're left as they are.
 
   python3 tools/deploy.py 192.168.1.184 --token <dev.txt's token>
 

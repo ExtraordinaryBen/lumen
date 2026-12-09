@@ -1,8 +1,11 @@
 #pragma once
 // The cover cache: each cover image, as found in a game's folder or covers/, made once into a 256x352 DXT1 texture
-// and kept in covers.db beside lumen.xex, so showing it is a read of 45 KB and an upload, with nothing to decode. A
-// thread of its own reads, decodes, resizes and compresses; SQLite is built for one thread, so only the caller's
-// touches the database. covers.db only holds what can be made again: deleting it is safe.
+// and kept as a file of its own in cache/covers/ beside lumen.xex, holding the image's path, size and date so it's
+// made again when the image changes. A thread of its own does all the reading and writing: it looks for each cover's
+// image, reads its texture back (45 KB, with nothing to decode) or makes it (reading, decoding, resizing and
+// compressing), and hands it over in memory, so the caller only uploads it. Read on the caller's thread, a cover took
+// it 10 to 50 ms on the console while the scan used the drive. cache/covers only holds what can be made again:
+// deleting it is safe. Once the covers asked for at start are done, the textures whose images are gone are removed.
 
 #include <condition_variable>
 #include <cstdint>
@@ -13,38 +16,49 @@
 #include <unordered_map>
 #include <vector>
 
-struct sqlite3;
-
 namespace lumen {
 
 class CoverCache {
 public:
 	static constexpr int WIDTH = 256;
 	static constexpr int HEIGHT = 352;
+	// The textures kept in memory, the least recently used let go past it (and read again on the thread if wanted).
+	static constexpr size_t KEEP = 96;
 
 	enum class State { Ready, Pending, Failed };
 
 	~CoverCache();
-	// Opens or makes db_path; base is what relative sources are under. False (logged) when it can't: then every Find
+	// Makes folder (ending in a separator) when it isn't there; base is what relative sources are under, and old a
+	// file an older Lumen kept covers in, removed. False (logged) when the folder can't be made: then every Find
 	// fails, and covers are loaded from their files as they are.
-	bool Open(const std::string& db_path, const std::string& base);
+	bool Open(const std::string& folder, const std::string& base, const std::string& old);
 	void Close();
-	// The cover from the first of sources that's there, each an image file as RmlUi's file interface names it. The
-	// looking is done on the thread too, as each look for a file on a USB drive takes a while. Ready: path is the
-	// texture's, "lumen:cover/<n>", and file the source it's from. Pending: it's being looked for, or made from file;
-	// Pump says when it's done. Failed: none of them is there, or the one that is can't be made (logged).
+	// The cover from the first of sources that's there, each an image file as RmlUi's file interface names it. Ready:
+	// path is the texture's, "lumen:cover/<name>", and file the source it's from. Pending: it's being looked for, read
+	// or made on the thread; Pump says when it's done. Failed: none of them is there, or the one that is can't be made
+	// (logged).
 	State Find(const std::vector<std::string>& sources, std::string& path, std::string& file);
-	// Every lookup forgotten, and every cover not being made, so the next Find looks again: for files that may have
-	// come or changed since.
+	// Every lookup forgotten, so the next Find looks again: for files that may have come or changed since. Textures
+	// whose images haven't changed are kept.
 	void Forget();
-	// Stores what the thread has found and made since the last call; true when any lookup or cover finished.
+	// Takes what the thread has found, read and made since the last call; true when any of it finished.
 	bool Pump();
-	// The bytes of a "lumen:cover/<n>" texture, as UI_DXT1_MAGIC's container (ui_system.h); false when it isn't one.
+	// The bytes of a "lumen:cover/<name>" texture, as UI_DXT1_MAGIC's container (ui_system.h); false when it isn't one.
 	bool Read(const std::string& path, std::vector<unsigned char>& data);
 
 private:
-	// A lookup (key and sources set: the first of sources that's there becomes source), or a cover to make from source.
+	enum class Kind {
+		// The first of sources that's there becomes source, with its texture when the cache has it made from it as it is.
+		Lookup,
+		// source's texture read again, or made when the cache's is gone or out of date.
+		Load,
+		// source's texture made, and kept.
+		Make,
+		// The cache's textures whose images are gone removed.
+		Prune,
+	};
 	struct Job {
+		Kind kind = Kind::Lookup;
 		std::string key;
 		std::vector<std::string> sources;
 		std::string source;
@@ -54,16 +68,24 @@ private:
 	};
 	struct Done {
 		Job job;
-		bool lookup = false;
-		std::vector<unsigned char> blocks;
+		// UI_DXT1_MAGIC's container; empty when there's none.
+		std::vector<unsigned char> texture;
+		bool made = false;
 		std::string error;
-		// Milliseconds reading, decoding, resizing and compressing.
-		double read_ms = 0, decode_ms = 0, resize_ms = 0, compress_ms = 0;
+		// A prune's textures removed as their images are gone, and as they couldn't be read (or were half written).
+		size_t removed = 0, damaged = 0;
+		// Milliseconds reading, decoding, resizing, compressing and writing, for one made.
+		double read_ms = 0, decode_ms = 0, resize_ms = 0, compress_ms = 0, write_ms = 0;
 		int source_width = 0, source_height = 0;
 	};
 	struct Entry {
 		State state = State::Pending;
-		int64_t id = 0;
+		int64_t size = 0;
+		int64_t mtime = 0;
+		std::string file;
+		// Empty while Pending, or once let go.
+		std::vector<unsigned char> texture;
+		uint64_t used = 0;
 	};
 	// A lookup's result: once done, the source found, empty for none.
 	struct Lookup {
@@ -72,26 +94,37 @@ private:
 	};
 
 	void Work();
-	void Look(Job& job) const;
-	static void Make(Done& done);
-	bool Store(const Done& done, int64_t& id);
-	void Found(const Job& job);
+	void Look(Done& done) const;
+	void Make(Done& done) const;
+	void Prune(Done& done) const;
+	bool ReadCached(const Job& job, std::vector<unsigned char>& texture) const;
 	void Queue(Job job);
+	void Took(const Done& done);
+	void Trim();
 	std::string FileOf(const std::string& source) const;
+	std::string CacheFile(const std::string& source) const;
 
-	sqlite3* db = nullptr;
+	std::string folder;
 	std::string base;
+	std::string old;
+	bool open = false;
 	// By source.
 	std::unordered_map<std::string, Entry> entries;
+	// Each texture's name to its source.
+	std::unordered_map<std::string, std::string> names;
 	// By the sources looked through, one per line.
 	std::unordered_map<std::string, Lookup> lookups;
+	uint64_t uses = 0;
 	std::thread worker;
 	std::mutex lock;
 	std::condition_variable wake;
-	// The newest first: covers asked for last are those near the selection.
+	// The newest first: covers asked for last are those near the selection. A prune goes last.
 	std::deque<Job> jobs;
 	std::vector<Done> done;
 	bool stopping = false;
+	// Jobs queued and not yet taken; and whether this run's prune has been queued.
+	size_t outstanding = 0;
+	bool pruned = false;
 };
 
 } // namespace lumen

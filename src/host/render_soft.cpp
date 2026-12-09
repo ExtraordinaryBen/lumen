@@ -1,6 +1,7 @@
 #include "render_soft.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include "ui_system.h"
@@ -186,7 +187,10 @@ Rml::TextureHandle RenderSoft::LoadTexture(Rml::Vector2i& texture_dimensions, co
 	std::vector<Rml::byte> pixels;
 	if (!ui_load_image(source, pixels, texture_dimensions))
 		return 0;
-	return GenerateTexture(pixels, texture_dimensions);
+	const auto start = std::chrono::steady_clock::now();
+	const Rml::TextureHandle texture = GenerateTexture(pixels, texture_dimensions);
+	ui_image_uploaded(source, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+	return texture;
 }
 
 Rml::TextureHandle RenderSoft::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i size)

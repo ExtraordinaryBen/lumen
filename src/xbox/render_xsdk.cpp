@@ -3,6 +3,7 @@
 #include <RmlUi/Core/Log.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 
 #include "lumen_shaders.h"
@@ -266,7 +267,10 @@ Rml::TextureHandle RenderXsdk::LoadTexture(Rml::Vector2i& texture_dimensions, co
 	if (!ui_load_image_native(source, image))
 		return 0;
 	texture_dimensions = image.size;
-	return image.dxt1 ? GenerateDxt1(image) : GenerateTexture(image.data, image.size);
+	const auto start = std::chrono::steady_clock::now();
+	const Rml::TextureHandle texture = image.dxt1 ? GenerateDxt1(image) : GenerateTexture(image.data, image.size);
+	ui_image_uploaded(source, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+	return texture;
 }
 
 // A cover from the cover cache: DXT1 blocks as a .dds file holds them, little-endian 16-bit words, which the upload

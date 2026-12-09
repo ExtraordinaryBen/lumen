@@ -109,7 +109,8 @@ struct Shell::State {
 	std::unique_ptr<UiSystem> system;
 	std::unique_ptr<UiFiles> files;
 	std::unique_ptr<UiFontEngine> fonts;
-	// covers.db; null when it couldn't be opened, and then covers are decoded as they're shown.
+	// The cover cache, in cache/covers; null when its folder couldn't be made, and then covers are decoded as they're
+	// shown.
 	std::unique_ptr<CoverCache> cache;
 	Rml::Context* context = nullptr;
 	Rml::ElementDocument* document = nullptr;
@@ -893,9 +894,9 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 	s.files = std::make_unique<UiFiles>(base);
 	// lumen:icon/<title ID>.png: the title's icon from lumen.db.
 	s.cache = std::make_unique<CoverCache>();
-	if (!s.cache->Open(base + "covers.db", base))
+	if (!s.cache->Open(base + "cache" + lm_sep + "covers" + lm_sep, base, base + "covers.db"))
 		s.cache.reset();
-	// lumen:cover/<n>: a cover's texture from covers.db.
+	// lumen:cover/<name>: a cover's texture from the cover cache.
 	s.files->SetMemorySource([app = &app, &s](const Rml::String& path, std::vector<unsigned char>& data) {
 		if (s.cache && s.cache->Read(path, data))
 			return true;
@@ -949,6 +950,7 @@ void Shell::Update(uint64_t now_ms)
 	const auto ms = [](clock::duration d) { return (unsigned)std::chrono::duration_cast<std::chrono::milliseconds>(d).count(); };
 	const auto start = clock::now();
 	s.loads = 0;
+	ui_image_times = UiImageTimes();
 	s.Sync();
 	const auto synced = clock::now();
 	s.PumpCovers();
@@ -959,18 +961,21 @@ void Shell::Update(uint64_t now_ms)
 	s.Settle();
 	s.AnimateRow(now_ms);
 	const auto settled = clock::now();
+	// The images loaded, in layout, at its end.
 	if (ms(settled - start) >= 100)
-		lm_log("slow frame: the UI took %u ms: the page %u, covers %u, layout %u, scrolling %u", ms(settled - start),
-			ms(synced - start), ms(pumped - synced), ms(laid_out - pumped), ms(settled - laid_out));
+		lm_log("slow frame: the UI took %u ms: the page %u, covers %u, layout %u, scrolling %u%s", ms(settled - start),
+			ms(synced - start), ms(pumped - synced), ms(laid_out - pumped), ms(settled - laid_out),
+			ui_image_times_text().c_str());
 }
 
 void Shell::Render()
 {
 	const auto start = std::chrono::steady_clock::now();
+	ui_image_times = UiImageTimes();
 	state->context->Render();
 	const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 	if (took >= 100)
-		lm_log("slow frame: drawing took %u ms", (unsigned)took);
+		lm_log("slow frame: drawing took %u ms%s", (unsigned)took, ui_image_times_text().c_str());
 }
 
 void Shell::Shutdown()

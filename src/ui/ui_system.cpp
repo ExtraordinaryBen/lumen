@@ -4,6 +4,7 @@
 #include <RmlUi/Core/Log.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -53,6 +54,11 @@ bool ui_path_absolute(const Rml::String& path)
 }
 
 namespace {
+
+double ms_between(std::chrono::steady_clock::time_point start, std::chrono::steady_clock::time_point end)
+{
+	return std::chrono::duration<double, std::milli>(end - start).count();
+}
 
 // A file read from disk, or one made in memory by the memory source.
 struct UiFile {
@@ -268,30 +274,75 @@ void ui_dxt1_to_rgba(const unsigned char* blocks, int width, int height, std::ve
 	}
 }
 
+UiImageTimes ui_image_times;
+
 bool ui_load_image(const Rml::String& path, std::vector<Rml::byte>& pixels, Rml::Vector2i& size)
 {
 	std::vector<unsigned char> data;
-	if (!read_all(path, data))
+	const auto start = std::chrono::steady_clock::now();
+	const bool read = read_all(path, data);
+	const auto decoding = std::chrono::steady_clock::now();
+	ui_image_times.images++;
+	ui_image_times.current_ms = ms_between(start, decoding);
+	ui_image_times.read_ms += ui_image_times.current_ms;
+	if (!read)
 		return false;
-	if (const unsigned char* blocks = dxt1_blocks(data, size)) {
+	bool ok = true;
+	if (const unsigned char* blocks = dxt1_blocks(data, size))
 		ui_dxt1_to_rgba(blocks, size.x, size.y, pixels);
-		return true;
-	}
-	return decode_premultiplied(path, data, pixels, size);
+	else
+		ok = decode_premultiplied(path, data, pixels, size);
+	const double decode_ms = ms_between(decoding, std::chrono::steady_clock::now());
+	ui_image_times.decode_ms += decode_ms;
+	ui_image_times.current_ms += decode_ms;
+	return ok;
 }
 
 bool ui_load_image_native(const Rml::String& path, UiImage& image)
 {
 	std::vector<unsigned char> data;
-	if (!read_all(path, data))
+	const auto start = std::chrono::steady_clock::now();
+	const bool read = read_all(path, data);
+	const auto decoding = std::chrono::steady_clock::now();
+	ui_image_times.images++;
+	ui_image_times.current_ms = ms_between(start, decoding);
+	ui_image_times.read_ms += ui_image_times.current_ms;
+	if (!read)
 		return false;
+	bool ok = true;
 	if (const unsigned char* blocks = dxt1_blocks(data, image.size)) {
 		image.dxt1 = true;
 		image.data.assign(blocks, blocks + (size_t)image.size.x * image.size.y / 2);
-		return true;
+	} else {
+		image.dxt1 = false;
+		ok = decode_premultiplied(path, data, image.data, image.size);
 	}
-	image.dxt1 = false;
-	return decode_premultiplied(path, data, image.data, image.size);
+	const double decode_ms = ms_between(decoding, std::chrono::steady_clock::now());
+	ui_image_times.decode_ms += decode_ms;
+	ui_image_times.current_ms += decode_ms;
+	return ok;
+}
+
+void ui_image_uploaded(const Rml::String& path, double ms)
+{
+	UiImageTimes& t = ui_image_times;
+	t.upload_ms += ms;
+	if (t.current_ms + ms > t.slowest_ms) {
+		t.slowest_ms = t.current_ms + ms;
+		t.slowest = path;
+	}
+	t.current_ms = 0;
+}
+
+std::string ui_image_times_text()
+{
+	const UiImageTimes& t = ui_image_times;
+	if (!t.images)
+		return std::string();
+	char text[512];
+	snprintf(text, sizeof text, "; %u image%s: reading %.0f, decoding %.0f, uploading %.0f, the slowest %s (%.0f)", t.images,
+		t.images == 1 ? "" : "s", t.read_ms, t.decode_ms, t.upload_ms, t.slowest.c_str(), t.slowest_ms);
+	return text;
 }
 
 } // namespace lumen

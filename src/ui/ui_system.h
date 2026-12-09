@@ -54,6 +54,23 @@ struct UiImage {
 };
 bool ui_load_image_native(const Rml::String& path, UiImage& image);
 
+// The images loaded since the shell last cleared it (each frame's update and drawing) and where their time went, for a
+// slow frame's line in the log. The loads above add their reading and decoding, a renderer its upload through
+// ui_image_uploaded. Only the main thread touches it.
+struct UiImageTimes {
+	unsigned images = 0;
+	double read_ms = 0, decode_ms = 0, upload_ms = 0;
+	// The image being loaded: its reading and decoding so far.
+	double current_ms = 0;
+	Rml::String slowest;
+	double slowest_ms = 0;
+};
+extern UiImageTimes ui_image_times;
+// A renderer's texture made of the image just loaded from path, in ms.
+void ui_image_uploaded(const Rml::String& path, double ms);
+// "; 3 images: reading 70, decoding 0, uploading 5, the slowest lumen:cover/6 (40)", or empty for none.
+std::string ui_image_times_text();
+
 // A DXT1 image as the cover cache (ui_covers.h) gives it: UI_DXT1_MAGIC, its width and height as 32-bit little-endian
 // numbers, each a multiple of 4, then its blocks, 8 bytes each, rows of blocks top first.
 constexpr char UI_DXT1_MAGIC[4] = { 'L', 'M', 'C', '1' };

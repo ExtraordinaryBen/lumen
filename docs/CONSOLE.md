@@ -42,7 +42,7 @@ python3 tools/deploy.py <the console's address> --token sesame42
 ```
 
 sends every file of `build/xbox/dist/Lumen` (lumen.xex last) and starts Lumen again as the new build, in a few seconds.
-`lumen.ini`, `lumen.db`, `covers.db` and `covers\` aren't in the build, so they stay as they are. As `lumen.xex` can't be
+`lumen.ini`, `lumen.db`, `cache\` and `covers\` aren't in the build, so they stay as they are. As `lumen.xex` can't be
 replaced while it runs, the new one comes as `lumen-update.xex`: started, it copies itself over `lumen.xex` and starts
 that, and the next start removes it. One that came while Lumen was left running and was started from the dashboard
 instead is started then. The server writes only in Lumen's folder, and only for a request carrying the token, but
@@ -76,7 +76,8 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    the games `lumen.db` had, that line ends `; none changed`, and nothing is saved or shown again. A frame of 100 ms or
    more logs where its time went: `slow frame: the core took ...` (buttons, the scan, Game Share, files and music,
    plugins, the menu), `slow frame: the UI took ...` (the page, covers, layout, scrolling) or `slow frame: drawing
-   took ...`. Send those lines: they say what holds the first frames up.
+   took ...`; a frame that loaded images ends with how many, their reading, decoding and uploading, and the slowest.
+   Send those lines: they say what holds the first frames up.
    While it loads, the screen shows "Lumen" in teal over the page's dark blue, with "Finding your games and
    plugins..." and then "Loading the screen..." under it, and the log a `start:` line for each. Say how long each
    showed, and what the screen showed before the banner.
@@ -119,9 +120,9 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    card with their name (and their icon, for homebrew whose `.xex` has one). The log has a `ui: <folder>: ...` line
    per game saying where its cover came from. Scrolling through a long list should stay smooth.
    - The first time, each cover shows as a card with the name, then turns into the cover a moment later, and the log
-     has `ui: cover <file>: made from <w>x<h> in <ms> ms (read ..., decode ..., resize ..., compress ...)` for it.
-     Send those lines: they're what making covers costs on the console. The next time, covers show at once, from
-     `covers.db`.
+     has `ui: cover <file>: made from <w>x<h> in <ms> ms (read ..., decode ..., resize ..., compress ..., write ...)`
+     for it. Send those lines: they're what making covers costs on the console. The next time, covers show at once,
+     from `cache\covers\`.
 6. **Launching.** Choose a game: it starts. Afterwards the console returns to your dashboard. Try one of each kind
    you have: a folder game, a Games on Demand one, an arcade one and an original Xbox one. A package is started as
    the dashboard starts one, through XAM's export 0x257 with the package's kernel path and `default.xex` (or
