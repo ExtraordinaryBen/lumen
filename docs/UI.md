@@ -254,9 +254,14 @@ why.
 
 - **Drawn:** solid colours, borders, rounded corners, images (PNG, JPEG, TGA, BMP), transforms and transitions, all
   anti-aliased.
-- **Not drawn yet:** gradients and other `decorator: shader(…)`s, `box-shadow`, `filter`, `backdrop-filter`,
-  `mask-image`. These need RmlUi's optional render functions: clip masks, layers and shaders. Clip masks also clip a
-  transformed element's overflow; without them, overflow inside a scaled element isn't clipped.
+- **Gradients:** `linear-gradient`, `radial-gradient` and `conic-gradient` decorators and their repeating forms, up
+  to 8 colour stops, drawn as RmlUi's GL3 renderer draws them (src/ui/ui_system.cpp's `UiGradient`). The console
+  draws them in a pixel shader (`src/xbox/rml_gradient.frag`, its 8 stops written out and `atan` a polynomial, as
+  xsdk's shader compiler takes neither loops of data nor two-argument `atan`); the software renderer per pixel; SDL's
+  window per vertex, exact for two stops over a rectangle.
+- **Not drawn yet:** other `decorator: shader(…)`s, `box-shadow`, `filter`, `backdrop-filter`, `mask-image`. These
+  need RmlUi's optional render functions: clip masks and layers. Clip masks also clip a transformed element's overflow
+  and a cover's image to its rounded corners; without them, overflow inside a scaled element isn't clipped.
 - **Fonts:**
   - No font effects (`font-effect: shadow/glow/outline`).
   - Kerning comes only from the font's `kern` and GPOS pair tables. There's no shaping, so no complex scripts.

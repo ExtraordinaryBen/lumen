@@ -1,10 +1,12 @@
 #include "ui_system.h"
 
 #include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/DecorationTypes.h>
 #include <RmlUi/Core/Log.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -343,6 +345,90 @@ std::string ui_image_times_text()
 	snprintf(text, sizeof text, "; %u image%s: reading %.0f, decoding %.0f, uploading %.0f, the slowest %s (%.0f)", t.images,
 		t.images == 1 ? "" : "s", t.read_ms, t.decode_ms, t.upload_ms, t.slowest.c_str(), t.slowest_ms);
 	return text;
+}
+
+bool ui_gradient_compile(const Rml::String& name, const Rml::Dictionary& parameters, UiGradient& gradient)
+{
+	const bool repeating = Rml::Get(parameters, "repeating", false);
+	if (name == "linear-gradient") {
+		gradient.kind = repeating ? UiGradient::REPEATING_LINEAR : UiGradient::LINEAR;
+		gradient.p = Rml::Get(parameters, "p0", Rml::Vector2f(0.0f));
+		gradient.v = Rml::Get(parameters, "p1", Rml::Vector2f(0.0f)) - gradient.p;
+	} else if (name == "radial-gradient") {
+		gradient.kind = repeating ? UiGradient::REPEATING_RADIAL : UiGradient::RADIAL;
+		gradient.p = Rml::Get(parameters, "center", Rml::Vector2f(0.0f));
+		gradient.v = Rml::Vector2f(1.0f) / Rml::Get(parameters, "radius", Rml::Vector2f(1.0f));
+	} else if (name == "conic-gradient") {
+		gradient.kind = repeating ? UiGradient::REPEATING_CONIC : UiGradient::CONIC;
+		gradient.p = Rml::Get(parameters, "center", Rml::Vector2f(0.0f));
+		const float angle = Rml::Get(parameters, "angle", 0.0f);
+		gradient.v = Rml::Vector2f(std::cos(angle), std::sin(angle));
+	} else {
+		static bool said = false;
+		if (!said)
+			lm_log("ui: the renderer draws gradients, not the shader \"%s\"", name.c_str());
+		said = true;
+		return false;
+	}
+	auto it = parameters.find("color_stop_list");
+	if (it == parameters.end() || it->second.GetType() != Rml::Variant::COLORSTOPLIST)
+		return false;
+	const Rml::ColorStopList& list = it->second.GetReference<Rml::ColorStopList>();
+	gradient.stops = std::min((int)list.size(), UiGradient::MAX_STOPS);
+	if (gradient.stops == 0)
+		return false;
+	bool one_colour = true;
+	for (int i = 0; i < gradient.stops; i++) {
+		gradient.positions[i] = list[(size_t)i].position.number;
+		for (int c = 0; c < 4; c++)
+			gradient.colours[i][c] = list[(size_t)i].color[c] / 255.0f;
+		one_colour = one_colour && list[(size_t)i].color == list[0].color;
+	}
+	// The same colour all the way, as the background is until Background, bottom is set: one stop, nothing to work out.
+	if (one_colour)
+		gradient.stops = 1;
+	return true;
+}
+
+void ui_gradient_colour(const UiGradient& g, Rml::Vector2f point, float out[4])
+{
+	if (g.stops == 1) {
+		std::copy(g.colours[0], g.colours[0] + 4, out);
+		return;
+	}
+	const Rml::Vector2f d = point - g.p;
+	float t = 0.0f;
+	switch (g.kind) {
+	case UiGradient::LINEAR:
+	case UiGradient::REPEATING_LINEAR: {
+		const float length = g.v.x * g.v.x + g.v.y * g.v.y;
+		t = length > 0.0f ? (g.v.x * d.x + g.v.y * d.y) / length : 0.0f;
+		break;
+	}
+	case UiGradient::RADIAL:
+	case UiGradient::REPEATING_RADIAL:
+		t = std::sqrt(g.v.x * d.x * g.v.x * d.x + g.v.y * d.y * g.v.y * d.y);
+		break;
+	default: {
+		const float x = g.v.x * d.x + g.v.y * d.y, y = -g.v.y * d.x + g.v.x * d.y;
+		t = 0.5f + std::atan2(-x, y) / (2.0f * 3.14159265f);
+		break;
+	}
+	}
+	if (g.kind >= UiGradient::REPEATING_LINEAR) {
+		const float t0 = g.positions[0], span = g.positions[g.stops - 1] - t0;
+		if (span > 0.0f)
+			t = t0 + (t - t0) - span * std::floor((t - t0) / span);
+	}
+	// Each stop eased into from the last, as smoothstep does.
+	std::copy(g.colours[0], g.colours[0] + 4, out);
+	for (int i = 1; i < g.stops; i++) {
+		const float a = g.positions[i - 1], b = g.positions[i];
+		float k = b > a ? std::clamp((t - a) / (b - a), 0.0f, 1.0f) : (t < a ? 0.0f : 1.0f);
+		k = k * k * (3.0f - 2.0f * k);
+		for (int c = 0; c < 4; c++)
+			out[c] += (g.colours[i][c] - out[c]) * k;
+	}
 }
 
 } // namespace lumen

@@ -82,6 +82,8 @@ bool RenderXsdk::Open(uint32_t target_width, uint32_t target_height)
 	if (NT_SUCCESS(status))
 		status = xsdk_shader_load(&pixel_shader, rml_frag.container, rml_frag.container_bytes);
 	if (NT_SUCCESS(status))
+		status = xsdk_shader_load(&gradient_shader, rml_gradient_frag.container, rml_gradient_frag.container_bytes);
+	if (NT_SUCCESS(status))
 		status = xsdk_shader_set_vertex_layout(&vertex_shader, layout, sizeof layout / sizeof layout[0], strides);
 	if (!NT_SUCCESS(status)) {
 		lm_log("render: loading the shaders failed: 0x%08X", (unsigned)status);
@@ -173,6 +175,7 @@ void RenderXsdk::Begin()
 	xsdk_gpu_set_shaders(&vertex_shader, &pixel_shader);
 	xsdk_built_shader_set_literals(&rml_vert);
 	xsdk_built_shader_set_literals(&rml_frag);
+	gradient_set = false;
 	xsdk_gpu_set_blend(&blend);
 	scissor_on = false;
 	ApplyScissor();
@@ -225,21 +228,39 @@ void RenderXsdk::ReleaseGeometry(Rml::CompiledGeometryHandle handle)
 	delete reinterpret_cast<Geometry*>(handle);
 }
 
+void RenderXsdk::UseGradient(bool gradient)
+{
+	if (gradient == gradient_set)
+		return;
+	gradient_set = gradient;
+	xsdk_gpu_set_shaders(&vertex_shader, gradient ? &gradient_shader : &pixel_shader);
+	xsdk_built_shader_set_literals(&rml_vert);
+	xsdk_built_shader_set_literals(gradient ? &rml_gradient_frag : &rml_frag);
+}
+
 void RenderXsdk::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation, Rml::TextureHandle texture_handle)
+{
+	UseGradient(false);
+	const Texture* texture = texture_handle ? reinterpret_cast<const Texture*>(texture_handle) : white;
+	xsdk_gpu_set_texture(RML_FRAG_SAMPLER_0_0, &texture->texture, &sampler);
+	Draw(handle, translation);
+}
+
+bool RenderXsdk::Draw(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation)
 {
 	const Geometry& geometry = *reinterpret_cast<const Geometry*>(handle);
 	if (geometry.index_count == 0)
-		return;
+		return false;
 	const uint32_t vertex_bytes = (uint32_t)geometry.vertices.size() * STRIDE_BYTES;
 	const uint32_t index_bytes = (uint32_t)geometry.indices.size() * 4;
 	if (!in_frame || !geometry.drawable || slot_used + vertex_bytes + index_bytes > SLOT_BYTES) {
 		if (skipped++ == 0)
 			lm_log("render: a draw was skipped (%u vertices; %u of the frame's %u bytes used)", (unsigned)geometry.vertices.size(),
 				(unsigned)slot_used, (unsigned)SLOT_BYTES);
-		return;
+		return false;
 	}
 	if (scissor_on && (scissor.Width() <= 0 || scissor.Height() <= 0))
-		return;
+		return false;
 	volatile uint32_t* const base = slots[slot].memory;
 	volatile uint32_t* const vertices = base + slot_used / 4;
 	volatile uint32_t* const indices = vertices + vertex_bytes / 4;
@@ -254,11 +275,53 @@ void RenderXsdk::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2
 	constants[16] = translation.x;
 	constants[17] = translation.y;
 	xsdk_gpu_set_vertex_constants(RML_VERT_PUSH, constants, RML_VERT_PUSH_REGISTERS);
-	const Texture* texture = texture_handle ? reinterpret_cast<const Texture*>(texture_handle) : white;
-	xsdk_gpu_set_texture(RML_FRAG_SAMPLER_0_0, &texture->texture, &sampler);
 	xsdk_gpu_set_vertices(0, vertices_address, vertex_bytes);
 	xsdk_gpu_draw_indexed(XSDK_PRIMITIVE_TRIANGLE_LIST, vertices_address + vertex_bytes, geometry.index_count, false);
 	frame_draws++;
+	return true;
+}
+
+// A gradient as rml_gradient.frag's constants take it: the points, the kind, 8 stops' positions, then their colours,
+// the stops past the last far past the end with its colour.
+struct GradientConstants {
+	float values[RML_GRADIENT_FRAG_PUSH_REGISTERS * 4];
+};
+
+Rml::CompiledShaderHandle RenderXsdk::CompileShader(const Rml::String& name, const Rml::Dictionary& parameters)
+{
+	UiGradient g;
+	if (!ui_gradient_compile(name, parameters, g))
+		return 0;
+	auto* out = new GradientConstants();
+	float* v = out->values;
+	v[0] = g.p.x;
+	v[1] = g.p.y;
+	v[2] = g.v.x;
+	v[3] = g.v.y;
+	v[4] = (float)(g.kind % 3);
+	v[5] = g.kind >= UiGradient::REPEATING_LINEAR ? 1.0f : 0.0f;
+	v[6] = g.positions[0];
+	v[7] = g.positions[g.stops - 1];
+	for (int i = 0; i < UiGradient::MAX_STOPS; i++) {
+		const int stop = std::min(i, g.stops - 1);
+		v[8 + i] = i < g.stops ? g.positions[i] : 1e6f * (float)(i + 1);
+		memcpy(&v[16 + i * 4], g.colours[stop], sizeof g.colours[stop]);
+	}
+	return reinterpret_cast<Rml::CompiledShaderHandle>(out);
+}
+
+void RenderXsdk::RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
+	Rml::TextureHandle)
+{
+	UseGradient(true);
+	xsdk_gpu_set_pixel_constants(RML_GRADIENT_FRAG_PUSH, reinterpret_cast<const GradientConstants*>(shader)->values,
+		RML_GRADIENT_FRAG_PUSH_REGISTERS);
+	Draw(geometry, translation);
+}
+
+void RenderXsdk::ReleaseShader(Rml::CompiledShaderHandle shader)
+{
+	delete reinterpret_cast<GradientConstants*>(shader);
 }
 
 Rml::TextureHandle RenderXsdk::LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String& source)

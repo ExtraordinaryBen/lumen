@@ -14,7 +14,8 @@ Settings > Theme changes the palette on screen, each change shown at once (src/c
 
 - **Presets**: whole palettes. Lumen (the stylesheet's own), Midnight, Ember, Forest, Grape, Rose, Graphite, Daylight,
   Paper and High contrast. Each is a background, text and an accent; the other colours are worked out from those,
-  the disc and the buttons' colours kept. The one in use says so, and Settings shows its name, or Custom.
+  the disc and the buttons' colours kept. The one in use says so, and Settings shows its name, or Custom. A preset's
+  background is one colour; "Background, bottom" then fades it into another, for a gradient background.
 - **Each colour**, its swatch and code beside it, opens the colour picker:
 
 | Row | |
@@ -57,6 +58,7 @@ nothing else.
 | Variable | Default | Colours |
 | --- | --- | --- |
 | `--background` | `#0e1420` | the screen |
+| `--background-end` | `#0e1420` | the screen's bottom: the background fades into it from the top, so set apart from `--background` it makes a gradient; the same colour for none (Settings > Theme, "Background, bottom") |
 | `--text` | `#dfe6ee` | text, the clock, the page you're on in the path |
 | `--text-dim` | `#8a97a8` | the path's other pages, rows' details, an empty page's text |
 | `--text-soft` | `#a9b6c6` | the footer's hints, "6 of 16" under the covers |
@@ -86,9 +88,12 @@ Everything after the palette is free to change, within what the renderers draw a
   that size. `body`'s padding (36dp top and bottom, 64dp at the sides) keeps everything inside a TV's title-safe
   area: keep text inside it.
 - **Read from a sofa.** Text under 18dp is hard to read on a TV, and thin text on a busy cover harder still.
-- **What's drawn:** solid colours, borders, rounded corners, images, transforms and transitions. Gradients,
-  `box-shadow`, `filter`, `mask-image` and font effects are not, on either renderer; docs/UI.md, "Limits". A rule
-  using one is ignored rather than failing, so it's easy to miss: check on screen.
+- **What's drawn:** solid colours, gradients (`decorator: linear-gradient`, `radial-gradient`, `conic-gradient` and
+  their repeating forms, up to 8 colour stops, `var()` colours included), borders, rounded corners, images,
+  transforms and transitions, all anti-aliased. `box-shadow`, `filter`, `mask-image` and font effects are not, on
+  either renderer; docs/UI.md, "Limits". A rule using one is ignored rather than failing, so it's easy to miss: check
+  on screen. The look's bevels are see-through gradients drawn over an element's colour (a white sheen at the top, a
+  shadow at the bottom), so they suit any theme colour: `.button`, `.row.selected` and `.blank` have them.
 - **The cover row** (`#cover-row`) must keep `overflow: hidden`, as the code scrolls it itself to ease the selected
   cover to the middle. Its side padding is what lets the first and last covers reach the middle. Covers' size and
   spacing (`.cell`) are free: the code measures them.

@@ -1,10 +1,13 @@
 /* Lumen's look. RmlUi has no built-in stylesheet, so block elements are declared here. Sizes are for 1280x720,
-   inside the title-safe area. Only what Lumen's renderers draw: solid colours, borders, rounded corners, images,
-   transforms and transitions; no gradients, shadows or filters (docs/UI.md). */
+   inside the title-safe area. Only what Lumen's renderers draw: solid colours, gradients (linear, radial and conic
+   decorators), borders, rounded corners, images, transforms and transitions, anti-aliased; no shadows or filters
+   (docs/UI.md). */
 
 /* The palette. A theme can change only these and keep the layout; docs/THEMES.md says what each colours. */
 body {
 	--background: #0e1420;
+	/* The background fades to this at the bottom; the same colour for none. */
+	--background-end: #0e1420;
 	--text: #dfe6ee;
 	--text-dim: #8a97a8;
 	--text-soft: #a9b6c6;
@@ -38,6 +41,7 @@ body {
 	padding: 36dp 64dp;
 	box-sizing: border-box;
 	background-color: var(--background);
+	decorator: linear-gradient(180deg, var(--background), var(--background-end));
 	color: var(--text);
 	font-family: LatoLatin;
 	font-size: 22dp;
@@ -147,6 +151,8 @@ body {
 
 .row.selected {
 	background-color: var(--accent);
+	/* A bevel over any accent: lighter at the top, a little darker at the bottom. */
+	decorator: linear-gradient(180deg, #ffffff2e, #ffffff00 55%, #00000024);
 	color: var(--on-accent);
 }
 
@@ -339,6 +345,8 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	padding: 64dp 12dp 0;
 	border-top: 6dp var(--accent);
 	border-radius: 4dp;
+	/* Lit from above, over the surface behind it. */
+	decorator: linear-gradient(180deg, #ffffff0d, #00000033);
 	text-align: center;
 	font-size: 22dp;
 	font-weight: bold;
@@ -427,6 +435,8 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	padding: 0 8dp;
 	margin: 0 6dp 0 18dp;
 	border-radius: 10dp;
+	/* A bevel over the button's colour, as on the controller's. */
+	decorator: linear-gradient(180deg, #ffffff59, #ffffff00 55%, #00000033);
 	color: var(--on-accent);
 	font-weight: bold;
 }

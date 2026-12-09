@@ -34,6 +34,11 @@ public:
 	void EnableScissorRegion(bool enable) override;
 	void SetScissorRegion(Rml::Rectanglei region) override;
 	void SetTransform(const Rml::Matrix4f* transform) override;
+	// Gradients (ui_system.h), drawn over the geometry's texture coordinates.
+	Rml::CompiledShaderHandle CompileShader(const Rml::String& name, const Rml::Dictionary& parameters) override;
+	void RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
+		Rml::TextureHandle texture) override;
+	void ReleaseShader(Rml::CompiledShaderHandle shader) override;
 
 private:
 	static constexpr int SAMPLES = 4;
@@ -44,6 +49,8 @@ private:
 	Rml::Rectanglei scissor;
 	bool transform_on = false;
 	Rml::Matrix4f transform;
+	// The gradient the draw under way is shaded with, during RenderShader.
+	const struct UiGradient* shading = nullptr;
 	size_t geometry_count = 0;
 	size_t texture_count = 0;
 };

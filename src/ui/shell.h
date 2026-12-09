@@ -18,6 +18,7 @@ namespace lumen {
 class Shell {
 public:
 	Shell();
+	// Stops the cover cache's thread but leaves RmlUi as it is: call Shutdown first to tear it down (shell.cpp says why).
 	~Shell();
 
 	// Starts RmlUi on the renderer and loads the page from Lumen's folder, the app's base; false (with the reason

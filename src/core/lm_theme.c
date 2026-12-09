@@ -16,6 +16,7 @@ static const struct {
 	uint32_t lumen;
 } COLORS[LM_THEME_COLORS] = {
 	{ "background", "Background", 0x0e1420ff },
+	{ "background-end", "Background, bottom", 0x0e1420ff },
 	{ "text", "Text", 0xdfe6eeff },
 	{ "text-dim", "Dim text", 0x8a97a8ff },
 	{ "text-soft", "Hints' text", 0xa9b6c6ff },
@@ -40,7 +41,7 @@ static const struct {
 };
 
 enum {
-	C_BACKGROUND, C_TEXT, C_TEXT_DIM, C_TEXT_SOFT, C_TEXT_FAINT, C_ACCENT, C_ACCENT_SOFT, C_ON_ACCENT, C_DISC, C_DISC_DIM,
+	C_BACKGROUND, C_BACKGROUND_END, C_TEXT, C_TEXT_DIM, C_TEXT_SOFT, C_TEXT_FAINT, C_ACCENT, C_ACCENT_SOFT, C_ON_ACCENT, C_DISC, C_DISC_DIM,
 	C_SURFACE, C_BORDER, C_CARD_TEXT, C_TOAST, C_OVERLAY, C_OVERLAY_TEXT, C_TRACK,
 };
 
@@ -229,6 +230,8 @@ static void derive(const lm_theme *theme, int preset, uint32_t out[LM_THEME_COLO
 		return;
 	const uint32_t bg = PRESETS[preset].background, text = PRESETS[preset].text, accent = PRESETS[preset].accent;
 	out[C_BACKGROUND] = bg;
+	/* A preset's background is one colour; Background, bottom fades it into another. */
+	out[C_BACKGROUND_END] = bg;
 	out[C_TEXT] = text;
 	out[C_TEXT_DIM] = mix(text, bg, 0.42f);
 	out[C_TEXT_SOFT] = mix(text, bg, 0.25f);

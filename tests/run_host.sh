@@ -202,10 +202,10 @@ run start down down down down down down down a b screen
 check "Scan for games, in Settings, scans them again" bash -c "grep -qF 'notify: 2 games found' '$WORK/out'"
 
 # The UI, drawn in software: it starts, draws the selected row in the accent, shows covers, and leaves nothing.
-run wait:300 pixel:600,138 pixel:5,5 pixel:70,64 shot:"$WORK/home.png"
+run wait:300 pixel:600,140 pixel:5,5 pixel:70,64 shot:"$WORK/home.png"
 check "the UI starts" has "ui: RmlUi 6.3, 1280x720"
 check "the logo is drawn, a sphere in the accent" has "pixel 70,64 = FFA3E0D6"
-check "the selected row is drawn in the accent" has "pixel 600,138 = FF4FC3B0"
+check "the selected row is drawn in the accent" has "pixel 600,140 = FF4FC3B0"
 check "the background is drawn" has "pixel 5,5 = FF0E1420"
 check "a screenshot is written" test -s "$WORK/home.png"
 check "no RmlUi errors" lacks "rml: error"
@@ -519,25 +519,30 @@ check "the logo follows the theme's accent" has "pixel 70,64 = FFFFBA9E"
 sed -i '/^theme = accent #ff7a45ff$/d' "$TH/lumen.ini"
 runth start up up up screen a screen
 check "Settings has Theme, its preset beside it" bash -c "grep -qE '^\|> Theme +Lumen' '$WORK/out'"
-check "Theme lists the presets and each colour, from the stylesheet" bash -c "grep -qF 'Settings > Theme' '$WORK/out' && grep -qE 'Presets +Lumen' '$WORK/out' && grep -qE 'Accent +#4fc3b0' '$WORK/out' && grep -qE 'Notifications +#1b2638f0' '$WORK/out'"
-runth start up up up a down down down down down down a right right screen b screen
+check "Theme lists the presets and each colour, from the stylesheet" bash -c "grep -qF 'Settings > Theme' '$WORK/out' && grep -qE 'Presets +Lumen' '$WORK/out' && grep -qE 'Background, bottom +#0e1420' '$WORK/out' && grep -qE 'Accent +#4fc3b0' '$WORK/out' && grep -qE 'Notifications +#1b2638f0' '$WORK/out'"
+# A gradient background: Background, bottom set apart from Background, the page fades from one to the other.
+printf 'theme = background-end #3a1a4aff\n' >>"$TH/lumen.ini"
+runth wait:300 pixel:5,5 pixel:5,360 pixel:5,714
+check "Background, bottom fades the background into it" bash -c "grep -qF 'pixel 5,5 = FF0E1420' '$WORK/out' && grep -qF 'pixel 5,360 = FF241735' '$WORK/out' && grep -qF 'pixel 5,714 = FF3A1A4A' '$WORK/out'"
+sed -i '/^theme = background-end /d' "$TH/lumen.ini"
+runth start up up up a down down down down down down down a right right screen b screen
 check "the picker's hue moves with left and right" bash -c "grep -qF 'Settings > Theme > Accent' '$WORK/out' && grep -qF '‹ 180° ›' '$WORK/out' && grep -qE 'Type a colour code +#50c3c3' '$WORK/out'"
 check "B saves the colour, the scrollbar following the accent" bash -c "grep -qx 'theme = accent #50c3c3ff' '$TH/lumen.ini' && grep -qx 'theme = accent-soft #50c3c3a0' '$TH/lumen.ini' && grep -qx '# mine' '$TH/lumen.ini'"
 check "and Theme shows it, as no preset's" bash -c "grep -qE '^\|> Accent +#50c3c3' '$WORK/out' && grep -qE 'Presets +Custom' '$WORK/out'"
-runth start up up up a down down down down down down a down down down a type:nope a type:#c2562c b screen
+runth start up up up a down down down down down down down a down down down a type:nope a type:#c2562c b screen
 check "a code that isn't a colour is said so" has "notify: Not a colour code: nope"
 check "a typed code sets the colour" bash -c "grep -qE '^\|> Accent +#c2562c' '$WORK/out' && grep -qx 'theme = accent #c2562cff' '$TH/lumen.ini'"
-runth start up up up a down down down down down down a down down down down a b screen
+runth start up up up a down down down down down down down a down down down down a b screen
 check "the picker's default puts a colour back" bash -c "grep -qE '^\|> Accent +#4fc3b0' '$WORK/out' && ! grep -q '^theme = accent ' '$TH/lumen.ini'"
 runth start up up up a a down down down down down down down a screen
 check "a preset sets the whole palette" bash -c "grep -qE '^\|> Daylight +In use' '$WORK/out' && grep -qx 'theme = background #eef1f5ff' '$TH/lumen.ini' && grep -qF 'notify: Theme: Daylight'  '$WORK/out'"
-runth start wait:100 pixel:600,138 pixel:5,5 up up up screen
-check "the next start draws it" bash -c "grep -qF 'pixel 600,138 = FF2A7DE1' '$WORK/out' && grep -qF 'pixel 5,5 = FFEEF1F5' '$WORK/out' && grep -qE '^\|> Theme +Daylight' '$WORK/out'"
+runth start wait:100 pixel:600,140 pixel:5,5 up up up screen
+check "the next start draws it" bash -c "grep -qF 'pixel 600,140 = FF2A7DE1' '$WORK/out' && grep -qF 'pixel 5,5 = FFEEF1F5' '$WORK/out' && grep -qE '^\|> Theme +Daylight' '$WORK/out'"
 check "a theme draws without RmlUi's warnings" bash -c "! grep -qF 'rml: warning' '$WORK/out' && ! grep -qF 'rml: error' '$WORK/out'"
 runth start up up up a a a
 check "Lumen's preset clears the theme lines" bash -c "grep -qx 'theme =' '$TH/lumen.ini' && [ \"\$(grep -c '^theme' '$TH/lumen.ini')\" = 1 ]"
-runth start wait:100 pixel:600,138
-check "and the look is the stylesheet's again" has "pixel 600,138 = FF4FC3B0"
+runth start wait:100 pixel:600,140
+check "and the look is the stylesheet's again" has "pixel 600,140 = FF4FC3B0"
 printf 'theme = nonsense #ffffff\ntheme = text purple\n' >>"$TH/lumen.ini"
 runth start up up up a screen
 check "theme lines it can't use are logged, and the look's colours kept" bash -c "grep -qF 'config: theme = nonsense #ffffff isn'\''t a colour' '$WORK/out' && grep -qF 'config: theme = text purple: not a colour' '$WORK/out' && grep -qE 'Text +#dfe6ee' '$WORK/out'"
@@ -644,8 +649,8 @@ check "A starts the disc's game" has "launched: $DISC/default.xex"
 rundisc real:2500 start down down a screen
 check "System says what's in the drive" bash -c "grep -qE 'Disc drive +an Xbox 360 game, 4D53DD01' '$WORK/out'"
 check "the disc isn't kept in the cache" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(c.execute('select count(*) from games where kind = ?', ('disc',)).fetchone()[0] != 0)\" '$DISCB/lumen.db'"
-rundisc real:2500 wait:100 pixel:600,138
-check "it's highlighted in amber, not teal" has "pixel 600,138 = FFE8A33C"
+rundisc real:2500 wait:100 pixel:600,140
+check "it's highlighted in amber, not teal" has "pixel 600,140 = FFE8A33C"
 rundisc --lua "lumen.after(2500, function() os.remove('$DISC/default.xex') end)" real:5500 screen
 check "taking it out takes it off" bash -c "grep -qF 'notify: The disc in the drive isn' '$WORK/out' && ! awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'Disc Game'"
 rmdir "$DISC"

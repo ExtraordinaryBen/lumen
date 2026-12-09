@@ -10,7 +10,7 @@
  * "theme = <name> #rrggbbaa" lines, one per colour changed; "theme =" alone for none. Colours are 0xRRGGBBAA. */
 
 enum {
-	LM_THEME_COLORS = 22,
+	LM_THEME_COLORS = 23,
 };
 
 typedef struct lm_theme {

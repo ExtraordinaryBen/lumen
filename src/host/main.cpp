@@ -125,6 +125,7 @@ int main(int argc, char** argv)
 			ui = std::make_unique<Ui>();
 			if (!ui->shell.Init(ui->render, WIDTH, HEIGHT, app)) {
 				fprintf(stderr, "lumen_host: the UI didn't start\n");
+				ui->shell.Shutdown();
 				ui.reset();
 				status = 1;
 			}

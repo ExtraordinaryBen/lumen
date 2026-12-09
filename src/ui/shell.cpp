@@ -942,9 +942,13 @@ struct Shell::State {
 
 Shell::Shell() : state(std::make_unique<State>()) {}
 
+// On the console a launch ends Lumen through exit(), which destroys the shell as a static, after the statics made since
+// it (RmlUi's own, made as gradients are first used, among them): RmlUi's teardown then hung, holding every launch and
+// restart. The process ends anyway, so only the cover cache's thread is stopped, finishing a cover being written;
+// Shutdown, called before, tears RmlUi down.
 Shell::~Shell()
 {
-	Shutdown();
+	state->cache.reset();
 }
 
 bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& app)
@@ -1050,7 +1054,7 @@ void Shell::Shutdown()
 	State& s = *state;
 	if (s.initialised)
 		Rml::Shutdown();
-	// Its thread stopped, and covers.db closed.
+	// Its thread stopped.
 	s.cache.reset();
 	s.initialised = false;
 	s.context = nullptr;

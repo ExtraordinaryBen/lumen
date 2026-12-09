@@ -2,8 +2,10 @@
 // What RmlUi needs from Lumen besides drawing and fonts: the clock and log (lm_platform.h), files read from Lumen's
 // folder, and images decoded for the renderers.
 
+#include <RmlUi/Core/Dictionary.h>
 #include <RmlUi/Core/FileInterface.h>
 #include <RmlUi/Core/SystemInterface.h>
+#include <RmlUi/Core/Types.h>
 
 #include <cstdint>
 #include <functional>
@@ -84,6 +86,26 @@ void ui_dxt1_to_rgba(const unsigned char* blocks, int width, int height, std::ve
 // RmlUi's. false with why in error.
 bool ui_decode_rgba(const unsigned char* data, size_t bytes, std::vector<Rml::byte>& rgba, Rml::Vector2i& size,
 	std::string& error);
+
+// A gradient decorator as RmlUi's CompileShader gives it ("linear-gradient", "radial-gradient", "conic-gradient", and
+// their repeating forms), for the renderers: evaluated at a draw's texture coordinate, which RmlUi sets to the point in
+// the element's box, as RmlUi's GL3 renderer does it (Backends/RmlUi_Renderer_GL3.cpp, shader_frag_gradient).
+struct UiGradient {
+	enum Kind { LINEAR, RADIAL, CONIC, REPEATING_LINEAR, REPEATING_RADIAL, REPEATING_CONIC };
+	static constexpr int MAX_STOPS = 8;
+	int kind = LINEAR;
+	// Linear: the start and the vector to the end; radial: the centre and 1 / the radii; conic: the centre and the
+	// starting angle's unit vector.
+	Rml::Vector2f p, v;
+	int stops = 0;
+	float positions[MAX_STOPS] = {};
+	// Premultiplied, 0 to 1.
+	float colours[MAX_STOPS][4] = {};
+};
+// RmlUi's shader name and parameters as a gradient; false (logged once) for any other shader, or none.
+bool ui_gradient_compile(const Rml::String& name, const Rml::Dictionary& parameters, UiGradient& gradient);
+// The gradient's colour at point, premultiplied, 0 to 1.
+void ui_gradient_colour(const UiGradient& gradient, Rml::Vector2f point, float out[4]);
 
 // Whether a path names a drive ("hdd:") or starts with a slash, rather than being under Lumen's folder.
 bool ui_path_absolute(const Rml::String& path);

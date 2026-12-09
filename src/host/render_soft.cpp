@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <memory>
 
 #include "ui_system.h"
 
@@ -193,6 +194,16 @@ void RenderSoft::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2
 					for (int k = 0; k < 4; k++)
 						src[k] *= texel[k];
 				}
+				if (shading && shading->stops > 1) {
+					float shade[4];
+					ui_gradient_colour(*shading, Rml::Vector2f(a.u * la + b.u * lb + c.u * lc, a.v * la + b.v * lb + c.v * lc),
+						shade);
+					for (int k = 0; k < 4; k++)
+						src[k] *= shade[k];
+				} else if (shading) {
+					for (int k = 0; k < 4; k++)
+						src[k] *= shading->colours[0][k];
+				}
 				float* samples = &image[((size_t)y * width + x) * SAMPLES * 4];
 				for (int s = 0; s < SAMPLES; s++) {
 					if (!covered[s])
@@ -247,6 +258,27 @@ void RenderSoft::SetTransform(const Rml::Matrix4f* matrix)
 	transform_on = matrix != nullptr;
 	if (matrix)
 		transform = *matrix;
+}
+
+Rml::CompiledShaderHandle RenderSoft::CompileShader(const Rml::String& name, const Rml::Dictionary& parameters)
+{
+	auto gradient = std::make_unique<UiGradient>();
+	if (!ui_gradient_compile(name, parameters, *gradient))
+		return 0;
+	return reinterpret_cast<Rml::CompiledShaderHandle>(gradient.release());
+}
+
+void RenderSoft::RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
+	Rml::TextureHandle)
+{
+	shading = reinterpret_cast<const UiGradient*>(shader);
+	RenderGeometry(geometry, translation, 0);
+	shading = nullptr;
+}
+
+void RenderSoft::ReleaseShader(Rml::CompiledShaderHandle shader)
+{
+	delete reinterpret_cast<UiGradient*>(shader);
 }
 
 } // namespace lumen

@@ -38,6 +38,12 @@ void RenderSdl::ReleaseGeometry(Rml::CompiledGeometryHandle handle)
 
 void RenderSdl::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation, Rml::TextureHandle texture)
 {
+	Draw(handle, translation, texture, nullptr);
+}
+
+void RenderSdl::Draw(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation, Rml::TextureHandle texture,
+	const UiGradient* gradient)
+{
 	const Geometry& geometry = *reinterpret_cast<const Geometry*>(handle);
 	if (geometry.indices.empty())
 		return;
@@ -51,6 +57,12 @@ void RenderSdl::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f
 		}
 		vertices[i].position = { p.x, p.y };
 		vertices[i].color = { in.colour.red / 255.0f, in.colour.green / 255.0f, in.colour.blue / 255.0f, in.colour.alpha / 255.0f };
+		if (gradient) {
+			float shade[4];
+			ui_gradient_colour(*gradient, in.tex_coord, shade);
+			vertices[i].color = { vertices[i].color.r * shade[0], vertices[i].color.g * shade[1], vertices[i].color.b * shade[2],
+				vertices[i].color.a * shade[3] };
+		}
 		vertices[i].tex_coord = { in.tex_coord.x, in.tex_coord.y };
 	}
 	SDL_SetRenderDrawBlendMode(renderer, blend);
@@ -107,6 +119,26 @@ void RenderSdl::SetTransform(const Rml::Matrix4f* matrix)
 	transform_on = matrix != nullptr;
 	if (matrix)
 		transform = *matrix;
+}
+
+Rml::CompiledShaderHandle RenderSdl::CompileShader(const Rml::String& name, const Rml::Dictionary& parameters)
+{
+	auto* gradient = new UiGradient();
+	if (ui_gradient_compile(name, parameters, *gradient))
+		return reinterpret_cast<Rml::CompiledShaderHandle>(gradient);
+	delete gradient;
+	return 0;
+}
+
+void RenderSdl::RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
+	Rml::TextureHandle)
+{
+	Draw(geometry, translation, 0, reinterpret_cast<const UiGradient*>(shader));
+}
+
+void RenderSdl::ReleaseShader(Rml::CompiledShaderHandle shader)
+{
+	delete reinterpret_cast<UiGradient*>(shader);
 }
 
 } // namespace lumen

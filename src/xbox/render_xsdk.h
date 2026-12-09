@@ -1,7 +1,7 @@
 #pragma once
-// RmlUi's renderer on xsdk's GPU layer: RmlUi's basic rendering (geometry, textures, the scissor) and transforms; no
-// clip masks, layers, filters or shaders, so no gradients, box shadows or filters, and a transformed element's
-// overflow isn't clipped (docs/RMLUI_TRIAL.md).
+// RmlUi's renderer on xsdk's GPU layer: RmlUi's basic rendering (geometry, textures, the scissor), transforms, and
+// gradients (rml_gradient.frag); no clip masks, layers or filters, so no box shadows or filters, and a transformed
+// element's overflow isn't clipped (docs/RMLUI_TRIAL.md).
 //
 // Geometry stays in CPU memory, already in the GPU's vertex format, and each draw copies its vertices and indices into
 // the frame's slot of a ring in GPU memory: xsdk_gpu_alloc gives 64 KB pages, too coarse for RmlUi's many small
@@ -50,6 +50,11 @@ public:
 	void EnableScissorRegion(bool enable) override;
 	void SetScissorRegion(Rml::Rectanglei region) override;
 	void SetTransform(const Rml::Matrix4f* transform) override;
+	// Gradients (ui_system.h), drawn by rml_gradient.frag.
+	Rml::CompiledShaderHandle CompileShader(const Rml::String& name, const Rml::Dictionary& parameters) override;
+	void RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
+		Rml::TextureHandle texture) override;
+	void ReleaseShader(Rml::CompiledShaderHandle shader) override;
 
 private:
 	struct Texture;
@@ -65,12 +70,18 @@ private:
 	};
 
 	void ApplyScissor();
+	// Copies the geometry into the frame's slot and draws it with the shaders set; false when it was skipped.
+	bool Draw(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation);
+	// The texture shader, or the gradient one, set for the draws after.
+	void UseGradient(bool gradient);
 	void FreeTexture(Texture* texture);
 	Rml::TextureHandle GenerateDxt1(const UiImage& image);
 
 	uint32_t width = 0, height = 0;
 	XsdkShader vertex_shader = {};
 	XsdkShader pixel_shader = {};
+	XsdkShader gradient_shader = {};
+	bool gradient_set = false;
 	bool shaders_loaded = false;
 	XsdkSamplerState sampler = {};
 	XsdkBlendState blend = {};

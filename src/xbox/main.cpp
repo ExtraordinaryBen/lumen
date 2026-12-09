@@ -294,9 +294,17 @@ void finish_update()
 
 } // namespace
 
+// Registered first, so run last of exit's handlers and destructors: what comes after is xsdk closing the display and
+// the GPU, then its "exit:" line.
+void exit_logged()
+{
+	lm_log("exit: handlers and destructors done");
+}
+
 int main()
 {
 	lm_log("log: %s", xsdk_log_path() ? xsdk_log_path() : "(none)");
+	atexit(exit_logged);
 	finish_update();
 	NTSTATUS status = xsdk_gpu_open();
 	if (!NT_SUCCESS(status)) {

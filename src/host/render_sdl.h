@@ -28,8 +28,16 @@ public:
 	void EnableScissorRegion(bool enable) override;
 	void SetScissorRegion(Rml::Rectanglei region) override;
 	void SetTransform(const Rml::Matrix4f* transform) override;
+	// Gradients (ui_system.h), as each vertex's colour: exact for a two-stop linear gradient over a rectangle, which is
+	// what the stylesheet uses; SDL's renderer has no pixel shaders for the rest.
+	Rml::CompiledShaderHandle CompileShader(const Rml::String& name, const Rml::Dictionary& parameters) override;
+	void RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
+		Rml::TextureHandle texture) override;
+	void ReleaseShader(Rml::CompiledShaderHandle shader) override;
 
 private:
+	void Draw(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, Rml::TextureHandle texture,
+		const struct UiGradient* gradient);
 	SDL_Renderer* renderer;
 	SDL_BlendMode blend;
 	bool scissor_on = false;

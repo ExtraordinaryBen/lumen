@@ -130,13 +130,16 @@ if(XSDK)
 	target_compile_options(lumen PRIVATE ${WARNINGS})
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
 	# Writes lumen_shaders.h, with rml_vert and rml_frag, which render_xsdk.cpp includes.
-	xsdk_add_shaders(lumen src/xbox/rml.vert src/xbox/rml.frag)
+	xsdk_add_shaders(lumen src/xbox/rml.vert src/xbox/rml.frag src/xbox/rml_gradient.frag)
 	xsdk_add_xex(lumen TITLE_ID 0x4C4D0001 NAME "Lumen" VERSION 0.3.2.0)
 	set(DIST ${CMAKE_BINARY_DIR}/dist/Lumen)
 	set(MAIN_BINARY $<TARGET_FILE_DIR:lumen>/lumen.xex)
 	set(MAIN_TARGET lumen)
 else()
 	add_executable(lumen_host ${CORE_SOURCES} src/host/platform.c src/host/main.cpp src/host/render_soft.cpp)
+	# The software renderer works out every sample of every pixel; unoptimised, a frame took 2 s under the sanitizers,
+	# and the tests draw hundreds.
+	set_source_files_properties(src/host/render_soft.cpp PROPERTIES COMPILE_OPTIONS -O2)
 	target_include_directories(lumen_host PRIVATE src/core src/host)
 	target_link_libraries(lumen_host PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto m ${CMAKE_DL_LIBS})
 	set_target_properties(lumen_host PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
