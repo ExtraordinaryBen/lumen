@@ -9,32 +9,8 @@ local json = require("json").decode
 
 -- Text
 
-local function size(bytes)
-	bytes = bytes or 0
-	if bytes < 1024 then
-		return ("%d B"):format(bytes)
-	elseif bytes < 1024 * 1024 then
-		return ("%.1f KB"):format(bytes / 1024)
-	elseif bytes < 1024 * 1024 * 1024 then
-		return ("%.1f MB"):format(bytes / (1024 * 1024))
-	end
-	return ("%.2f GB"):format(bytes / (1024 * 1024 * 1024))
-end
-
-local function duration(seconds)
-	if not seconds then
-		return "--"
-	elseif seconds < 60 then
-		return ("%ds"):format(seconds)
-	elseif seconds < 3600 then
-		return ("%dm %ds"):format(seconds // 60, seconds % 60)
-	end
-	return ("%dh %dm"):format(seconds // 3600, seconds % 3600 // 60)
-end
-
-local function count(n, word)
-	return ("%d %s%s"):format(n or 0, word, n == 1 and "" or "s")
-end
+local format = require("format")
+local size, duration, count = format.size, format.duration, format.count
 
 local function by_title(games)
 	table.sort(games, function(a, b)
@@ -260,5 +236,7 @@ local function open()
 		return items
 	end)
 end
+
+lumen.about({ description = "Game Share's pages: the games other consoles on the LAN share, downloading them, and what this console shares", version = lumen.version, author = "Lumen" })
 
 lumen.menu("Game Share", open)

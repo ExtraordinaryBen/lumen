@@ -10,6 +10,7 @@
 #include "lm_netgames.h"
 #include "lm_platform.h"
 #include "lm_settings.h"
+#include "lm_system.h"
 
 /* The main screen */
 
@@ -243,7 +244,7 @@ void lm_games_scan(lm_app *app, int notify)
 		app->art_version++;
 	}
 	lm_games_changed(app);
-	lm_app_refresh_system(app);
+	lm_system_refresh(app);
 	if (app->lua)
 		lm_lua_event(app->lua, "library");
 }
@@ -321,7 +322,7 @@ static void finish_scan(lm_app *app)
 	lm_log("library: %u games scanned in %u ms, in the background", (unsigned)app->library.count,
 		(unsigned)(lm_now_ms() - app->scan_started_ms));
 	lm_games_changed(app);
-	lm_app_refresh_system(app);
+	lm_system_refresh(app);
 	if (app->lua)
 		lm_lua_event(app->lua, "library");
 }

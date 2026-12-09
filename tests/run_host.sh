@@ -496,13 +496,17 @@ DEV_PID=$!
 sleep 2
 python3 "$(dirname "$0")/dev_client.py" 49930 wrong "GET /" >"$WORK/dev_wrong"
 python3 "$(dirname "$0")/dev_client.py" 49930 tok3n "GET /" "PUT /../escape.txt x" "PUT //etc/x x" "PUT /a/../b x" \
-	"PUT /odd*name x" "PUT /plugins/new/main.lua hello" "PUT /lumen.xex NEWBUILD" "POST /restart" >"$WORK/dev_ok"
+	"PUT /odd*name x" "PUT /plugins/new/main.lua hello" 'PUT /plugins/added/main.lua lumen.log("here after a reload")' \
+	"POST /reload" >"$WORK/dev_ok"
+sleep 1
+python3 "$(dirname "$0")/dev_client.py" 49930 tok3n "PUT /lumen.xex NEWBUILD" "POST /restart" >>"$WORK/dev_ok"
 wait "$DEV_PID"
 check "the development server refuses a request without dev.txt's token" grep -qx 'GET / 403' "$WORK/dev_wrong"
 check "and answers one with it" grep -qx 'GET / 200' "$WORK/dev_ok"
 check "it writes nothing outside Lumen's folder" bash -c "grep -qx 'PUT /../escape.txt 400' '$WORK/dev_ok' && grep -qx 'PUT //etc/x 400' '$WORK/dev_ok' && grep -qx 'PUT /a/../b 400' '$WORK/dev_ok' && grep -qx 'PUT /odd\*name 400' '$WORK/dev_ok' && [ ! -e '$WORK/escape.txt' ] && [ ! -e '$DEV/b' ]"
 check "it writes a file in its folder, its folders made" bash -c "grep -qx 'PUT /plugins/new/main.lua 200' '$WORK/dev_ok' && [ \"\$(cat '$DEV/plugins/new/main.lua')\" = hello ]"
 check "a new lumen.xex goes in beside the running one" bash -c "[ \"\$(cat '$DEV/lumen-update.xex')\" = NEWBUILD ] && [ \"\$(cat '$DEV/lumen.xex')\" = old ]"
+check "a reload loads the plugins again, one sent since included, without a restart" bash -c "grep -qx 'POST /reload 200' '$WORK/dev_ok' && grep -qF '[added] here after a reload' '$WORK/out' && [ \$(grep -n 'here after a reload' '$WORK/out' | cut -d: -f1) -lt \$(grep -n '^launched:' '$WORK/out' | cut -d: -f1) ]"
 check "and a restart starts it" bash -c "grep -qx 'POST /restart 200' '$WORK/dev_ok' && grep -qF 'launched: $DEV/lumen-update.xex' '$WORK/out'"
 
 # The theme editor: Settings > Theme, third from the bottom of Settings ("start up up up"). Its own folder, with the
@@ -1212,6 +1216,102 @@ fi
 fi
 
 if part main; then
+
+# Writing plugins: values a plugin saves (lumen.store), its own and lasting across starts; what it says of itself
+# (lumen.about) on the Plugins page; json.encode and format; and reloading the plugins from the Plugins page. A folder
+# of its own, so the main one's Settings stay as its tests count them.
+PD="$WORK/plugdev"
+mkdir -p "$PD/plugins/e_store" "$PD/plugins/f_other"
+cp -r "$DIST/lib" "$PD/"
+cat >"$PD/plugins/e_store/main.lua" <<'EOF'
+lumen.about({ description = "Tests the store", version = "2.0", author = "The tests" })
+local loads = lumen.store.get("loads", 0) + 1
+lumen.store.set("loads", loads)
+lumen.log("loads " .. loads)
+lumen.store.set("table", { a = 1, list = { "x", "y" } })
+local t = lumen.store.get("table")
+lumen.log("table " .. t.a .. " " .. t.list[2])
+lumen.store.set("gone", true)
+lumen.store.remove("gone")
+lumen.log("keys " .. table.concat(lumen.store.keys(), ","))
+lumen.log("default " .. tostring(lumen.store.get("missing", "dflt")))
+local ok, err = lumen.store.set("bad", function() end)
+lumen.log("bad " .. tostring(ok) .. " " .. tostring(err))
+lumen.log("json " .. require("json").encode({ b = { 1, 2 }, a = 'q"' }))
+local format = require("format")
+lumen.log("format " .. format.size(2048) .. " " .. format.count(2, "game") .. " " .. format.duration(125))
+lumen.menu("Store test", function() lumen.page({ title = "Store page", items = { "x" } }) end)
+EOF
+cat >"$PD/plugins/f_other/main.lua" <<'EOF'
+lumen.log("other " .. tostring(lumen.store.get("loads", "none")))
+EOF
+runpd() { HOST_BASE="$PD" runlib_base "$@"; }
+runpd screen
+check "lumen.store saves a plugin's values" bash -c "grep -qF '[e_store] loads 1' '$WORK/out' && grep -qF '[e_store] table 1 y' '$WORK/out' && grep -qF '[e_store] keys loads,table' '$WORK/out'"
+check "lumen.store.get gives the default for a key that isn't saved" has "[e_store] default dflt"
+check "lumen.store.set says why for a value JSON can't hold" has "[e_store] bad nil a function can't be written as JSON"
+check "a plugin doesn't see another's saved values" has "[f_other] other none"
+check "json.encode writes JSON, keys sorted" has '[e_store] json {"a":"q\"","b":[1,2]}'
+check "format gives sizes, counts and durations" has "[e_store] format 2.0 KB 2 games 2m 5s"
+runpd start down down a screen down a screen
+check "they last across starts" has "[e_store] loads 2"
+check "the Plugins page has Reload plugins, then each plugin with its version" bash -c "grep -qE '^\|> Reload plugins +2 plugins' '$WORK/out' && grep -qE '^\|  e_store +2.0 · loaded' '$WORK/out'"
+check "A on a plugin shows what lumen.about says of it" bash -c "grep -qF '|All games > Settings > Plugins > e_store' '$WORK/out' && grep -qF 'Tests the store' '$WORK/out' && grep -qE 'By +The tests' '$WORK/out' && grep -qE 'Version +2.0' '$WORK/out'"
+runpd start down down a a screen
+check "Reload plugins loads them again from their files, and says so" bash -c "grep -qF 'plugins: reloading' '$WORK/out' && grep -qF '[e_store] loads 4' '$WORK/out' && grep -qF 'notify: Plugins reloaded: 2' '$WORK/out'"
+check "the Plugins page is filled again after, without RmlUi's complaints" bash -c "grep -qE '^\|> Reload plugins +2 plugins' '$WORK/out' && ! grep -qE 'rml: (warning|error)' '$WORK/out'"
+
+# The walkthrough's plugin (examples/plugins/random_game, docs/PLUGINS.md), as a user would install it: it picks a
+# game, A on "Start it" starts it, and the kind it was limited to lasts across starts.
+RG="$WORK/random_game"
+mkdir -p "$RG/games/alpha" "$RG/games/beta" "$RG/games/gamma" "$RG/plugins"
+touch "$RG/games/alpha/default.xex" "$RG/games/beta/default.xex" "$RG/games/gamma/default.xex"
+cp -r "$DIST/lib" "$RG/"
+cp -r "$(dirname "$0")/../examples/plugins/random_game" "$RG/plugins/"
+printf 'scan = %s/games\n' "$RG" >"$RG/lumen.ini"
+# lumen.ask: a line of text from the keyboard, in a task; a plugin after random_game, so its entry comes second.
+mkdir -p "$RG/plugins/z_ask"
+printf '%s\n' 'lumen.menu("Ask me", function()' '  lumen.spawn(function()' \
+	'    local text, err = lumen.ask("Your name?", "Ben")' '    lumen.notify("answer " .. tostring(text))' \
+	'  end)' 'end)' >"$RG/plugins/z_ask/main.lua"
+runrg() { HOST_BASE="$RG" runlib_base "$@"; }
+runrg start down a type:Lumen screen
+check "lumen.ask gives the text typed" has "notify: answer Lumen"
+runrg start down a type-cancel screen
+check "and nil when it's cancelled" has "notify: answer nil"
+runrg start a screen
+check "the example plugin loads and opens its page" bash -c "grep -qF 'plugin random_game: loaded' '$WORK/out' && grep -qF '|All games > Settings > Random game' '$WORK/out' && grep -qE 'Pick another +3 games' '$WORK/out' && grep -qE 'Kind +Any kind' '$WORK/out'"
+check "it picks one of the games" bash -c "grep -qE '^\|> (alpha|beta|gamma) ' '$WORK/out'"
+runrg start a down down down a screen
+check "A on Kind goes to the next kind, and there's no game of it" bash -c "grep -qE 'Kind +Games on Demand' '$WORK/out' && grep -qE 'Pick another +0 games' '$WORK/out'"
+runrg start a screen
+check "the kind lasts across starts" has "Games on Demand"
+# From Games on Demand, A on Kind three times reaches Folder games, these games' kind: the pick and "Start it" come
+# back, the selection on "Start it".
+runrg start a down a a a a
+check "Start it starts the game picked" bash -c "grep -qE 'launched: $RG/games/(alpha|beta|gamma)/default.xex' '$WORK/out'"
+
+# The cookbook's recipes (docs/PLUGIN_COOKBOOK.md) as plugins, each from the docs as they stand: every one loads, so
+# the docs can't fall behind the API unnoticed. Their pages and the network are tried by hand (the docs say so).
+CB="$WORK/cookbook"
+python3 - "$(dirname "$0")/../docs/PLUGIN_COOKBOOK.md" "$CB" <<'PY'
+import os, re, sys
+text = open(sys.argv[1]).read()
+out = sys.argv[2]
+n = 0
+for block in re.findall(r"```lua\n(.*?)```", text, re.S):
+    if block.startswith("-- plugins\\big_plugin\\util.lua"):
+        open(os.path.join(out, "plugins", "r%02d" % n, "util.lua"), "w").write(block)
+        continue
+    n += 1
+    os.makedirs(os.path.join(out, "plugins", "r%02d" % n))
+    open(os.path.join(out, "plugins", "r%02d" % n, "main.lua"), "w").write(block)
+print(n)
+PY
+cp -r "$DIST/lib" "$CB/"
+printf 'online = no\n' >"$CB/lumen.ini"
+HOST_BASE="$CB" runlib_base wait:100
+check "every recipe in the cookbook loads as a plugin" bash -c "[ \$(grep -c 'plugin r[0-9]*: loaded' '$WORK/out') -eq \$(ls -d '$CB'/plugins/r* | wc -l) ] && ! grep -qE 'plugin r[0-9]*: error' '$WORK/out'"
 
 # LuaSocket, through the bundled netcheck plugin: nothing at start-up, its checks when Network check (after the test
 # plugins' entries in Settings) is opened.

@@ -8,6 +8,30 @@ To change only the colours, there's Settings > Theme on the console (below). For
 folder, copied over Lumen's on the console (`hdd:\Lumen\ui\`, or wherever Lumen is) or into
 `build/host/dist/Lumen/ui/` on a PC.
 
+- [A first theme in ten minutes](#a-first-theme-in-ten-minutes)
+- [The theme editor](#the-theme-editor), on the console
+- [The palette](#the-palette), every colour and what it paints
+- [Gradients and bevels](#gradients-and-bevels)
+- [Recipes](#recipes): a gradient background with a glow, glass panels, glossy buttons, bigger covers, and more
+- [The stylesheet](#the-stylesheet) and [the page](#the-page): what's free to change, and what the code needs
+- [Trying a theme](#trying-a-theme) on a PC
+
+## A first theme in ten minutes
+
+1. **Pick colours on the console.** Settings > Theme: choose a preset to start from, then change any colour with the
+   picker, each change shown at once. Set "Background, bottom" apart from "Background" for a gradient. Your colours
+   are saved in `lumen.ini` as `theme =` lines, and that's a theme already.
+2. **Go further in RCSS.** Copy `ui/shell.rcss` somewhere to work on, and add rules at its end (later rules win):
+   try the [recipes](#recipes) below, one at a time.
+3. **See it on a PC.** Put the file in `build/host/dist/Lumen/ui/` and take a screenshot with `lumen_host`, or drive
+   it in `lumen_sdl`'s window ([Trying a theme](#trying-a-theme)). RmlUi's complaints about a rule it can't use come
+   in the log as `rml: warning:`.
+4. **Put it on the console.** Copy `shell.rcss` over `ui\shell.rcss` beside `lumen.xex` (keep the original), and
+   start Lumen again.
+
+The palette's colours stay the theme editor's to change, so a stylesheet that uses `var(--accent)` and the rest for
+its colours keeps working with every preset.
+
 ## The theme editor
 
 Settings > Theme changes the palette on screen, each change shown at once (src/core/lm_theme.c):
@@ -79,6 +103,106 @@ nothing else.
 | `--button-other` | `#c4cfdc` | LB RB, Start, Back and the d-pad in the hints |
 
 Colours are `#rrggbb` or `#rrggbbaa`. A light theme also needs `--on-accent` and the `--overlay` pair looked at.
+
+## Gradients and bevels
+
+Elements can have gradients as well as solid colours, through RCSS's `decorator` property:
+
+```css
+decorator: linear-gradient(180deg, #ffffff40, #ffffff00);              /* top to bottom */
+decorator: radial-gradient(circle at 50% 0%, #4fc3b030, #4fc3b000 60%);  /* a glow from the top middle */
+decorator: conic-gradient(from 90deg, red, yellow, red);                 /* round a centre */
+```
+
+- **A decorator draws over the element's `background-color`,** and under its text and children. So a gradient of
+  see-through colours on top of a solid colour shades it, whatever that colour is. That's how the look's bevels work:
+  `.button`, `.row.selected` and `.blank` keep their palette colour as the background, with a white sheen fading to
+  a faint shadow drawn over it. A theme's accent or button colours change, and the bevel suits them still.
+- **Several decorators,** separated by commas, are drawn in order, the first on top. The page's own background is
+  `linear-gradient(180deg, var(--background), var(--background-end))` on `body`, which is solid while the two
+  colours are the same.
+- **Colours can be palette variables** (`var(--accent)`), so a gradient follows the theme editor. A colour with
+  alpha (`#rrggbbaa`) is see-through; `#ffffff00` is white at nothing, the usual end of a sheen.
+- **Up to 8 colour stops** a gradient; positions in `%` or lengths. `repeating-linear-gradient` and the other
+  repeating forms work too.
+- **Rounded corners** (`border-radius`) shape the gradient as they shape the background.
+- **Not drawn:** `box-shadow`, `filter` and `mask-image`. A soft edge or a glow can often be had with a gradient
+  instead (a radial one fading to nothing).
+
+## Recipes
+
+Each goes at the end of `shell.rcss`. All of them were tried on a PC, together and alone, without RmlUi complaining.
+
+**A gradient background with a glow.** The palette's two background colours make the gradient; a radial glow of the
+accent at the top lights it from behind the header.
+
+```css
+body {
+	--background: #10142a;
+	--background-end: #2a1440;
+	decorator: radial-gradient(circle at 50% 0%, #4fc3b02e, #4fc3b000 55%),
+		linear-gradient(180deg, var(--background), var(--background-end));
+}
+```
+
+**A glass header.** A rounded panel behind the logo, the path and the clock, lighter at the top.
+
+```css
+#header {
+	padding: 0 14dp;
+	border-radius: 14dp;
+	decorator: linear-gradient(180deg, #ffffff12, #ffffff00);
+}
+```
+
+**Glass notifications.** See-through, so the page shows through them.
+
+```css
+.toast {
+	background-color: #ffffff17;
+	decorator: linear-gradient(180deg, #ffffff1f, #ffffff00);
+}
+```
+
+**Glossy buttons.** A hard edge half way down, as on old-style glossy buttons, over each button's own colour.
+
+```css
+.button {
+	border-radius: 11dp;
+	decorator: linear-gradient(180deg, #ffffff8c, #ffffff26 49%, #ffffff00 51%, #00000040);
+}
+```
+
+**A pill for the selected row,** brighter at its left.
+
+```css
+.row.selected {
+	border-radius: 22dp;
+	decorator: linear-gradient(90deg, #ffffff38, #ffffff00 70%), linear-gradient(180deg, #ffffff20, #00000020);
+}
+```
+
+**Bigger covers.** The selected cover is drawn 1.2 times its size, so the row it's in has to be tall enough for that:
+here 280dp covers, 336dp when selected, in a 360dp row.
+
+```css
+.cell {
+	width: 200dp;
+	height: 280dp;
+}
+
+#cover-row {
+	height: 360dp;
+}
+```
+
+**No bevels.** For a flat look, take the decorators off.
+
+```css
+.button, .row.selected, .blank {
+	decorator: none;
+}
+```
 
 ## The stylesheet
 

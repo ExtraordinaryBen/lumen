@@ -64,6 +64,13 @@ int lm_db_set_shared_ids(lm_db *db, const lm_shared_id *ids, size_t count);
 /* Whether a and b hold the same ids, in any order: for not writing what's kept already. */
 int lm_shared_ids_equal(const lm_shared_id *a, size_t a_count, const lm_shared_id *b, size_t b_count);
 
+/* A plugin's saved value (lumen.store), as the JSON text it was saved as, malloc'd; NULL when there's none. */
+char *lm_db_plugin_value(lm_db *db, const char *plugin, const char *key);
+/* Saves a plugin's value, or removes it when value is NULL; 0 on success. */
+int lm_db_set_plugin_value(lm_db *db, const char *plugin, const char *key, const char *value);
+/* The keys a plugin has saved, malloc'd, each malloc'd; their count, or -1 when they couldn't be read. */
+long lm_db_plugin_keys(lm_db *db, const char *plugin, char ***keys);
+
 /* The game launched last, by the path of the file it launches, for the main screen to start on; 0 when there's one. */
 int lm_db_last_launched(lm_db *db, char *path, size_t path_bytes);
 /* Stores the game launched last; 0 on success. */

@@ -1,48 +1,423 @@
-# Writing plugins
+# Plugins
 
-A plugin is a folder in `plugins\` beside `lumen.xex` with a `main.lua`. Lumen loads every plugin at start-up, in
-name order, each in its own environment: globals a plugin sets stay its own, and it reads the shared ones (Lua's
-libraries, `lumen`, `require`).
+Lumen's plugins are Lua scripts that add to the dashboard: pages of their own in Settings, work in the background, the
+internet, the LAN, the games library and the disc drive. The bundled ones are plugins too: covers and names for your
+games, music CD lookups, Game Share's pages and a network checker are all written against the same API as yours.
 
-`PLUGIN.name` and `PLUGIN.dir` are the plugin's folder name and path.
+This page has everything you need to write one:
 
-Plugins run in Lumen's own thread, between frames. Nothing a plugin does may block for long: wait inside a task
-(`lumen.spawn`) with `lumen.sleep`. A call into a plugin that runs for more than about 200 million Lua instructions
-is stopped with an error, and the dashboard carries on. Errors in a plugin's code are logged with a traceback, shown as
-a notification, and listed on the Plugins page; they never take the dashboard down.
+1. [What a plugin can do](#what-a-plugin-can-do), for ideas.
+2. [Your first plugin](#your-first-plugin), in five minutes.
+3. [Building a real one](#building-a-real-one): a walkthrough, step by step, of a plugin that picks a game for you.
+4. [How plugins run](#how-plugins-run): the few rules that matter.
+5. [Working on a plugin](#working-on-a-plugin): trying it on a PC, sending it to the console, reloading it in seconds.
+6. [The API](#the-api), every call.
 
-## Lua
+[PLUGIN_COOKBOOK.md](PLUGIN_COOKBOOK.md) has recipes to copy: fetching JSON, downloading with progress, settings for
+your plugin, reacting to discs, talking to a PC, and more.
 
-Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` reaches every drive: `game:\`,
-`hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib\` beside `lumen.xex`, which has LuaSocket's and `json` (`require("json").decode(text)`:
-JSON as Lua values, null as nil).
+## What a plugin can do
 
-## The lumen table
+A plugin can:
 
-| Call | What it does |
+- **Add pages.** An entry in Settings that opens a list of your own, whose items do things when chosen, updating
+  while it's open; and ask for text with the on-screen keyboard.
+- **Run in the background.** Tasks that wait, poll and loop without holding up the dashboard; timers that fire every
+  so often.
+- **Reach the internet.** HTTP and HTTPS, with certificates checked, downloads straight to a file, all off the
+  dashboard's thread. DNS lookups that don't block.
+- **Talk on the LAN.** TCP and UDP through LuaSocket, broadcasts included.
+- **Know your games.** The library, each game's name, kind, title ID and path; start one; rename a title; scan again;
+  write covers that show at once.
+- **Follow what happens.** Hear when the library changes, a disc goes in, or the games on the network change.
+- **Read the disc drive.** What's in it, and for a music CD its disc ID and table of contents, to look it up.
+- **Remember things.** Values that last across starts, kept in Lumen's database for you.
+- **Read and write files** on every drive, and make folders.
+- **Go native** when Lua is too slow: C functions in a shared library beside `main.lua` (on a PC for now).
+
+Some ideas, from small to ambitious:
+
+- A **random game picker** (the walkthrough below builds it).
+- **Recently played**, or play time per game, kept with `lumen.store` and shown on a page.
+- **News and updates**: a feed from a site you like, read over HTTPS.
+- **Achievements or game info** from an online database, by title ID.
+- **Wake on LAN** for your PC or NAS, a UDP broadcast away.
+- **A remote control**: a small HTTP server in a task, so a phone on the LAN can browse or start games.
+- **Server status** for your game servers, a TCP connect every minute, a notification when one goes down.
+- **Backups**: copy saves or `lumen.ini` to a USB drive on a schedule.
+- **A clock or weather page** for when the console sits idle.
+- **Your own Game Share UI**, or a different take on covers, as the bundled plugins are only plugins.
+
+## Your first plugin
+
+A plugin is a folder in `plugins\` beside `lumen.xex` with a `main.lua` in it. Make
+`plugins\hello_world\main.lua`:
+
+```lua
+lumen.about({ description = "My first plugin", version = "1.0", author = "You" })
+
+lumen.menu("Hello, world", function()
+	lumen.page({
+		title = "Hello, world",
+		items = {
+			{ label = "Say hello", action = function() lumen.notify("Hello!") end },
+			{ label = "Games", detail = #lumen.games() .. " in the library" },
+			{ label = "Lumen", detail = lumen.version .. " on " .. lumen.platform },
+		},
+	})
+end)
+```
+
+Start Lumen, press Start for Settings, and "Hello, world" is at the top. A on it opens your page; A on "Say hello"
+shows a notification in the corner. Settings > Plugins lists it, with what `lumen.about` says of it.
+
+That's the whole shape of a plugin: code that runs once at start-up and registers what it does (a menu entry here),
+and functions Lumen calls later (when the entry or an item is chosen).
+
+## Building a real one
+
+This builds a plugin that picks a game for you to play, one step at a time. The finished plugin is
+[examples/plugins/random_game/main.lua](../examples/plugins/random_game/main.lua); copy that folder into `plugins\` to
+try it, or follow along from an empty `main.lua`.
+
+### 1. A menu entry and a page
+
+Every plugin with a page starts the same way: an entry in Settings, and a function that opens the page.
+
+```lua
+lumen.about({ description = "Picks a game for you to play", version = "1.0" })
+
+local function open()
+	lumen.page({ title = "Random game", items = { "Nothing yet" } })
+end
+
+lumen.menu("Random game", open)
+```
+
+An item that's only a string is a line of text that A does nothing on.
+
+### 2. The library
+
+`lumen.games()` gives the library as a list of tables, one a game, each with its `name`, `kind`, `path` and more.
+The disc in the drive is in it too, with `kind` `"disc"`; a random pick shouldn't land on it, as it may be gone by
+the time you choose it.
+
+```lua
+local function candidates()
+	local games = {}
+	for _, game in ipairs(lumen.games()) do
+		if game.kind ~= "disc" then
+			games[#games + 1] = game
+		end
+	end
+	return games
+end
+
+local function pick()
+	local games = candidates()
+	if #games == 0 then
+		return nil
+	end
+	return games[math.random(#games)]
+end
+```
+
+### 3. Items that do things
+
+An item with an `action` runs it on A, given the item and the page. `page:set_items` changes what the page shows,
+keeping the selection where it can, so "Pick another" can pick again in place.
+
+```lua
+local function open()
+	local page
+	local game = pick()
+
+	local function items()
+		local list = {}
+		if game then
+			list[#list + 1] = { label = game.name, detail = game.title_id and ("Title " .. game.title_id) or "" }
+			list[#list + 1] = {
+				label = "Start it",
+				action = function()
+					local ok, err = lumen.launch(game.path)
+					if not ok and err then
+						lumen.notify("Can't start " .. game.name .. ": " .. err)
+					end
+				end,
+			}
+		end
+		list[#list + 1] = {
+			label = "Pick another",
+			action = function()
+				game = pick()
+				page:set_items(items())
+			end,
+		}
+		return list
+	end
+
+	page = lumen.page({ title = "Random game", items = items(), empty = "No games to pick from." })
+end
+```
+
+`lumen.launch` ends Lumen and starts the game, so it only comes back when it couldn't, with why.
+
+### 4. Remembering things
+
+`lumen.store` keeps values for your plugin in Lumen's database, so they're still there after Lumen starts again:
+strings, numbers, booleans, and tables of them. Here it keeps the last five picks, so the next pick avoids them:
+
+```lua
+local REMEMBERED = 5
+
+local function pick()
+	local games = candidates()
+	if #games == 0 then
+		return nil
+	end
+	local recent = lumen.store.get("recent", {})   -- {} the first time, when nothing's saved
+	local fresh = {}
+	for _, game in ipairs(games) do
+		local seen = false
+		for _, path in ipairs(recent) do
+			seen = seen or path == game.path
+		end
+		if not seen then
+			fresh[#fresh + 1] = game
+		end
+	end
+	local pool = #fresh > 0 and fresh or games
+	local game = pool[math.random(#pool)]
+	table.insert(recent, 1, game.path)
+	recent[REMEMBERED + 1] = nil
+	lumen.store.set("recent", recent)
+	return game
+end
+```
+
+Each `set` writes to the disk, so save when something changes, not every frame.
+
+### 5. A setting of its own
+
+The finished plugin adds a "Kind" item: A on it goes through Any kind, Games on Demand, Arcade, Original Xbox and
+Folder games, the pick limited to that kind, and the choice saved with `lumen.store` so it lasts. That's the pattern
+for a plugin's own settings: an item whose detail shows the value and whose action moves it on and saves it. See the
+finished file for it, and [PLUGIN_COOKBOOK.md](PLUGIN_COOKBOOK.md), "A settings page for your plugin", for a fuller
+version.
+
+### 6. Trying it
+
+Send it to the console and reload it, without restarting Lumen ([Working on a plugin](#working-on-a-plugin)):
+
+```bash
+python3 tools/deploy.py <console address> --token <dev.txt's token> --plugin examples/plugins/random_game
+```
+
+## How plugins run
+
+**Loading.** Lumen loads every plugin at start-up, in folder-name order, running each `main.lua` once. A plugin
+registers what it does then (menu entries, event handlers, timers) and returns; Lumen calls into it afterwards.
+
+**Its own globals.** Each plugin runs in an environment of its own: globals it sets stay its own, and it reads the
+shared ones (Lua's libraries, `lumen`, `require`). `PLUGIN.name` and `PLUGIN.dir` are its folder's name and path.
+
+**One thread, between frames.** Plugins run on Lumen's own thread, between frames, so nothing a plugin does may take
+long: the screen waits for it. Anything that waits (for time, the network, a file to download) goes in a task
+(`lumen.spawn`), which waits with `lumen.sleep`, `lumen.http`, `lumen.resolve` or `lumen.wait_socket`, the dashboard
+carrying on meanwhile.
+
+```lua
+-- Wrong: holds the whole dashboard up for five seconds.
+local start = lumen.now()
+while lumen.now() - start < 5000 do end
+
+-- Right: waits in a task.
+lumen.spawn(function()
+	lumen.sleep(5000)
+	lumen.notify("Five seconds later")
+end)
+```
+
+**A budget.** A call into the plugins that runs past about 200 million Lua instructions (a few seconds) is stopped
+with an error, so a loop that never ends can't hang the dashboard. The count starts again each time Lumen calls in:
+loading a plugin, an item chosen, an event, and each frame's tasks, which share one count between them. A task that
+does a little each time it wakes never comes near it.
+
+**Errors don't take Lumen down.** An error in a plugin's code is logged with a traceback, shown as a notification,
+and listed on Settings > Plugins, where A on the plugin shows it. The plugin's other callbacks carry on.
+
+**What it leaves.** Plugins' pages close and their tasks stop when the plugins are reloaded or Lumen ends. Starting
+a game ends Lumen, plugins and all; nothing of a plugin runs while a game plays.
+
+## Working on a plugin
+
+**On a PC.** `lumen_host` and `lumen_sdl` run the same core and plugins on a PC (docs/BUILDING.md has how to build
+them). `lumen_sdl` is a window you drive with the keyboard or a gamepad. `lumen_host` takes a script of button presses
+and prints the screen as text, which is quick for trying a change:
+
+```bash
+cd build/host/dist/Lumen
+mkdir -p plugins/my_plugin && cp ~/my_plugin/main.lua plugins/my_plugin/
+../../lumen_host --base . start screen a wait:1500 screen b screen
+```
+
+Steps are `up down left right a b x y lb rb start back`, `wait:<ms>` (time passing, simulated), `real:<ms>` (time
+passing by the clock, for the network), `screen` (the top page as text, with notifications), and `shot:<file.png>`
+(the screen as it would look). Its log, with your plugin's `lumen.log` lines, goes to the terminal. `--lua "<code>"`
+runs a line of Lua first, for poking at the API:
+
+```bash
+../../lumen_host --base . --lua 'for _, g in ipairs(lumen.games()) do print(g.name, g.kind) end'
+```
+
+**On the console, without restarting.** With `dev.txt` beside `lumen.xex` (docs/CONSOLE.md, "Working over the
+network"), `tools/deploy.py` sends a plugin's folder and has Lumen load its plugins afresh, in a second or two:
+
+```bash
+python3 tools/deploy.py 192.168.1.20 --token sesame42 --plugin ~/my_plugin
+```
+
+The folder goes in as `plugins\<its name>`. Settings > Plugins > Reload plugins does the same from the controller,
+for a plugin copied over by hand. With `net_log.txt` set up as well, your plugin's log lines come to the PC as they're
+written.
+
+**When something's wrong:**
+
+- **Settings > Plugins** says whether each plugin loaded, and A on one shows its error.
+- **The log** (`lumen.log` beside `lumen.xex`, or the PC's terminal) has every `lumen.log` line, marked with the
+  plugin's name, and each error with its traceback.
+- **A page that doesn't change**: call `page:set_items` after changing what the items are made from.
+- **The screen freezes for a moment**: something waits outside a task. Move it into `lumen.spawn`.
+- **HTTPS fails everywhere on the console**: its clock is wrong, and certificates are checked against it.
+
+## The API
+
+Everything is in the `lumen` table, plus the libraries in `lib\` (`require("json")`, `require("format")`, LuaSocket).
+
+### Lua itself
+
+Lua 5.4.7 with its standard libraries, except `os.exit` and `os.execute`. `io` reaches every drive: `game:\` (Lumen's
+folder), `hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib\` beside `lumen.xex`.
+
+### About the plugin
+
+| Call | |
 | --- | --- |
+| `PLUGIN.name`, `PLUGIN.dir` | the plugin's folder name and path |
+| `lumen.about{ description, version, author }` | what Settings > Plugins says of it: its version beside its name, and on its own page the description and author. Each is optional |
 | `lumen.version`, `lumen.platform` | `"0.3.2"`; `"xbox360"` or `"host"` |
-| `lumen.sep`, `lumen.base` | the path separator (`\` on the console); Lumen's folder |
+| `lumen.base`, `lumen.sep` | Lumen's folder; the path separator (`\` on the console) |
 | `lumen.join(a, b, ...)` | paths joined with `lumen.sep` |
-| `lumen.log(...)` | a line in the log (`game:\lumen.log`), marked with the plugin's name |
-| `lumen.notify(...)` | a notification on screen for 4 s |
+
+### Saying things
+
+| Call | |
+| --- | --- |
+| `lumen.log(...)` | a line in the log, marked with the plugin's name; values are joined with spaces |
+| `lumen.notify(...)` | a notification in the corner for 4 s |
+
+### Pages
+
+`lumen.page{ title =, items =, empty =, on_back = }` opens a list on top of the current page and returns it.
+
+- **items**: a list. Each is a table, `{ label =, detail =, action = function(item, page) end }`, or a string, which
+  is a label with no action. `detail` shows on the right. A does nothing on an item without an action.
+- **empty**: the text shown when there are no items.
+- **on_back**: `function(page)`, run on B. Return `true` to keep the page open; otherwise it closes.
+
+| Method | |
+| --- | --- |
+| `page:set_items(items)` | replaces the items, keeping the selection where it can |
+| `page:set_title(title)` | |
+| `page:selected()` | the selected item and its index |
+| `page:close()` | |
+| `page:is_open()` | false once B or `close` has taken it off |
+
+### Asking for text
+
+| Call | |
+| --- | --- |
+| `lumen.ask(title, initial, max_bytes)` | inside a task, asks the player for a line of text, the on-screen keyboard on the console over everything with `title` above it and `initial` typed already, up to `max_bytes` (256 by default); returns the text, or nil when it's cancelled. One question at a time, across all plugins: a second gets nil and why |
+
+```lua
+lumen.spawn(function()
+	local name = lumen.ask("What should I call you?", lumen.store.get("name", ""))
+	if name then
+		lumen.store.set("name", name)
+		lumen.notify("Hello, " .. name)
+	end
+end)
+```
+
+### The menu
+
+| Call | |
+| --- | --- |
+| `lumen.menu(label, fn)` | adds an entry to Settings (Start on the games), above Lumen's own; `fn()` runs when it's chosen |
+
+### Tasks and timers
+
+| Call | |
+| --- | --- |
+| `lumen.spawn(fn, ...)` | runs `fn(...)` as a task, a coroutine the dashboard resumes between frames; returns the task |
+| `lumen.sleep(ms)` | inside a task, waits `ms` milliseconds; `lumen.sleep(0)` waits for the next frame |
+| `lumen.every(ms, fn)`, `lumen.after(ms, fn)` | `fn()` every `ms`, or once after `ms`; each returns its task |
+| `lumen.wait_socket(sock, writing, timeout_ms)` | inside a task, waits until a LuaSocket socket can be read (or written); true when ready, false at the timeout |
+| `task:cancel()`, `task:running()` | stops a task; whether it's still going |
 | `lumen.now()` | milliseconds since a fixed point, for timing |
-| `lumen.address()` | the console's IP address, or nil |
+
+### Events
+
+| Call | |
+| --- | --- |
+| `lumen.on(event, fn)` | `fn()` when it happens: `"library"`, the games scanned again; `"disc"`, what's in the disc drive changed; `"network"`, the games on the network changed |
+
+### Saved values
+
+Each plugin's own, kept in `lumen.db` as JSON, lasting across starts. A plugin can't see another's.
+
+| Call | |
+| --- | --- |
+| `lumen.store.get(key, default)` | the value saved under `key`, or `default` (nil if not given) when there's none |
+| `lumen.store.set(key, value)` | saves a string, number, boolean, or a table of them; nil removes it. True, or nil and why (a function, say) |
+| `lumen.store.remove(key)` | |
+| `lumen.store.keys()` | the plugin's keys, sorted |
+
+Each `set` waits for the disk: save when something changes, not every frame.
+
+### Games
+
+| Call | |
+| --- | --- |
 | `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package, or `"disc"` for the game in the disc drive, which comes and goes; `path` is the file `lumen.launch` takes, the `default.xex` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
-| `lumen.network()` | the games on the network that Game Share sees: `{ { name, kind, size, consoles, title_id, gone, here }, ... }`. `kind` is `"folder"`, `"god"`, `"arcade"` or `"xbox"`; `consoles` how many share it; `gone` true for a minute after its console stops sharing it; `here` when this console has it too. `title_id` is missing when it isn't known. Empty while Game Share is off |
+| `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't. While the Guide is open it waits for it to close, as ending under it hangs the console |
 | `lumen.rescan()` | scans the game folders again, as X on the games does, and returns how many games there are now |
-| `lumen.gameshare()` | Game Share's node (docs/GAMESHARE.md): `{ running, state, name, folder, api }`, or nil and why when it's off. `api` is its control API's address (docs/gameshare/API.md); until `running`, `state` says what it's waiting for |
 | `lumen.title(id)` | a title's name from Lumen's database, or nil; `id` is eight hex digits or a number |
 | `lumen.set_title(id, name)` | names a title: stored in `lumen.db`, and the library renamed; true, or nil and why. A name a game's `.xex` or package gives never replaces it |
-| `lumen.list(path)` | a folder: `{ { name, dir = true/false, size }, ... }`, or nil and why |
-| `lumen.mkdir(path)` | makes a folder (its parent must be there); true when it's there, made or as it was, or nil and why |
-| `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't. While the Guide is open it waits for it to close, as ending under it hangs the console |
-| `lumen.setting(key)` | a setting's value as `lumen.ini` has it, `"yes"` for `online`, or nil for a key that isn't one. A plugin fetching from the internet by itself waits while `online` is `"no"` |
-| `lumen.on(event, fn)` | `fn()` when it happens: `"library"`, the games scanned again; `"disc"`, what's in the disc drive changed; `"network"`, the games on the network changed |
+| `lumen.art_changed()` | covers may have changed (a plugin wrote some in `covers\`, as `<title ID>.jpg` or `.png`): the games look for them again |
+
+### The disc drive and music CDs
+
+| Call | |
+| --- | --- |
 | `lumen.disc()` | what's in the disc drive, or nil: `{ kind = "xbox360" \| "xbox" \| "other" \| "audio" }`; a game's `path` and `title_id`; a music CD's `disc_id` (MusicBrainz's), `toc` (as MusicBrainz's `toc` parameter takes it) and `tracks`, and its `album` and `artist` once they're known |
 | `lumen.set_disc_info(disc_id, info)` | a music CD's details, `{ album, artist, year, release, tracks = { titles } }`: kept in `lumen.db` and shown at once, in the games, Music and Now Playing |
-| `lumen.art_changed()` | covers may have changed (a plugin wrote some in `covers\`): the games look for them again |
-| `lumen.menu(label, fn)` | adds an entry to Settings (Start on the games), above Lumen's own; `fn()` runs when it's chosen |
+
+### Game Share
+
+| Call | |
+| --- | --- |
+| `lumen.gameshare()` | Game Share's node (docs/GAMESHARE.md): `{ running, state, name, folder, api }`, or nil and why when it's off. `api` is its control API's address (docs/gameshare/API.md); until `running`, `state` says what it's waiting for |
+| `lumen.network()` | the games on the network that Game Share sees: `{ { name, kind, size, consoles, title_id, gone, here }, ... }`. `kind` is `"folder"`, `"god"`, `"arcade"` or `"xbox"`; `consoles` how many share it; `gone` true for a minute after its console stops sharing it; `here` when this console has it too. `title_id` is missing when it isn't known. Empty while Game Share is off |
+
+### Files and settings
+
+| Call | |
+| --- | --- |
+| `lumen.list(path)` | a folder: `{ { name, dir = true/false, size }, ... }`, or nil and why |
+| `lumen.mkdir(path)` | makes a folder (its parent must be there); true when it's there, made or as it was, or nil and why |
+| `lumen.setting(key)` | a setting's value as `lumen.ini` has it (`"yes"` for `online`), or nil for a key that isn't one. A plugin fetching from the internet by itself waits while `online` is `"no"` |
+| `lumen.address()` | the console's IP address, or nil |
 
 ### HTTP and HTTPS
 
@@ -76,13 +451,14 @@ The response: `status`, `body` (missing with `to`), `headers` (names in lower ca
   roots, and against the console's clock, which has to be right: a wrong date fails every HTTPS request.
 - At most 16 requests run at once, across all plugins. A request whose task ends or is cancelled is dropped.
 - Requests, TLS handshakes included, run on a thread of Lumen's own, so none holds up a frame.
+- Requests send `User-Agent: Lumen/<version>`.
 
 ### Name lookups
 
 `lumen.resolve(name, timeout_ms)`, inside a task, looks a name up through the console's DNS on a thread of its own,
 and returns its IPv4 address as text, or nil and why. It gives up after `timeout_ms`, 10 s by default. Use it rather
 than LuaSocket's lookups, which hold up the whole dashboard while they run, for up to 30 s on the console: look the
-name up, then connect to the address.
+name up, then connect to the address. At most 4 lookups run at once, those given up on included.
 
 ```lua
 local socket = require("socket")
@@ -96,8 +472,49 @@ lumen.spawn(function()
 end)
 ```
 
-At most 4 lookups run at once, those given up on included.
-- Requests send `User-Agent: Lumen/<version>`.
+### Sockets
+
+`require("socket")` is [LuaSocket 3.1](https://lunarmodules.github.io/luasocket/): TCP, UDP, `socket.select`, DNS,
+and the Lua modules (`socket.http`, `socket.url`, `ltn12`, `mime`). On the console:
+
+- **IPv4 only.** `socket.tcp6()` and `socket.udp6()` fail when used.
+- **Use `settimeout(0)` and wait in a task** (`lumen.wait_socket`, or `lumen.sleep` between tries). A blocking call
+  stops the whole dashboard until it returns. `socket.http.request` blocks; use `lumen.http` instead.
+- **Names block.** `socket.dns.toip`, and `connect`, `bind` or `sendto` given a name rather than an address, look it up
+  there and then, holding up the dashboard. Look names up with `lumen.resolve` first.
+- **No reverse DNS.** `socket.dns.tohostname` gives back the address.
+- **No HTTPS** in LuaSocket: `lumen.http` has it.
+- **Loopback:** the console can't bind 127.0.0.1 or its own address; listen on every address (`"*"`) instead.
+
+A task waiting on the network looks like this:
+
+```lua
+local socket = require("socket")
+lumen.spawn(function()
+	local udp = socket.udp()
+	udp:setsockname("*", 49800)
+	udp:settimeout(0)
+	while true do
+		local data, ip, port = udp:receivefrom()
+		if data then
+			lumen.log("from " .. ip .. ": " .. data)
+		else
+			lumen.sleep(50)
+		end
+	end
+end)
+```
+
+### Libraries in lib\
+
+| Module | |
+| --- | --- |
+| `json` | `json.decode(text)`: JSON as Lua values, objects as tables, arrays as sequences, null as nil; nil and why for text that isn't JSON. `json.encode(value)`: a value as JSON text, a table with keys 1 to n an array and any other an object, its keys sorted; nil and why for what JSON can't hold |
+| `format` | text for numbers as Lumen's pages show them: `format.size(bytes)` ("3.1 MB"), `format.duration(seconds)` ("2m 5s", "--" for nil), `format.count(n, word, plural)` ("1 game", "3 games") |
+| `socket`, `socket.http`, `socket.url`, `ltn12`, `mime` | LuaSocket (above) |
+
+A plugin can bring modules of its own: `require` looks in `lib\` only, so put them there, or load them from the
+plugin's folder with `dofile(lumen.join(PLUGIN.dir, "util.lua"))`.
 
 ### Native plugins
 
@@ -127,90 +544,25 @@ and strings) and pushes its results.
 - **On Lumen's thread, outside the instruction budget:** a function that doesn't return holds the dashboard up.
 - **Unloaded as Lumen ends,** each plugin's `unload` run first.
 
-### Pages
+## The bundled plugins
 
-`lumen.page{ title =, items =, empty =, on_back = }` opens a list on top of the current page and returns it.
+Each is a working example of part of the API, worth reading when writing something similar:
 
-- **items**: `{ label =, detail =, action = function(item, page) end }`. A plain string is a label with no action.
-  `detail` shows on the right. A has no effect on items without an action.
-- **empty**: the text shown when there are no items.
-- **on_back**: `function(page)`, run on B. Return `true` to keep the page open; otherwise it closes.
+| Plugin | What it does | Read it for |
+| --- | --- | --- |
+| **hello** | the API in one page: a ticking clock, a notification, a counting task, a count saved across starts | pages that update, timers, `lumen.store` |
+| **netcheck** | Settings > Network check: tests sockets, DNS and HTTPS on the console, `PASS`/`FAIL` for each | sockets in tasks, `lumen.wait_socket`, a page filling in as work goes on |
+| **covers** | a cover for each game without one, and a name for each title nothing else names, from the archive.org copy of XboxUnity's covers (docs/UI.md, "Covers"); "Fetch covers" in Settings shows each title as it goes | `lumen.http` downloads with `to`, `lumen.set_title`, `lumen.art_changed`, events, the `online` setting |
+| **cdinfo** | a music CD's album, artist, year and track titles from MusicBrainz as it goes in, and its cover from the Cover Art Archive (docs/MUSIC.md) | `lumen.disc`, `lumen.set_disc_info`, JSON APIs |
+| **gameshare** | Game Share's pages (docs/GAMESHARE.md): the games other consoles share, downloading one with its progress, the consoles found, this console's shared games | driving a local HTTP API, a live progress page, `format` |
 
-| Method | |
-| --- | --- |
-| `page:set_items(items)` | replaces the items, keeping the selection where it can |
-| `page:set_title(title)` | |
-| `page:selected()` | the selected item and its index |
-| `page:close()` | |
-| `page:is_open()` | false once B or `close` has taken it off |
+And [examples/plugins/random_game](../examples/plugins/random_game/main.lua), the walkthrough's plugin.
 
-### Tasks
+## Sharing a plugin
 
-| Call | |
-| --- | --- |
-| `lumen.spawn(fn, ...)` | runs `fn(...)` as a task, a coroutine the dashboard resumes between frames; returns the task |
-| `lumen.sleep(ms)` | inside a task, waits `ms` milliseconds; `lumen.sleep(0)` waits for the next frame |
-| `lumen.every(ms, fn)`, `lumen.after(ms, fn)` | `fn()` every `ms`, or once after `ms`; return a task |
-| `lumen.wait_socket(sock, writing, timeout_ms)` | inside a task, waits until a LuaSocket socket can be read (or written); true when ready |
-| `task:cancel()`, `task:running()` | |
+A plugin is its folder: zip it, and anyone can drop it into `plugins\`. Say in `lumen.about` what it does and give it
+a version, so people can tell what they have. Keep secrets (API keys, passwords) out of `main.lua`; a plugin that
+needs one can ask for it with a page and keep it with `lumen.store`.
 
-A task waiting on the network looks like this:
-
-```lua
-local socket = require("socket")
-lumen.spawn(function()
-	local udp = socket.udp()
-	udp:setsockname("*", 49800)
-	udp:settimeout(0)
-	while true do
-		local data, ip, port = udp:receivefrom()
-		if data then
-			lumen.log("from " .. ip .. ": " .. data)
-		else
-			lumen.sleep(50)
-		end
-	end
-end)
-```
-
-## Sockets
-
-`require("socket")` is [LuaSocket 3.1](https://lunarmodules.github.io/luasocket/): TCP, UDP, `socket.select`, DNS,
-and the Lua modules (`socket.http`, `socket.url`, `ltn12`, `mime`). On the console:
-
-- **IPv4 only.** `socket.tcp6()` and `socket.udp6()` fail when used.
-- **Use `settimeout(0)` and wait in a task.** A blocking call stops the whole dashboard until it returns.
-  `socket.http.request` blocks; use `lumen.http` instead.
-- **Names block.** `socket.dns.toip`, and `connect`, `bind` or `sendto` given a name rather than an address, look it up
-  there and then, holding up the dashboard. Look names up with `lumen.resolve` first.
-- **No reverse DNS.** `socket.dns.tohostname` gives back the address.
-- **No HTTPS** in LuaSocket: `lumen.http` has it.
-
-## Bundled plugins
-
-- **cdinfo**: a music CD's album, artist, year and track titles from MusicBrainz, by its disc ID, as it goes in, and
-  its cover from the Cover Art Archive (docs/MUSIC.md, "Names and covers"), unless `online` is `no`.
-- **covers**: a cover for each game without one, and a name for each title nothing else names (retail games, whose
-  `.xex` is encrypted), through `lumen.http`, from the archive.org copy of XboxUnity's covers (docs/UI.md, "Covers"):
-  by itself a few seconds after start, after a scan and as a disc goes in, unless `online` is `no`; "Fetch covers" in
-  Settings runs it on a page that shows each title.
-- **gameshare**: Game Share's UI, "Game Share" in Settings (docs/GAMESHARE.md): the games other consoles on the LAN
-  share, downloading one (from every console that has it at once) with its progress, the consoles found, and this
-  console's shared games. Lumen's node does the work; the plugin drives its control API at `lumen.gameshare().api`.
-  A finished download scans the games again (`lumen.rescan`).
-- **hello**: the API in one page: a ticking clock, a notification, a counting task.
-- **netcheck**: tests LuaSocket and `lumen.http` on the console when "Network check" in Settings is opened (not at
-  start-up, as its checks block for a few seconds), showing and logging `PASS`/`FAIL` for each step: UDP broadcast,
-  TCP over loopback and over the LAN address, DNS, and HTTPS (a good certificate, and an expired one refused).
-
-## Trying a plugin on a PC
-
-`lumen_host` runs the same core and plugins on a PC, with a script of button presses and a text picture of the screen:
-
-```bash
-cd build/host/dist/Lumen
-../../lumen_host --base . screen down a screen wait:1500 screen b screen
-```
-
-Steps: `up down left right a b x y lb rb start back`, `wait:<ms>` (simulated time), `screen` (the top page as text),
-and `shot:<file.png>` (the screen as it would look). `lumen_sdl` runs it in a window instead (docs/BUILDING.md).
+To have one bundled with Lumen, open a pull request with it in `plugins\`, a line for it in the table above, and a
+test in `tests/run_host.sh` if it does something the tests can drive on a PC.

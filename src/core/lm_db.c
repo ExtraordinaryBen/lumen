@@ -24,6 +24,12 @@ static const char *const CREATE =
 	"  icon BLOB,"
 	"  updated INTEGER NOT NULL);"
 	"CREATE TABLE IF NOT EXISTS favorites(path TEXT PRIMARY KEY);"
+	/* What plugins save with lumen.store, as JSON text, by plugin and key. */
+	"CREATE TABLE IF NOT EXISTS plugin_data("
+	"  plugin TEXT NOT NULL,"
+	"  key TEXT NOT NULL,"
+	"  value TEXT NOT NULL,"
+	"  PRIMARY KEY(plugin, key));"
 	/* Game Share's ids for the games it shares, by where it found each (lm_shared_id). */
 	"CREATE TABLE IF NOT EXISTS shared("
 	"  dir TEXT NOT NULL,"
@@ -481,4 +487,63 @@ int lm_db_set_shared_ids(lm_db *db, const lm_shared_id *ids, size_t count)
 	if (exec(db, result == 0 ? "COMMIT" : "ROLLBACK") != 0)
 		result = -1;
 	return result;
+}
+
+char *lm_db_plugin_value(lm_db *db, const char *plugin, const char *key)
+{
+	sqlite3_stmt *statement = prepare(db, "SELECT value FROM plugin_data WHERE plugin = ? AND key = ?");
+	if (statement == NULL)
+		return NULL;
+	sqlite3_bind_text(statement, 1, plugin, -1, SQLITE_STATIC);
+	sqlite3_bind_text(statement, 2, key, -1, SQLITE_STATIC);
+	char *value = NULL;
+	if (sqlite3_step(statement) == SQLITE_ROW) {
+		const char *text = (const char *)sqlite3_column_text(statement, 0);
+		value = text ? strdup(text) : NULL;
+	}
+	sqlite3_finalize(statement);
+	return value;
+}
+
+int lm_db_set_plugin_value(lm_db *db, const char *plugin, const char *key, const char *value)
+{
+	sqlite3_stmt *statement = prepare(db, value ?
+		"INSERT INTO plugin_data(plugin, key, value) VALUES(?1, ?2, ?3)"
+		" ON CONFLICT(plugin, key) DO UPDATE SET value = excluded.value" :
+		"DELETE FROM plugin_data WHERE plugin = ?1 AND key = ?2");
+	if (statement == NULL)
+		return -1;
+	sqlite3_bind_text(statement, 1, plugin, -1, SQLITE_STATIC);
+	sqlite3_bind_text(statement, 2, key, -1, SQLITE_STATIC);
+	if (value)
+		sqlite3_bind_text(statement, 3, value, -1, SQLITE_STATIC);
+	const int result = sqlite3_step(statement) == SQLITE_DONE ? 0 : -1;
+	if (result != 0)
+		lm_log("db: saving %s's %s: %s", plugin, key, sqlite3_errmsg(db->sql));
+	sqlite3_finalize(statement);
+	return result;
+}
+
+long lm_db_plugin_keys(lm_db *db, const char *plugin, char ***keys)
+{
+	*keys = NULL;
+	sqlite3_stmt *statement = prepare(db, "SELECT key FROM plugin_data WHERE plugin = ? ORDER BY key");
+	if (statement == NULL)
+		return -1;
+	sqlite3_bind_text(statement, 1, plugin, -1, SQLITE_STATIC);
+	size_t count = 0, cap = 0;
+	while (sqlite3_step(statement) == SQLITE_ROW) {
+		if (count == cap) {
+			cap = cap ? cap * 2 : 16;
+			char **grown = realloc(*keys, cap * sizeof **keys);
+			if (grown == NULL)
+				break;
+			*keys = grown;
+		}
+		const char *text = (const char *)sqlite3_column_text(statement, 0);
+		if (((*keys)[count] = strdup(text ? text : "")) != NULL)
+			count++;
+	}
+	sqlite3_finalize(statement);
+	return (long)count;
 }

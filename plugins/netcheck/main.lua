@@ -161,6 +161,8 @@ function run_all()
 	refresh()
 end
 
+lumen.about({ description = "Checks that sockets, DNS and HTTPS work on this console, from Settings > Network check", version = lumen.version, author = "Lumen" })
+
 -- Opened the first time, the checks run; after that the page shows the last results, with a line to run them again.
 lumen.menu("Network check", function()
 	page = lumen.page({ title = "Network check", items = {} })

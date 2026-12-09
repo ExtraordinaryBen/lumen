@@ -38,6 +38,8 @@ struct lm_dev {
 	/* Under lock. */
 	int stop;
 	int restart;
+	/* The plugins to be loaded again, with POST /reload. */
+	int reload;
 };
 
 static int stopping(lm_dev *dev)
@@ -195,6 +197,12 @@ static void serve(lm_dev *dev, int fd)
 		dev->restart = 1;
 		pthread_mutex_unlock(&dev->lock);
 		lm_log("dev: a restart was asked for");
+	} else if (strcmp(method, "POST") == 0 && strcmp(target, "/reload") == 0) {
+		reply(fd, 200, "reloading the plugins\n");
+		pthread_mutex_lock(&dev->lock);
+		dev->reload = 1;
+		pthread_mutex_unlock(&dev->lock);
+		lm_log("dev: a reload of the plugins was asked for");
 	} else if (strcmp(method, "PUT") == 0) {
 		const char *length_text = NULL;
 		for (char *line = strstr(head, "\r\n"); line; line = strstr(line + 2, "\r\n"))
@@ -212,7 +220,7 @@ static void serve(lm_dev *dev, int fd)
 			receive_file(dev, fd, target + 1, body, body_bytes, (size_t)length);
 		}
 	} else {
-		reply(fd, 404, "GET /, PUT /<path> or POST /restart\n");
+		reply(fd, 404, "GET /, PUT /<path>, POST /restart or POST /reload\n");
 	}
 	free(head);
 }
@@ -306,4 +314,15 @@ void lm_dev_stop(lm_dev *dev)
 	close(dev->listener);
 	pthread_mutex_destroy(&dev->lock);
 	free(dev);
+}
+
+int lm_dev_reload_wanted(lm_dev *dev)
+{
+	if (dev == NULL)
+		return 0;
+	pthread_mutex_lock(&dev->lock);
+	const int reload = dev->reload;
+	dev->reload = 0;
+	pthread_mutex_unlock(&dev->lock);
+	return reload;
 }

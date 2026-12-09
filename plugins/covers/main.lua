@@ -272,6 +272,8 @@ local function auto()
 	end
 end
 
+lumen.about({ description = "Covers and names for games that have none, from the archive.org copy of XboxUnity's covers", version = lumen.version, author = "Lumen" })
+
 lumen.menu("Fetch covers", function()
 	page = lumen.page({ title = "Covers", items = { running and "Fetching..." or "Starting..." } })
 	if not running then

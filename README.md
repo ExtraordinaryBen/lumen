@@ -12,14 +12,15 @@ stylesheet. docs/ROADMAP.md has what comes next.
 | Part | Where | Docs |
 | --- | --- | --- |
 | Core: pages, library, plugin host | `src/core/` | this file |
-| Plugin API (Lua half) | `src/core/prelude.lua` | [docs/PLUGINS.md](docs/PLUGINS.md) |
+| Plugins: writing one, a walkthrough, the API | `src/core/prelude.lua`, `src/core/lm_lua.c`, `lib/` | [docs/PLUGINS.md](docs/PLUGINS.md) |
+| Plugin recipes to copy, and an example plugin | `examples/plugins/` | [docs/PLUGIN_COOKBOOK.md](docs/PLUGIN_COOKBOOK.md) |
 | Console: display, controllers, launching | `src/xbox/` | [docs/CONSOLE.md](docs/CONSOLE.md) |
 | PC: without a window for tests, in a window for trying it | `src/host/` | [docs/BUILDING.md](docs/BUILDING.md) |
 | Bundled plugins | `plugins/` | [docs/PLUGINS.md](docs/PLUGINS.md) |
 | Music: albums from the music folders, and the player | `src/core/lm_music.c`, `lm_player.c`, `lm_decoder.c` | [docs/MUSIC.md](docs/MUSIC.md) |
 | Game Share: sharing games with the LAN's other consoles running Lumen | `src/gameshare/`, `src/core/lm_gameshare.c` | [docs/GAMESHARE.md](docs/GAMESHARE.md) |
 | UI: the page, its look, the shell, font engine, renderers | `ui/`, `src/ui/`, `src/*/render_*` | [docs/UI.md](docs/UI.md) |
-| Themes: the palette, the classes the page can style, contributing a look | `ui/` | [docs/THEMES.md](docs/THEMES.md) |
+| Themes: a first theme, the palette, gradients and bevels, recipes, contributing a look | `ui/` | [docs/THEMES.md](docs/THEMES.md) |
 | Lua 5.4.7, LuaSocket 3.1.0, RmlUi 6.3, SQLite 3.54.1, stb (unmodified); curl and Mbed TLS (xenosworks' ports) | `third_party/` | THIRD_PARTY_NOTICES.md |
 | LuaSocket and Lua on xsdk | `port/` | [docs/BUILDING.md](docs/BUILDING.md) |
 

@@ -63,6 +63,11 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
    C functions, for what Lua can't do fast. More Lua API: games' actions (Y on a game), settings pages,
    images, permissions per plugin.
    - On a console: HTTP and HTTPS for plugins, `lumen.http`, on curl-xenon and mbedtls-xenon.
+   - Done on a PC, console run pending: values a plugin saves (`lumen.store`, in `lumen.db`), text from the on-screen
+     keyboard (`lumen.ask`), what a plugin says of itself on the Plugins page (`lumen.about`), `json.encode`, the
+     `format` module, and reloading the plugins without starting Lumen again (Settings > Plugins, and
+     `tools/deploy.py --reload` or `--plugin <folder>`). docs/PLUGINS.md has a walkthrough, docs/PLUGIN_COOKBOOK.md
+     recipes, `examples/plugins/random_game` the walkthrough's plugin.
    - Done on a PC: native plugins, `lumen.native` and `include/lumen_native.h`, as shared libraries. On the console
      they're system DLLs, which wait on an xsdk milestone for plugins' exports and loading one from a title
      (docs/xsdk-plugin-exports.md, a draft for xsdk).
@@ -109,7 +114,7 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
 ## Code health
 
 - `src/core/lm_app.c` keeps the pages, the buttons, set-up and the frame; the games page and the library are
-  `lm_games.c`, Game Share's part of the main screen `lm_netgames.c`. `activate`'s switch still holds the actions of
-  a few pages (Plugins, System) that could move out the same way.
+  `lm_games.c`, Game Share's part of the main screen `lm_netgames.c`, the Plugins pages and reloading `lm_plugins.c`,
+  the System page `lm_system.c`. Each page's actions are its own module's `*_activate`.
 - The host tests run as four parts side by side, about two minutes; `host_network` is most of it, HTTP and Game Share
   in turn, as Game Share's tests use the covers the HTTP part's covers plugin fetched.

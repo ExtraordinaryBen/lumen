@@ -46,7 +46,15 @@ struct lm_lua {
 	lm_resolver *resolver;
 	/* For lumen.native. */
 	lm_natives *natives;
+	/* lumen.ask's question: asking while one is out, then answered, with the text, or cancelled (text NULL). The id
+	 * goes up with each, so an answer for a state reloaded since isn't taken for this one's. */
+	int asking, answered;
+	unsigned ask_id;
+	char *answer;
 };
+
+/* Each Lua state's ask id starts apart from the last's, so a reload's new state can't take an old answer. */
+static unsigned next_ask_id = 1;
 
 static struct lm_lua *lua_of(lua_State *L)
 {
@@ -481,6 +489,119 @@ static int c_art_changed(lua_State *L)
 	return 0;
 }
 
+/* store_get(plugin, key): the JSON text the plugin saved under key, or nil. */
+static int c_store_get(lua_State *L)
+{
+	lm_app *app = lua_of(L)->app;
+	char *value = app->db ? lm_db_plugin_value(app->db, luaL_checkstring(L, 1), luaL_checkstring(L, 2)) : NULL;
+	if (value == NULL)
+		return 0;
+	lua_pushstring(L, value);
+	free(value);
+	return 1;
+}
+
+/* store_set(plugin, key, json or nil): saved, or removed; true, or nil and why. */
+static int c_store_set(lua_State *L)
+{
+	lm_app *app = lua_of(L)->app;
+	const char *plugin = luaL_checkstring(L, 1), *key = luaL_checkstring(L, 2);
+	const char *value = luaL_optstring(L, 3, NULL);
+	if (app->db == NULL || lm_db_set_plugin_value(app->db, plugin, key, value) != 0) {
+		lua_pushnil(L);
+		lua_pushstring(L, app->db ? "lumen.db couldn't be written" : "there's no lumen.db");
+		return 2;
+	}
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+/* store_keys(plugin): the keys it has saved, sorted. */
+static int c_store_keys(lua_State *L)
+{
+	lm_app *app = lua_of(L)->app;
+	char **keys = NULL;
+	const long count = app->db ? lm_db_plugin_keys(app->db, luaL_checkstring(L, 1), &keys) : 0;
+	lua_createtable(L, count > 0 ? (int)count : 0, 0);
+	for (long i = 0; i < count; i++) {
+		lua_pushstring(L, keys[i]);
+		lua_rawseti(L, -2, i + 1);
+		free(keys[i]);
+	}
+	free(keys);
+	return 1;
+}
+
+/* The text a plugin asked for, or NULL: kept for lumen.ask to collect, if it's this state's question. */
+static void ask_done(lm_app *app, const char *text, int arg, const char *path)
+{
+	(void)path;
+	struct lm_lua *lua = app->lua;
+	if (lua == NULL || !lua->asking || (unsigned)arg != lua->ask_id)
+		return;
+	lua->asking = 0;
+	lua->answered = 1;
+	free(lua->answer);
+	lua->answer = text ? strdup(text) : NULL;
+}
+
+/* ask_start(title, initial, max_bytes): the on-screen keyboard; true, or nil and why (another question is out). */
+static int c_ask_start(lua_State *L)
+{
+	struct lm_lua *lua = lua_of(L);
+	const char *title = luaL_checkstring(L, 1), *initial = luaL_optstring(L, 2, "");
+	const lua_Integer max_bytes = luaL_optinteger(L, 3, 256);
+	if (lua->asking || lua->app->ask.active) {
+		lua_pushnil(L);
+		lua_pushstring(L, "another question is being answered");
+		return 2;
+	}
+	lua->ask_id = next_ask_id++;
+	lua->asking = 1;
+	lua->answered = 0;
+	/* max_bytes is what may be typed; the keyboard's limit counts the terminating zero too. */
+	lm_app_ask_text(lua->app, title, initial, max_bytes > 0 && max_bytes < 1023 ? (size_t)max_bytes + 1 : 257, ask_done,
+		(int)lua->ask_id, NULL);
+	/* Refused at once (done called with NULL): answered, and cancelled. */
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+/* ask_result(): false while it's being typed; then true and the text, or true and nil when cancelled. */
+static int c_ask_result(lua_State *L)
+{
+	struct lm_lua *lua = lua_of(L);
+	if (!lua->answered) {
+		lua_pushboolean(L, 0);
+		return 1;
+	}
+	lua->answered = 0;
+	lua_pushboolean(L, 1);
+	if (lua->answer)
+		lua_pushstring(L, lua->answer);
+	else
+		lua_pushnil(L);
+	free(lua->answer);
+	lua->answer = NULL;
+	return 2;
+}
+
+/* about(plugin, description, version, author): what the Plugins page says of it. */
+static int c_about(lua_State *L)
+{
+	lm_app *app = lua_of(L)->app;
+	const char *name = luaL_checkstring(L, 1);
+	for (size_t i = 0; i < app->plugin_count; i++) {
+		lm_plugin *plugin = &app->plugins[i];
+		if (strcmp(plugin->name, name) != 0)
+			continue;
+		snprintf(plugin->description, sizeof plugin->description, "%s", luaL_optstring(L, 2, ""));
+		snprintf(plugin->version, sizeof plugin->version, "%s", luaL_optstring(L, 3, ""));
+		snprintf(plugin->author, sizeof plugin->author, "%s", luaL_optstring(L, 4, ""));
+	}
+	return 0;
+}
+
 /* gameshare(): Game Share's node, { running, state, name, folder, api }, or nil and why when it's off. */
 static int c_gameshare(lua_State *L)
 {
@@ -720,6 +841,12 @@ static const luaL_Reg primitives[] = {
 	{ "disc", c_disc },
 	{ "set_disc_info", c_set_disc_info },
 	{ "art_changed", c_art_changed },
+	{ "store_get", c_store_get },
+	{ "store_set", c_store_set },
+	{ "store_keys", c_store_keys },
+	{ "about", c_about },
+	{ "ask_start", c_ask_start },
+	{ "ask_result", c_ask_result },
 	{ "error", c_error },
 	{ "page_push", c_page_push },
 	{ "page_set", c_page_set },
@@ -857,6 +984,7 @@ void lm_lua_close(struct lm_lua *lua)
 		return;
 	if (lua->L)
 		lua_close(lua->L);
+	free(lua->answer);
 	/* After Lua, which holds closures into them. */
 	lm_natives_close(lua->natives);
 	lm_http_close(lua->http);

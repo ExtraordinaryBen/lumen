@@ -3,7 +3,6 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <sys/stat.h>
-#include <sys/statvfs.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -19,6 +18,8 @@
 #include "lm_netgames.h"
 #include "lm_settings.h"
 #include "lm_platform.h"
+#include "lm_plugins.h"
+#include "lm_system.h"
 #include "lm_stfs.h"
 
 enum {
@@ -143,18 +144,6 @@ size_t lm_app_notify(lm_app *app, const char *text)
 
 /* The built-in pages */
 
-static void open_plugins(lm_app *app)
-{
-	lm_page *page = lm_app_push_page(app, "Plugins", 0);
-	if (page == NULL)
-		return;
-	for (size_t i = 0; i < app->plugin_count; i++) {
-		const lm_plugin *plugin = &app->plugins[i];
-		lm_page_add(page, plugin->name, plugin->ok ? "loaded" : plugin->message, LM_ACT_NONE, 0);
-	}
-	snprintf(page->empty, sizeof page->empty, "No plugins. Put them in plugins\\<name>\\main.lua.");
-}
-
 void lm_size_text(uint64_t bytes, char *out, size_t out_bytes)
 {
 	const uint64_t mb = 1024 * 1024, gb = mb * 1024;
@@ -162,106 +151,6 @@ void lm_size_text(uint64_t bytes, char *out, size_t out_bytes)
 		snprintf(out, out_bytes, "%.1f GB", (double)bytes / (double)gb);
 	else
 		snprintf(out, out_bytes, "%u MB", (unsigned)((bytes + mb / 2) / mb));
-}
-
-/* "<free> free of <total>" for a drive, or -1 when it isn't there. */
-static int drive_text(const char *path, char *out, size_t out_bytes)
-{
-	struct statvfs info;
-	if (statvfs(path, &info) != 0 || info.f_blocks == 0)
-		return -1;
-	const uint64_t unit = info.f_frsize ? info.f_frsize : info.f_bsize;
-	char free_text[32], total_text[32];
-	lm_size_text((uint64_t)info.f_bavail * unit, free_text, sizeof free_text);
-	lm_size_text((uint64_t)info.f_blocks * unit, total_text, sizeof total_text);
-	snprintf(out, out_bytes, "%s free of %s", free_text, total_text);
-	return 0;
-}
-
-static void open_system(lm_app *app)
-{
-	lm_page *page = lm_app_push_page(app, "System", 0);
-	if (page == NULL)
-		return;
-	char text[LM_LABEL_BYTES];
-	lm_page_add(page, "Lumen", LM_VERSION, LM_ACT_NONE, 0);
-	lm_page_add(page, "Platform", lm_platform_name, LM_ACT_NONE, 0);
-	lm_kernel_version(text, sizeof text);
-	lm_page_add(page, "Kernel", text, LM_ACT_NONE, 0);
-	uint64_t free_bytes = 0, total_bytes = 0;
-	if (lm_memory(&free_bytes, &total_bytes) == 0) {
-		char free_text[32], total_text[32];
-		lm_size_text(free_bytes, free_text, sizeof free_text);
-		lm_size_text(total_bytes, total_text, sizeof total_text);
-		snprintf(text, sizeof text, "%s free of %s", free_text, total_text);
-	} else {
-		snprintf(text, sizeof text, "unknown");
-	}
-	lm_page_add(page, "Memory", text, LM_ACT_NONE, 0);
-	float celsius[4];
-	if (lm_temperatures(celsius) == 0)
-		snprintf(text, sizeof text, "CPU %.0f \xC2\xB0" "C \xC2\xB7 GPU %.0f \xC2\xB0" "C \xC2\xB7 memory %.0f \xC2\xB0" "C \xC2\xB7 board %.0f \xC2\xB0" "C",
-			(double)celsius[0], (double)celsius[1], (double)celsius[2], (double)celsius[3]);
-	else
-		snprintf(text, sizeof text, "not available");
-	lm_page_add(page, "Temperatures", text, LM_ACT_NONE, 0);
-	if (lm_address(text, sizeof text) != 0)
-		snprintf(text, sizeof text, "no network");
-	lm_page_add(page, "IP address", text, LM_ACT_NONE, 0);
-	lm_disc_info disc = { 0 };
-	if (app->disc)
-		lm_disc_current(app->disc, &disc);
-	if (app->disc == NULL)
-		snprintf(text, sizeof text, "none");
-	else if (disc.kind == LM_DISC_NONE)
-		snprintf(text, sizeof text, "no disc");
-	else if (disc.kind == LM_DISC_OTHER)
-		snprintf(text, sizeof text, "a disc that isn't a game");
-	else if (disc.kind == LM_DISC_AUDIO)
-		snprintf(text, sizeof text, "a music CD, %d track%s", disc.track_count, disc.track_count == 1 ? "" : "s");
-	else
-		snprintf(text, sizeof text, "%s game, %08X", disc.kind == LM_DISC_360 ? "an Xbox 360" : "an original Xbox",
-			(unsigned)disc.title_id);
-	lm_page_add(page, "Disc drive", text, LM_ACT_NONE, 0);
-	/* Each drive plugged in, and on a PC the one Lumen's folder is on. */
-	int first = 1;
-	for (size_t i = 0; i <= lm_drive_count; i++) {
-		const char *drive = i < lm_drive_count ? lm_drives[i] : app->base;
-		if (i == lm_drive_count && strcmp(lm_platform_name, "xbox360") == 0)
-			break;
-		if (drive_text(drive, text, sizeof text) != 0)
-			continue;
-		char label[LM_LABEL_BYTES];
-		snprintf(label, sizeof label, "%s%s", first ? "Drives: " : "", drive);
-		lm_page_add(page, label, text, LM_ACT_NONE, 0);
-		first = 0;
-	}
-	lm_page_add(page, "Lumen's folder", app->base, LM_ACT_NONE, 0);
-	const long titles = app->db ? lm_db_title_count(app->db) : 0;
-	if (app->db)
-		snprintf(text, sizeof text, "lumen.db, %ld title%s known", titles, titles == 1 ? "" : "s");
-	else
-		snprintf(text, sizeof text, "not open: games are scanned at each start");
-	lm_page_add(page, "Database", text, LM_ACT_NONE, 0);
-	snprintf(text, sizeof text, "%u folder%s", (unsigned)app->library.root_count, app->library.root_count == 1 ? "" : "s");
-	lm_page_add(page, "Game folders", text, LM_ACT_FOLDERS, 0);
-}
-
-/* The count of game folders on the System and Settings pages, after they change. */
-void lm_app_refresh_system(lm_app *app)
-{
-	for (size_t i = 0; i < app->depth; i++) {
-		lm_page *page = app->stack[i];
-		if (page->lua)
-			continue;
-		for (size_t j = 0; j < page->count; j++) {
-			if (page->items[j].action != LM_ACT_FOLDERS)
-				continue;
-			snprintf(page->items[j].detail, sizeof page->items[j].detail, "%u folder%s",
-				(unsigned)app->library.root_count, app->library.root_count == 1 ? "" : "s");
-			lm_page_changed(page);
-		}
-	}
 }
 
 static void activate(lm_app *app, lm_page *page)
@@ -300,17 +189,12 @@ static void activate(lm_app *app, lm_page *page)
 		}
 		break;
 	}
-	case LM_ACT_PLUGINS:
-		open_plugins(app);
-		break;
-	case LM_ACT_SYSTEM:
-		open_system(app);
-		break;
 	case LM_ACT_EXIT:
 		lm_app_exit(app);
 		break;
 	default:
 		if (!lm_netgames_activate(app, page, &item) && !lm_settings_activate(app, page, &item) &&
+			!lm_plugins_activate(app, page, &item) && !lm_system_activate(app, page, &item) &&
 			!lm_files_activate(app, page, &item) &&
 			!lm_editor_activate(app, page, &item) && !lm_music_activate(app, page, &item) &&
 			!lm_theme_activate(app, page, &item))
@@ -485,13 +369,7 @@ int lm_app_init(lm_app *app, const char *base)
 	lm_games_start(app, 0);
 	app->disc = lm_disc_open(lm_disc_root());
 	lm_app_gameshare_apply(app);
-	app->lua = lm_lua_open(app);
-	if (app->lua) {
-		lm_lua_load_plugins(app->lua);
-		lm_lua_read_menu(app->lua);
-	} else {
-		lm_app_notify(app, "Lua didn't start: plugins are off");
-	}
+	lm_plugins_start(app);
 	lm_games_fill(app, games);
 	return 0;
 }
@@ -679,6 +557,8 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 	lm_netgames_poll(app);
 	if (lm_dev_restart_wanted(app->dev))
 		dev_restart(app);
+	if (lm_dev_reload_wanted(app->dev))
+		lm_plugins_reload(app);
 	took[2] = lm_now_ms() - mark, mark += took[2];
 	lm_files_frame(app);
 	lm_music_frame(app);

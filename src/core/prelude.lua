@@ -78,6 +78,77 @@ function lumen.join(...)
 	return out
 end
 
+-- Saved values: each plugin's own, kept in lumen.db as JSON text, so they last across starts. Writing waits for the
+-- disk, so a plugin saves when something changes, not every frame.
+
+local function the_plugin(what)
+	if not current then
+		error(what .. " works only in a plugin's code", 3)
+	end
+	return current
+end
+
+local function json()
+	return require("json")
+end
+
+local function check_key(key, what)
+	if type(key) ~= "string" or key == "" then
+		error(what .. " needs a key, a string", 3)
+	end
+end
+
+lumen.store = {}
+
+-- The value saved under key, or default when there's none.
+function lumen.store.get(key, default)
+	check_key(key, "lumen.store.get")
+	local text = C.store_get(the_plugin("lumen.store.get"), key)
+	if text == nil then
+		return default
+	end
+	local value = json().decode(text)
+	if value == nil then
+		return default
+	end
+	return value
+end
+
+-- Saves value (a string, number, boolean, or a table of them) under key; nil removes it. True, or nil and why.
+function lumen.store.set(key, value)
+	check_key(key, "lumen.store.set")
+	local plugin = the_plugin("lumen.store.set")
+	if value == nil then
+		return C.store_set(plugin, key, nil)
+	end
+	local text, err = json().encode(value)
+	if not text then
+		return nil, err
+	end
+	return C.store_set(plugin, key, text)
+end
+
+function lumen.store.remove(key)
+	return lumen.store.set(key, nil)
+end
+
+-- The keys the plugin has saved, sorted.
+function lumen.store.keys()
+	return C.store_keys(the_plugin("lumen.store.keys"))
+end
+
+-- What the Plugins page says of the plugin: { description =, version =, author = }, each optional.
+function lumen.about(info)
+	if type(info) ~= "table" then
+		error("lumen.about needs a table: { description =, version =, author = }", 2)
+	end
+	local plugin = the_plugin("lumen.about")
+	local function text(value)
+		return value ~= nil and tostring(value) or nil
+	end
+	C.about(plugin, text(info.description), text(info.version), text(info.author))
+end
+
 -- Tasks: coroutines the dashboard resumes each frame once they're due, so a plugin can wait without stopping it.
 
 local tasks = {}
@@ -185,6 +256,29 @@ function lumen.resolve(name, timeout_ms)
 	end
 end
 
+-- A line of text from the player: the on-screen keyboard on the console, waited for inside a task. One question at a
+-- time, across all plugins.
+function lumen.ask(title, initial, max_bytes)
+	local _, main = coroutine.running()
+	if main or not running_task then
+		error("lumen.ask works only inside lumen.spawn", 2)
+	end
+	if type(title) ~= "string" then
+		error("lumen.ask needs a title, the question shown over the keyboard", 2)
+	end
+	local ok, err = C.ask_start(title, initial ~= nil and tostring(initial) or "", max_bytes)
+	if not ok then
+		return nil, err
+	end
+	while true do
+		local done, text = C.ask_result()
+		if done then
+			return text
+		end
+		lumen.sleep(0)
+	end
+end
+
 -- Native plugins (include/lumen_native.h): name is a file in the plugin's own folder, without its ending, which is the
 -- platform's (".so" on a PC, ".xex" on the console); a path with a separator is taken as it is.
 
@@ -201,7 +295,17 @@ function lumen.native(name)
 	return C.native_load(path)
 end
 
+local function check_timer(what, ms, fn)
+	if type(ms) ~= "number" or ms < 0 then
+		error(what .. " needs a time in milliseconds, then a function", 3)
+	end
+	if type(fn) ~= "function" then
+		error(what .. " needs a function after the time", 3)
+	end
+end
+
 function lumen.every(ms, fn)
+	check_timer("lumen.every", ms, fn)
 	return lumen.spawn(function()
 		while true do
 			lumen.sleep(ms)
@@ -211,6 +315,7 @@ function lumen.every(ms, fn)
 end
 
 function lumen.after(ms, fn)
+	check_timer("lumen.after", ms, fn)
 	return lumen.spawn(function()
 		lumen.sleep(ms)
 		fn()
@@ -274,7 +379,10 @@ local pages = {}
 local Page = {}
 Page.__index = Page
 
-local function rows_of(items)
+local function rows_of(items, what)
+	if items ~= nil and type(items) ~= "table" then
+		error(what .. " needs items as a list: { \"Text\", { label =, detail =, action = function(item, page) end } }", 3)
+	end
 	local rows = {}
 	for i, item in ipairs(items or {}) do
 		if type(item) == "table" then
@@ -287,9 +395,15 @@ local function rows_of(items)
 end
 
 function lumen.page(def)
+	if def ~= nil and type(def) ~= "table" then
+		error("lumen.page needs a table: { title =, items =, empty =, on_back = }", 2)
+	end
 	def = def or {}
+	if def.on_back ~= nil and type(def.on_back) ~= "function" then
+		error("lumen.page's on_back is a function(page), returning true to keep the page open", 2)
+	end
 	local page = setmetatable({ plugin = current, items = def.items or {}, on_back = def.on_back }, Page)
-	page.id = C.page_push(tostring(def.title or ""), rows_of(page.items), def.empty and tostring(def.empty) or nil)
+	page.id = C.page_push(tostring(def.title or ""), rows_of(page.items, "lumen.page"), def.empty and tostring(def.empty) or nil)
 	if page.id then
 		pages[page.id] = page
 	end
@@ -297,8 +411,9 @@ function lumen.page(def)
 end
 
 function Page:set_items(items)
+	local rows = rows_of(items, "page:set_items")
 	self.items = items or {}
-	C.page_set(self.id, nil, rows_of(self.items))
+	C.page_set(self.id, nil, rows)
 end
 
 function Page:set_title(title)
@@ -360,7 +475,9 @@ end
 local menu = {}
 
 function lumen.menu(label, fn)
-	assert(type(fn) == "function", "lumen.menu needs a label and a function")
+	if type(fn) ~= "function" then
+		error("lumen.menu needs a label, then the function to run when it's chosen", 2)
+	end
 	menu[#menu + 1] = { label = tostring(label), fn = fn, plugin = current }
 	C.menu_changed()
 end

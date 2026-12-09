@@ -111,7 +111,8 @@ set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/cor
 	src/core/lm_cd.c src/core/lm_decoder.c src/core/lm_dev.c src/core/lm_gameshare.c src/core/lm_music.c
 	src/core/lm_native.c src/core/lm_player.c src/core/lm_visual.c src/core/lm_fileops.c src/core/lm_files.c
 	src/core/lm_folders.c src/core/lm_games.c src/core/lm_http.c src/core/lm_library.c src/core/lm_lua.c
-	src/core/lm_netgames.c src/core/lm_resolve.c src/core/lm_settings.c src/core/lm_stfs.c src/core/lm_theme.c
+	src/core/lm_netgames.c src/core/lm_plugins.c src/core/lm_resolve.c src/core/lm_settings.c src/core/lm_stfs.c
+	src/core/lm_system.c src/core/lm_theme.c
 	src/core/lm_vfs.c src/core/lm_xex.c)
 # The CD's disc ID (src/core/lm_cd.c) is SHA-1 through Mbed TLS.
 set_source_files_properties(src/core/lm_cd.c PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/mbedtls/include")

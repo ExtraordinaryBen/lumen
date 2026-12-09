@@ -20,6 +20,8 @@ typedef struct lm_dev lm_dev;
 lm_dev *lm_dev_start(const char *base);
 /* 1, once, after POST /restart. */
 int lm_dev_restart_wanted(lm_dev *dev);
+/* Whether a reload of the plugins was asked for since the last call (POST /reload: tools/deploy.py --reload). */
+int lm_dev_reload_wanted(lm_dev *dev);
 /* Stops the server and waits for its thread. */
 void lm_dev_stop(lm_dev *dev);
 

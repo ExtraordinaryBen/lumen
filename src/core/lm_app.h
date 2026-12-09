@@ -56,6 +56,9 @@ typedef enum lm_action {
 	LM_ACT_SCAN,
 	LM_ACT_LAUNCH,
 	LM_ACT_PLUGINS,
+	/* A plugin on the Plugins page: its details; and reloading them all (lm_plugins.c). */
+	LM_ACT_PLUGIN,
+	LM_ACT_PLUGINS_RELOAD,
 	LM_ACT_SYSTEM,
 	LM_ACT_EXIT,
 	/* The scan folders (lm_folders.c): their page; one of them, arg its index, asked whether to remove it; removing
@@ -162,6 +165,10 @@ typedef struct lm_plugin {
 	char dir[LM_PATH_BYTES];
 	int ok;
 	char message[LM_LABEL_BYTES];
+	/* What lumen.about said of it, for the Plugins page; empty when it didn't. */
+	char description[LM_LABEL_BYTES];
+	char version[32];
+	char author[64];
 } lm_plugin;
 
 typedef struct lm_toast {
@@ -319,8 +326,6 @@ void lm_page_changed(lm_page *page);
 void lm_page_clamp(lm_page *page);
 /* A size as people read it: "812 MB", "12.3 GB". */
 void lm_size_text(uint64_t bytes, char *out, size_t out_bytes);
-/* The count of game folders on the System and Settings pages, after they change. */
-void lm_app_refresh_system(lm_app *app);
 lm_page *lm_app_top(lm_app *app);
 /* Names a title, as a plugin does: stored in the database, and the library renamed and sorted again. 0 on success. */
 int lm_app_set_title(lm_app *app, uint32_t title_id, const char *name);

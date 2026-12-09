@@ -210,4 +210,6 @@ local function check()
 	end)
 end
 
+lumen.about({ description = "A music CD's album, artist, track titles and cover, from MusicBrainz and the Cover Art Archive", version = lumen.version, author = "Lumen" })
+
 lumen.on("disc", check)
