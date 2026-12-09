@@ -18,6 +18,7 @@
 #include "xsdk/log.h"
 #include "xsdk/present.h"
 #include "xsdk/text.h"
+#include "xsdk/texture.h"
 #include "xsdk/xam.h"
 
 extern "C" {
@@ -41,8 +42,98 @@ constexpr uint32_t BANNER_NAME_SCALE = 6;
 constexpr uint32_t BANNER_TEXT_SCALE = 2;
 constexpr uint64_t ERROR_SHOWN_MS = 15000;
 constexpr uint64_t LOG_EVERY_MS = 30000;
+// Anti-aliasing: the page drawn at this many samples a pixel, which smooths every edge RmlUi draws (rounded corners,
+// borders, scaled covers). 1280x720 at 4 samples doesn't fit eDRAM, so the frame goes in bands (xsdk's tiled passes):
+// its draws recorded once and run for each band, each band's samples averaged into its rows of the front buffer.
+constexpr uint32_t SAMPLES = 4;
+// The recording's room to start with, in dwords; doubled when a frame outgrows it.
+constexpr uint32_t COMMAND_DWORDS = 256 * 1024;
+// The frame whose background pixel is read back once and logged, as a check that the bands reach the front buffer as
+// the untiled resolve does.
+constexpr uint32_t CHECK_FRAME = 120;
 
 lumen::RenderXsdk render;
+
+// The frame's tiled pass, when the console takes it.
+struct Smoothing {
+	XsdkTiling tiling = {};
+	XsdkCommandBuffer commands = {};
+	uint32_t bands = 0;
+	float clear[4] = {};
+	bool on = false;
+};
+Smoothing smoothing;
+
+void smoothing_open(uint32_t width, uint32_t height)
+{
+	XsdkTiling& t = smoothing.tiling;
+	t.width = width;
+	t.height = height;
+	t.samples = SAMPLES;
+	t.targets[0].format = XSDK_TARGET_8_8_8_8;
+	t.count = 1;
+	smoothing.bands = xsdk_gpu_tiling_bands(&t);
+	for (int c = 0; c < 4; c++)
+		smoothing.clear[c] = (float)((BACKGROUND >> (c == 3 ? 24 : 16 - 8 * c)) & 0xFF) / 255.0f;
+	smoothing.on = smoothing.bands > 0 && NT_SUCCESS(xsdk_gpu_command_buffer_create(&smoothing.commands, COMMAND_DWORDS));
+	if (smoothing.on)
+		lm_log("render: %ux anti-aliasing, in %u bands", (unsigned)SAMPLES, (unsigned)smoothing.bands);
+	else
+		lm_log("render: no anti-aliasing: %ux%u at %u samples can't be tiled", (unsigned)width, (unsigned)height,
+			(unsigned)SAMPLES);
+}
+
+// The front buffer at address as a tiled texture of its size. The display reads its bytes blue, green, red, alpha, as
+// xsdk_gpu_resolve writes them, so a tiled pass resolves into it as B8G8R8A8 (xsdk docs/HARDWARE.md, "Byte-order
+// resolves"); resolved as A8R8G8B8 the screen lost its green. It's read back as A8R8G8B8 (read_pixel).
+XsdkTexture front_buffer(uint32_t address, uint32_t width, uint32_t height, uint32_t format)
+{
+	XsdkTexture texture = {};
+	xsdk_texture_init(&texture, format, width, height, 1, true);
+	xsdk_texture_attach(&texture, xsdk_present_pixels(address));
+	return texture;
+}
+
+// The page drawn into the front buffer at address: in bands at SAMPLES samples while smoothing is on, else at one,
+// as before. A frame that outgrows the recording is drawn at one sample, and the next has twice the room.
+template <typename Draw> void draw_frame(uint32_t address, uint32_t width, uint32_t height, Draw draw)
+{
+	if (smoothing.on) {
+		const XsdkTexture front = front_buffer(address, width, height, XSDK_FORMAT_B8G8R8A8);
+		XsdkTileResolve resolve = {};
+		resolve.target = 0;
+		resolve.texture = &front;
+		memcpy(resolve.clear_rgba, smoothing.clear, sizeof resolve.clear_rgba);
+		if (NT_SUCCESS(xsdk_gpu_begin_tiles(&smoothing.tiling, &smoothing.commands))) {
+			draw();
+			const NTSTATUS status = xsdk_gpu_end_tiles(&resolve, 1);
+			if (NT_SUCCESS(status))
+				return;
+			const uint32_t grown = smoothing.commands.capacity_dwords * 2;
+			lm_log("render: a frame outgrew %u dwords of recording (0x%08X); %u from the next",
+				(unsigned)smoothing.commands.capacity_dwords, (unsigned)status, (unsigned)grown);
+			xsdk_gpu_command_buffer_free(&smoothing.commands);
+			smoothing.on = NT_SUCCESS(xsdk_gpu_command_buffer_create(&smoothing.commands, grown));
+		}
+	}
+	xsdk_gpu_set_target(width, height);
+	draw();
+	// The resolve shows what was drawn and clears eDRAM for the next frame.
+	xsdk_gpu_resolve(address, width, height, BACKGROUND);
+}
+
+// The front buffer's pixel at (x, y) once the GPU has finished it, as 0xAARRGGBB.
+uint32_t read_pixel(uint32_t address, uint32_t width, uint32_t height, uint32_t x, uint32_t y)
+{
+	const XsdkTexture front = front_buffer(address, width, height, XSDK_FORMAT_A8R8G8B8);
+	static uint32_t row[1920];
+	if (width > sizeof row / sizeof row[0])
+		return 0;
+	xsdk_texture_download_rows(&front, 0, y, 1, row, width * 4);
+	// A front buffer's words read so are 0xBBGGRRAA (xsdk docs/GUIDE.md, "Reading a frame back").
+	const uint32_t w = row[x];
+	return (w & 0xFF) << 24 | ((w >> 8) & 0xFF) << 16 | ((w >> 16) & 0xFF) << 8 | (w >> 24);
+}
 
 uint64_t now_us()
 {
@@ -253,8 +344,10 @@ int main()
 		return 1;
 	}
 
+	smoothing_open(width, height);
 	lumen::FrameLog frames(LOG_EVERY_MS);
 	uint64_t last_start = now_us();
+	uint32_t frame_count = 0;
 	for (;;) {
 		const uint64_t start = now_us();
 		const uint64_t now_ms = lm_now_ms();
@@ -267,19 +360,28 @@ int main()
 			break;
 		}
 		const uint64_t began = now_us();
-		xsdk_gpu_set_target(width, height);
-		render.Begin();
-		shell.Render();
+		draw_frame(address, width, height, [] {
+			render.Begin();
+			shell.Render();
+		});
 		const uint64_t rendered = now_us();
-		// The resolve shows what was drawn and clears eDRAM for the next frame.
-		xsdk_gpu_resolve(address, width, height, BACKGROUND);
-		render.End(xsdk_gpu_fence());
+		const uint32_t fence = xsdk_gpu_fence();
+		render.End(fence);
+		if (++frame_count == CHECK_FRAME && NT_SUCCESS(xsdk_gpu_wait(fence, BEGIN_TIMEOUT_MS))) {
+			const uint32_t corner = read_pixel(address, width, height, 5, 5);
+			lm_log("render: the frame's corner pixel is %08X, %s", (unsigned)corner,
+				corner == BACKGROUND ? "the background, as it should be" : "not the background: the screen's colours are wrong");
+		}
 		xsdk_present_end();
 		if (frames.Add(now_ms, updated - start, rendered - began, start - last_start)) {
-			char text[320], fonts[96];
+			char text[384], fonts[96];
 			memory(text, sizeof text);
 			shell.Describe(fonts, sizeof fonts);
-			snprintf(text + strlen(text), sizeof text - strlen(text), "; %s", fonts);
+			XsdkPresentStats present;
+			xsdk_present_stats(&present);
+			snprintf(text + strlen(text), sizeof text - strlen(text),
+				"; %s; %u refreshes without a new frame, the longest wait for a buffer %u us", fonts, (unsigned)present.missed,
+				(unsigned)present.longest_wait_us);
 			frames.Write(now_ms, text);
 		}
 		last_start = start;

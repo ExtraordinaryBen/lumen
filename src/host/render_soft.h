@@ -1,6 +1,8 @@
 #pragma once
 // RmlUi's renderer on a PC without a GPU: triangles drawn into a 32-bit image in memory, with textures, the scissor
-// and transforms, blended as premultiplied alpha, as the console's renderer (src/xbox/render_xsdk.cpp) draws them.
+// and transforms, blended as premultiplied alpha, as the console's renderer (src/xbox/render_xsdk.cpp) draws them, and
+// anti-aliased as it is: 4 samples a pixel where Xenos puts them, a pixel's colour worked out once at its centre and
+// blended into the samples the triangle covers, the pixel the samples' average.
 // lumen_host saves the image as a PNG, so what RmlUi lays out can be checked off the console.
 
 #include <RmlUi/Core/RenderInterface.h>
@@ -34,8 +36,9 @@ public:
 	void SetTransform(const Rml::Matrix4f* transform) override;
 
 private:
+	static constexpr int SAMPLES = 4;
 	int width, height;
-	// Premultiplied colour as floats, red, green, blue, alpha.
+	// Premultiplied colour as floats, red, green, blue, alpha, SAMPLES a pixel.
 	std::vector<float> image;
 	bool scissor_on = false;
 	Rml::Rectanglei scissor;

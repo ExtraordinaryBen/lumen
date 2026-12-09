@@ -220,6 +220,8 @@ title memory 380 MB free of 512 MB; 4 textures, 1200 KB; up to 160 draws and 180
 - **frame**: the time between frames. 16.7 ms is 60 fps.
 - **update**: the core, plugins, and RmlUi's layout and animations, on the CPU.
 - **render**: building the frame's draws on the CPU, not the GPU's time.
+- At its end, **refreshes without a new frame** since start, where the GPU or the CPU ran past a refresh (some during
+  start-up are expected; more after it means the frame costs too much), and the longest wait for a front buffer.
 
 If the UI can't start (a missing `ui\shell.rml` or font), a message in xsdk's bitmap font says so, and the log says
 why.
@@ -238,10 +240,20 @@ why.
 - **Drawing state:** premultiplied alpha blending (ONE, ONE_MINUS_SRC_ALPHA), a linear clamped sampler with a white
   texture for untextured draws, and the scissor. The projection moves everything half a pixel up and left, because
   xsdk uses D3D9's pixel centres.
+- **Anti-aliasing:** the page is drawn at 4 samples a pixel (MSAA), smoothing every edge: rounded corners, borders,
+  covers as they scale. 1280x720 at 4 samples doesn't fit eDRAM's 10 MB, so the frame goes in bands, xsdk's tiled
+  passes (`src/xbox/main.cpp`): the draws are recorded once and run for each band, and each band's samples are averaged
+  into its rows of the front buffer. The log says `render: 4x anti-aliasing, in 2 bands` at start, and once, at the
+  120th frame, the frame's corner pixel against the background, a check that the bands reach the screen right. It
+  keeps 60 fps with no refreshes missed after start-up. A frame that can't be tiled, or outgrows its recording (which
+  then doubles), is drawn at one sample.
+- **The PC's software renderer** anti-aliases the same way, 4 samples where Xenos puts them, so screenshots and the
+  tests' pixel checks show what the console does; SDL's window doesn't.
 
 ## Limits
 
-- **Drawn:** solid colours, borders, rounded corners, images (PNG, JPEG, TGA, BMP), transforms and transitions.
+- **Drawn:** solid colours, borders, rounded corners, images (PNG, JPEG, TGA, BMP), transforms and transitions, all
+  anti-aliased.
 - **Not drawn yet:** gradients and other `decorator: shader(…)`s, `box-shadow`, `filter`, `backdrop-filter`,
   `mask-image`. These need RmlUi's optional render functions: clip masks, layers and shaders. Clip masks also clip a
   transformed element's overflow; without them, overflow inside a scaled element isn't clipped.

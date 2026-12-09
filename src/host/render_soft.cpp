@@ -44,6 +44,10 @@ bool owns(const Corner& a, const Corner& b)
 	return dy > 0 || (dy == 0 && b.x - a.x < 0);
 }
 
+// Where the console's 4 samples sit, in pixels from the pixel's centre (xsdk include/xsdk/gpu.h, from 16ths).
+constexpr float SAMPLE_X[4] = { -2 / 16.0f, 2 / 16.0f, -6 / 16.0f, 6 / 16.0f };
+constexpr float SAMPLE_Y[4] = { -2 / 16.0f, 2 / 16.0f, 6 / 16.0f, -6 / 16.0f };
+
 void sample(const Texture& texture, float u, float v, float out[4])
 {
 	const float x = u * texture.width - 0.5f;
@@ -66,7 +70,10 @@ void sample(const Texture& texture, float u, float v, float out[4])
 
 } // namespace
 
-RenderSoft::RenderSoft(int width, int height) : width(width), height(height), image((size_t)width * height * 4, 0.0f) {}
+RenderSoft::RenderSoft(int width, int height) :
+	width(width), height(height), image((size_t)width * height * SAMPLES * 4, 0.0f)
+{
+}
 
 void RenderSoft::Clear(uint32_t argb)
 {
@@ -77,7 +84,11 @@ void RenderSoft::Clear(uint32_t argb)
 
 uint32_t RenderSoft::Pixel(int x, int y) const
 {
-	const float* p = &image[((size_t)y * width + x) * 4];
+	const float* samples = &image[((size_t)y * width + x) * SAMPLES * 4];
+	float p[4] = {};
+	for (int s = 0; s < SAMPLES; s++)
+		for (int k = 0; k < 4; k++)
+			p[k] += samples[s * 4 + k] / SAMPLES;
 	auto byte = [](float f) { return (uint32_t)std::lround(std::clamp(f, 0.0f, 1.0f) * 255.0f); };
 	return byte(p[3]) << 24 | byte(p[0]) << 16 | byte(p[1]) << 8 | byte(p[2]);
 }
@@ -156,15 +167,23 @@ void RenderSoft::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2
 		const int y0 = std::max(top, (int)std::floor(std::min({ a.y, b.y, c.y })));
 		const int y1 = std::min(bottom, (int)std::ceil(std::max({ a.y, b.y, c.y })));
 		const bool own_a = owns(b, c), own_b = owns(c, a), own_c = owns(a, b);
+		auto inside = [&](float px, float py) {
+			const float wa = edge(b, c, px, py);
+			const float wb = edge(c, a, px, py);
+			const float wc = edge(a, b, px, py);
+			return !(wa < 0 || wb < 0 || wc < 0 || (wa == 0 && !own_a) || (wb == 0 && !own_b) || (wc == 0 && !own_c));
+		};
 		for (int y = y0; y < y1; y++) {
 			for (int x = x0; x < x1; x++) {
 				const float px = x + 0.5f, py = y + 0.5f;
-				const float wa = edge(b, c, px, py);
-				const float wb = edge(c, a, px, py);
-				const float wc = edge(a, b, px, py);
-				if (wa < 0 || wb < 0 || wc < 0 || (wa == 0 && !own_a) || (wb == 0 && !own_b) || (wc == 0 && !own_c))
+				bool covered[SAMPLES];
+				bool any = false;
+				for (int s = 0; s < SAMPLES; s++)
+					any |= covered[s] = inside(px + SAMPLE_X[s], py + SAMPLE_Y[s]);
+				if (!any)
 					continue;
-				const float la = wa / area, lb = wb / area, lc = wc / area;
+				// The colour at the centre, as the GPU's pixel shader runs there once for all the pixel's samples.
+				const float la = edge(b, c, px, py) / area, lb = edge(c, a, px, py) / area, lc = edge(a, b, px, py) / area;
 				float src[4];
 				for (int k = 0; k < 4; k++)
 					src[k] = a.colour[k] * la + b.colour[k] * lb + c.colour[k] * lc;
@@ -174,9 +193,14 @@ void RenderSoft::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2
 					for (int k = 0; k < 4; k++)
 						src[k] *= texel[k];
 				}
-				float* dst = &image[((size_t)y * width + x) * 4];
-				for (int k = 0; k < 4; k++)
-					dst[k] = src[k] + dst[k] * (1 - src[3]);
+				float* samples = &image[((size_t)y * width + x) * SAMPLES * 4];
+				for (int s = 0; s < SAMPLES; s++) {
+					if (!covered[s])
+						continue;
+					float* dst = &samples[s * 4];
+					for (int k = 0; k < 4; k++)
+						dst[k] = src[k] + dst[k] * (1 - src[3]);
+				}
 			}
 		}
 	}
