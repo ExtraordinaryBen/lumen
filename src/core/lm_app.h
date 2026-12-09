@@ -16,7 +16,7 @@
  * and those it leads to); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
  * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
-#define LM_VERSION "0.3.1"
+#define LM_VERSION "0.3.2"
 
 enum {
 	LM_LABEL_BYTES = 128,
