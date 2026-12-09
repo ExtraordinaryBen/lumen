@@ -476,16 +476,12 @@ int lm_app_init(lm_app *app, const char *base)
 	if (!app->music_set)
 		lm_music_default_roots(app);
 	lm_games_load(app);
-	/* The main screen: the favorites, or every game when there are none yet. */
+	/* The main screen: what Settings' Main screen shows says, the favorites unless it says otherwise. */
 	lm_page *games = lm_app_push_page(app, "Favorites", 0);
 	if (games == NULL)
 		return -1;
 	games->kind = LM_PAGE_GAMES;
-	app->category = -1;
-	app->show_all = 1;
-	for (size_t i = 0; i < app->library.count; i++)
-		if (app->library.games[i].favorite)
-			app->show_all = 0;
+	lm_games_start(app, 0);
 	app->disc = lm_disc_open(lm_disc_root());
 	lm_app_gameshare_apply(app);
 	app->lua = lm_lua_open(app);

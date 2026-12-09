@@ -25,6 +25,9 @@ scan = hdd:\Content\0000000000000000
 # online = yes
 # Game Share, sharing games with the other consoles on the LAN while Lumen runs: off or on (docs/GAMESHARE.md).
 # gameshare = off
+# What the main screen starts on: favorites (all games while there are none), all, or all of one kind of game on this
+# console: god, arcade, xbox or folder.
+# main_screen = favorites
 # The theme (Settings > Theme): a colour changed from the look's, one line each, as the variable and #rrggbbaa
 # (docs/THEMES.md); "theme =" alone for none.
 # theme = accent #ff7a45ff

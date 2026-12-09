@@ -145,6 +145,24 @@ static void toggle_favorite(lm_app *app, lm_page *page)
 	lm_games_fill(app, page);
 }
 
+void lm_games_start(lm_app *app, int refill)
+{
+	static const int CATEGORIES[] = { -1, -1, LM_GAME_GOD, LM_GAME_ARCADE, LM_GAME_XBOX, LM_GAME_XEX };
+	const int choice = app->settings[LM_SET_MAIN_SCREEN];
+	app->category = CATEGORIES[choice];
+	app->show_all = 1;
+	if (choice == 0)
+		for (size_t i = 0; i < app->library.count; i++)
+			if (app->library.games[i].favorite)
+				app->show_all = 0;
+	for (size_t i = 0; refill && i < app->depth; i++) {
+		if (app->stack[i]->kind == LM_PAGE_GAMES) {
+			app->stack[i]->selected = 0;
+			lm_games_fill(app, app->stack[i]);
+		}
+	}
+}
+
 /* LB or RB on the games: the category before or after this one. */
 static void change_category(lm_app *app, lm_page *page, int by)
 {

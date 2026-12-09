@@ -5,14 +5,15 @@
 
 #include "lm_app.h"
 #include "lm_config.h"
+#include "lm_games.h"
 #include "lm_platform.h"
 
 typedef struct setting_def {
 	const char *key;
 	const char *label;
 	/* As lumen.ini has them, and as the page shows them; the first is the default. */
-	const char *values[4];
-	const char *labels[4];
+	const char *values[8];
+	const char *labels[8];
 	int count;
 	const char *comment;
 } setting_def;
@@ -27,6 +28,11 @@ static const setting_def SETTINGS[LM_SETTING_COUNT] = {
 		"Game Share, sharing games with the other consoles on the LAN while Lumen runs: off or on." },
 	[LM_SET_ONLINE] = { "online", "Covers and names online", { "yes", "no" }, { "Yes", "No" }, 2,
 		"Whether games' covers and names, and music CDs' names and covers, are fetched online: yes or no." },
+	[LM_SET_MAIN_SCREEN] = { "main_screen", "Main screen shows",
+		{ "favorites", "all", "god", "arcade", "xbox", "folder" },
+		{ "Favorites", "All games", "Games on Demand", "Arcade", "Original Xbox", "Folder games" }, 6,
+		"What the main screen starts on: favorites (all games while there are none), all, or all of one kind: god,\n"
+		"# arcade, xbox or folder." },
 };
 
 const char *lm_settings_value(const int settings[LM_SETTING_COUNT], const char *key)
@@ -116,6 +122,8 @@ static void cycle(lm_app *app, lm_page *page, int id)
 		app->covers = app->settings[id] == 1;
 	else if (id == LM_SET_GAMESHARE)
 		lm_app_gameshare_apply(app);
+	else if (id == LM_SET_MAIN_SCREEN)
+		lm_games_start(app, 1);
 	fill_settings(app, page);
 }
 

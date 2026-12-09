@@ -17,6 +17,9 @@ typedef enum lm_setting_id {
 	LM_SET_GAMESHARE,
 	/* Covers and names fetched online by the bundled plugins (covers, cdinfo): "yes" or "no". */
 	LM_SET_ONLINE,
+	/* What the main screen starts on: "favorites" (every game while there are none), "all", or every game of one kind
+	 * on this console: "god", "arcade", "xbox" or "folder". */
+	LM_SET_MAIN_SCREEN,
 	LM_SETTING_COUNT,
 } lm_setting_id;
 

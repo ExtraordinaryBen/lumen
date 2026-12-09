@@ -133,6 +133,7 @@ it on to its next value, saved to `lumen.ini` at once, its other lines left as t
 | --- | --- | --- |
 | Games show as | `games_view = list` or `covers` | the main screen as a list or as covers |
 | Clock | `clock = 24h` or `12h` | "21:05", or "9:05 PM" |
+| Main screen shows | `main_screen = favorites`, `all`, `god`, `arcade`, `xbox` or `folder` | what the main screen starts on, and goes back to when it's changed: the favorites (every game while there are none), every game, or every game of one kind on this console (Games on Demand, Arcade, Original Xbox or Folder games; On the network is only ever reached with LB and RB); a kind the library hasn't shows every game. LB, RB and Y still change it until the next start |
 | Scan for games at start | `scan_at_start = no` or `yes` | scan again at each start, in the background, the games showing from `lumen.db` meanwhile, rather than only when the game folders change |
 
 Theme, below them, is the theme editor: the presets and a colour picker for each of the look's colours, shown as

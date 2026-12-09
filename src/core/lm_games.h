@@ -20,6 +20,9 @@ void lm_games_scan(struct lm_app *app, int notify);
 void lm_games_changed(struct lm_app *app);
 /* The games page filled for the category chosen, the game selected kept when it can be. */
 void lm_games_fill(struct lm_app *app, struct lm_page *page);
+/* The main screen set to what Settings' Main screen shows says: the favorites (every game while there are none), every
+ * game, or every game of one kind on this console; with refill, every games page filled again, from its first game. */
+void lm_games_start(struct lm_app *app, int refill);
 /* What a category is called: a game kind's label, "Folder games", "On the network", or "" for every kind. */
 const char *lm_games_category_name(int category);
 /* The buttons the games page takes, on it: LB and RB, X and Y. Returns those it used (lm_input bits). */

@@ -448,6 +448,21 @@ runset screen real:1000 screen
 check "the next start opens the games as covers" has "|All games [covers]"
 check "and shows them from lumen.db at once, scanning them again in the background, as set" bash -c "grep -qF 'library: 1 games from lumen.db, scanned again in the background' '$WORK/out' && grep -qF 'library: 2 games scanned in' '$WORK/out' && grep -qF 'in the background' '$WORK/out'"
 check "which finds a game added since" last_screen_has "beta"
+# Main screen shows: the main screen starts on what it says, and goes there when it's changed.
+printf 'main_screen = folder\n' >>"$SET/lumen.ini"
+runset screen
+check "Main screen shows starts the games on the kind set" has "|All games · Folder games [covers]"
+sed -i 's/^main_screen = .*/main_screen = arcade/' "$SET/lumen.ini"
+runset screen
+check "a kind the library hasn't shows every game" has "|All games [covers]"
+sed -i 's/^main_screen = .*/main_screen = network/' "$SET/lumen.ini"
+runset screen
+check "On the network isn't one of its values: the favorites are used" bash -c "grep -qF 'config: main_screen = network isn'\''t one of its values; using favorites' '$WORK/out' && grep -qF '|All games [covers]' '$WORK/out'"
+sed -i 's/^main_screen = .*/main_screen = all/' "$SET/lumen.ini"
+runset start screen up up up up screen a b screen
+check "Settings shows Main screen shows with its value" bash -c "grep -qE 'Main screen shows +All games' '$WORK/out'"
+check "A moves it on, saved" bash -c "grep -qx 'main_screen = god' '$SET/lumen.ini'"
+sed -i '/^main_screen = /d' "$SET/lumen.ini"
 rm -rf "$SET/games/beta"
 runset start down down down down down a screen
 check "a setting changed back is written in place" bash -c "grep -qx 'games_view = list' '$SET/lumen.ini' && [ \"\$(grep -c '^games_view' '$SET/lumen.ini')\" = 1 ]"
