@@ -73,8 +73,8 @@ make_pkg() {
 mkdir -p "$WORK/base/games/Zeta" "$WORK/base/games/alpha" "$WORK/base/games/Not a game" "$WORK/base/plugins"
 cp -r "$DIST/lib" "$DIST/ui" "$WORK/base/"
 touch "$WORK/base/games/Zeta/default.xex" "$WORK/base/games/alpha/default.xex"
-# A cover for alpha (the logo will do); Zeta gets a card with its name.
-cp "$DIST/ui/images/logo.png" "$WORK/base/games/alpha/cover.png"
+# A cover for alpha (tests/cover.png, the old logo); Zeta gets a card with its name.
+cp "$(dirname "$0")/cover.png" "$WORK/base/games/alpha/cover.png"
 mkdir -p "$WORK/base/plugins/a_pages" "$WORK/base/plugins/b_broken" "$WORK/base/plugins/c_loop" \
 	"$WORK/base/plugins/d_syntax"
 cat >"$WORK/base/plugins/a_pages/main.lua" <<'EOF'
@@ -202,8 +202,9 @@ run start down down down down down down down a b screen
 check "Scan for games, in Settings, scans them again" bash -c "grep -qF 'notify: 2 games found' '$WORK/out'"
 
 # The UI, drawn in software: it starts, draws the selected row in the accent, shows covers, and leaves nothing.
-run wait:300 pixel:600,138 pixel:5,5 shot:"$WORK/home.png"
+run wait:300 pixel:600,138 pixel:5,5 pixel:70,64 shot:"$WORK/home.png"
 check "the UI starts" has "ui: RmlUi 6.3, 1280x720"
+check "the logo is drawn, a sphere in the accent" has "pixel 70,64 = FFA3E0D6"
 check "the selected row is drawn in the accent" has "pixel 600,138 = FF4FC3B0"
 check "the background is drawn" has "pixel 5,5 = FF0E1420"
 check "a screenshot is written" test -s "$WORK/home.png"
@@ -317,8 +318,8 @@ check "and Lumen scans and goes on" bash -c "grep -q 'set aside as' '$WORK/out' 
 
 # Covers by title ID, then by folder (not by the name read, which can change); else the title's icon from lumen.db.
 mkdir -p "$LIB/covers"
-cp "$DIST/ui/images/logo.png" "$LIB/covers/584108A9.png"
-cp "$DIST/ui/images/logo.png" "$LIB/covers/plain.png"
+cp "$(dirname "$0")/cover.png" "$LIB/covers/584108A9.png"
+cp "$(dirname "$0")/cover.png" "$LIB/covers/plain.png"
 printf 'games_view = covers\n' >"$LIB/lumen.ini"
 runlib wait:400 pixel:640,274 screen
 check "a cover is found by title ID" has "ui: basic: making ../covers/584108A9.png"
@@ -512,6 +513,10 @@ cp -r "$DIST/lib" "$DIST/ui" "$TH/"
 touch "$TH/games/alpha/default.xex"
 printf '# mine\nscan = %s/games\n' "$TH" >"$TH/lumen.ini"
 runth() { HOST_BASE="$TH" runlib_base "$@"; }
+printf 'theme = accent #ff7a45ff\n' >>"$TH/lumen.ini"
+runth wait:300 pixel:70,64
+check "the logo follows the theme's accent" has "pixel 70,64 = FFFFBA9E"
+sed -i '/^theme = accent #ff7a45ff$/d' "$TH/lumen.ini"
 runth start up up up screen a screen
 check "Settings has Theme, its preset beside it" bash -c "grep -qE '^\|> Theme +Lumen' '$WORK/out'"
 check "Theme lists the presets and each colour, from the stylesheet" bash -c "grep -qF 'Settings > Theme' '$WORK/out' && grep -qE 'Presets +Lumen' '$WORK/out' && grep -qE 'Accent +#4fc3b0' '$WORK/out' && grep -qE 'Notifications +#1b2638f0' '$WORK/out'"
@@ -824,7 +829,7 @@ end)' real:1500
 	mkdir -p "$PKG/plugins/covers" "$PKG/covers"
 	cp "$DIST/plugins/covers/main.lua" "$PKG/plugins/covers/"
 	echo "$H/dump/" >"$PKG/plugins/covers/source.txt"
-	cp "$DIST/ui/images/logo.png" "$PKG/covers/4D5309F3.png"
+	cp "$(dirname "$0")/cover.png" "$PKG/covers/4D5309F3.png"
 	runpkg start a real:3000 screen
 	check "Fetch covers takes the official cover" bash -c "grep -qF '[covers] 58410001 Alpha Demand fetched cover 76' '$WORK/out' && test -s '$PKG/covers/58410001.png'"
 	check "and names the file after what the image is" bash -c "head -c 4 '$PKG/covers/58410001.png' | grep -q PNG"
@@ -1203,10 +1208,14 @@ fi
 
 if part main; then
 
-# LuaSocket, through the bundled netcheck plugin.
+# LuaSocket, through the bundled netcheck plugin: nothing at start-up, its checks when Network check (after the test
+# plugins' entries in Settings) is opened.
 mkdir -p "$WORK/base/plugins/netcheck"
 cp "$DIST/plugins/netcheck/main.lua" "$WORK/base/plugins/netcheck/"
-run wait:3000
+run wait:1000
+check "netcheck runs nothing at start-up" lacks "PASS: LuaSocket"
+run start down down down down a wait:3000 screen
+check "opening Network check runs the checks" bash -c "grep -qx '|All games > Settings > Network check' '$WORK/out'"
 check "LuaSocket loads" has "PASS: LuaSocket"
 check "LuaSocket UDP broadcast" has "PASS: UDP broadcast send"
 check "LuaSocket TCP loopback round trip" has "PASS: TCP loopback round trip"

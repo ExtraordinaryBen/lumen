@@ -51,10 +51,14 @@ body {
 	height: 56dp;
 }
 
+/* Drawn by the code (a <logo> element): a sphere in its color. */
 #logo {
+	display: block;
+	flex-shrink: 0;
 	width: 40dp;
 	height: 40dp;
 	margin-right: 14dp;
+	color: var(--accent);
 }
 
 #name {

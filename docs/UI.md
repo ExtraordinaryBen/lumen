@@ -35,6 +35,7 @@ docs/THEMES.md has the classes the shell sets, the palette, and changing the loo
 
 | Id | Filled with |
 | --- | --- |
+| `logo` | a `<logo>` element, which draws Lumen's mark, a sphere lit from the front, in its `color` and at its size (the stylesheet gives it the accent) |
 | `path` | the open pages' titles, separated by `›`; the top one in `<span class="here">` |
 | `clock` | the time, `HH:MM` |
 | `download`, `download-fill`, `download-text` | Game Share's download, while one runs: `download` gets the class `active`, `download-fill` the width of its percentage, and `download-text` "Modern Warfare 2 · 42%" |

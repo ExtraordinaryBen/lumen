@@ -89,6 +89,71 @@ private:
 	Rml::Vector2f geometry_size;
 };
 
+// <logo>: Lumen's mark, a sphere lit from the front in the element's color (the theme's accent): drawn here at the
+// size it's shown rather than read from an image, so it's sharp at any size, follows the theme, and costs no read at
+// start. Made again only when its size or colour changes.
+class Logo final : public Rml::Element {
+public:
+	explicit Logo(const Rml::String& tag) : Rml::Element(tag) {}
+
+protected:
+	void OnRender() override
+	{
+		Rml::RenderManager* render = GetRenderManager();
+		if (!render)
+			return;
+		const Rml::Vector2f size = GetBox().GetSize(Rml::BoxArea::Content);
+		const int side = (int)std::lround(std::min(size.x, size.y));
+		const Rml::Colourb colour = GetComputedValues().color();
+		if (side <= 0)
+			return;
+		if (side != texture_side || colour != texture_colour) {
+			texture_side = side;
+			texture_colour = colour;
+			std::vector<Rml::byte> pixels = Draw(side, colour);
+			texture = render->MakeCallbackTexture([pixels = std::move(pixels), side](const Rml::CallbackTextureInterface& out) {
+				return out.GenerateTexture(pixels, Rml::Vector2i(side, side));
+			});
+			Rml::Mesh mesh;
+			Rml::MeshUtilities::GenerateQuad(mesh, Rml::Vector2f(0.0f), Rml::Vector2f((float)side),
+				Rml::ColourbPremultiplied(255, 255, 255, 255), Rml::Vector2f(0.0f), Rml::Vector2f(1.0f));
+			geometry = render->MakeGeometry(std::move(mesh));
+		}
+		const Rml::Vector2f at = GetAbsoluteOffset(Rml::BoxArea::Content) + (size - Rml::Vector2f((float)side)) * 0.5f;
+		geometry.Render(Rml::Vector2f(std::round(at.x), std::round(at.y)), Rml::Texture(texture));
+	}
+
+private:
+	// Premultiplied RGBA, side by side: the colour at the rim, mixed towards white to 88% at the middle as 1 - r^2
+	// (as images/logo.png had it), the rim's pixels as much of the disc as they cover.
+	static std::vector<Rml::byte> Draw(int side, Rml::Colourb colour)
+	{
+		std::vector<Rml::byte> pixels((size_t)side * side * 4);
+		const float radius = side * 0.5f;
+		for (int y = 0; y < side; y++) {
+			for (int x = 0; x < side; x++) {
+				const float dx = x + 0.5f - radius, dy = y + 0.5f - radius;
+				const float distance = std::sqrt(dx * dx + dy * dy);
+				const float cover = std::clamp(radius - distance + 0.5f, 0.0f, 1.0f);
+				const float r = std::min(distance / radius, 1.0f);
+				const float light = 0.88f * (1.0f - r * r);
+				Rml::byte* p = &pixels[((size_t)y * side + x) * 4];
+				const float alpha = cover * colour.alpha / 255.0f;
+				const Rml::byte rgb[3] = { colour.red, colour.green, colour.blue };
+				for (int c = 0; c < 3; c++)
+					p[c] = (Rml::byte)std::lround((rgb[c] + (255 - rgb[c]) * light) * alpha);
+				p[3] = (Rml::byte)std::lround(alpha * 255.0f);
+			}
+		}
+		return pixels;
+	}
+
+	Rml::CallbackTexture texture;
+	Rml::Geometry geometry;
+	int texture_side = 0;
+	Rml::Colourb texture_colour;
+};
+
 Rml::String id_of(const char* prefix, size_t index)
 {
 	return prefix + std::to_string(index);
@@ -927,6 +992,8 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 	}
 	static Rml::ElementInstancerGeneric<Visualizer> visualizer_instancer;
 	Rml::Factory::RegisterElementInstancer("visualizer", &visualizer_instancer);
+	static Rml::ElementInstancerGeneric<Logo> logo_instancer;
+	Rml::Factory::RegisterElementInstancer("logo", &logo_instancer);
 	Visualizer::app = &app;
 	s.context = Rml::CreateContext("main", Rml::Vector2i(width, height));
 	s.document = s.context ? s.context->LoadDocument("ui/shell.rml") : nullptr;

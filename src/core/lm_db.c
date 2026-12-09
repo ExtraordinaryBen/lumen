@@ -448,8 +448,7 @@ long lm_db_shared_ids(lm_db *db, lm_shared_id **ids)
 	return (long)count;
 }
 
-/* Whether a and b hold the same ids, in any order. */
-static int same_ids(const lm_shared_id *a, size_t a_count, const lm_shared_id *b, size_t b_count)
+int lm_shared_ids_equal(const lm_shared_id *a, size_t a_count, const lm_shared_id *b, size_t b_count)
 {
 	if (a_count != b_count)
 		return 0;
@@ -466,12 +465,6 @@ static int same_ids(const lm_shared_id *a, size_t a_count, const lm_shared_id *b
 
 int lm_db_set_shared_ids(lm_db *db, const lm_shared_id *ids, size_t count)
 {
-	lm_shared_id *kept = NULL;
-	const long kept_count = lm_db_shared_ids(db, &kept);
-	const int same = kept_count >= 0 && same_ids(ids, count, kept, (size_t)kept_count);
-	free(kept);
-	if (same)
-		return 0;
 	if (exec(db, "BEGIN; DELETE FROM shared;") != 0)
 		return -1;
 	sqlite3_stmt *statement = prepare(db, "INSERT OR REPLACE INTO shared(dir, start, stamp, id) VALUES(?, ?, ?, ?)");

@@ -199,9 +199,9 @@ and the Lua modules (`socket.http`, `socket.url`, `ltn12`, `mime`). On the conso
   console's shared games. Lumen's node does the work; the plugin drives its control API at `lumen.gameshare().api`.
   A finished download scans the games again (`lumen.rescan`).
 - **hello**: the API in one page: a ticking clock, a notification, a counting task.
-- **netcheck**: tests LuaSocket and `lumen.http` on the console at start-up and logs `PASS`/`FAIL` for each step: UDP
-  broadcast, TCP over loopback and over the LAN address, DNS, and HTTPS (a good certificate, and an expired one
-  refused). "Network check" in Settings shows the results.
+- **netcheck**: tests LuaSocket and `lumen.http` on the console when "Network check" in Settings is opened (not at
+  start-up, as its checks block for a few seconds), showing and logging `PASS`/`FAIL` for each step: UDP broadcast,
+  TCP over loopback and over the LAN address, DNS, and HTTPS (a good certificate, and an expired one refused).
 
 ## Trying a plugin on a PC
 

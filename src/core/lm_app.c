@@ -558,11 +558,12 @@ void lm_app_gameshare_apply(lm_app *app)
 	const int on = app->settings[LM_SET_GAMESHARE] == 1;
 	if (on && app->gameshare == NULL) {
 		/* The games' ids from its last run, so it reads only the games new or changed since. */
-		lm_shared_id *known = NULL;
-		const long known_count = app->db ? lm_db_shared_ids(app->db, &known) : 0;
-		app->gameshare = lm_gameshare_start(&app->gameshare_config, &app->library, app->base, known,
-			known_count > 0 ? (size_t)known_count : 0);
-		free(known);
+		free(app->shared_ids);
+		app->shared_ids = NULL;
+		const long known_count = app->db ? lm_db_shared_ids(app->db, &app->shared_ids) : 0;
+		app->shared_id_count = known_count > 0 ? (size_t)known_count : 0;
+		app->gameshare = lm_gameshare_start(&app->gameshare_config, &app->library, app->base, app->shared_ids,
+			app->shared_id_count);
 	} else if (!on && app->gameshare) {
 		lm_gameshare_stop(app->gameshare);
 		app->gameshare = NULL;
@@ -703,6 +704,8 @@ void lm_app_free(lm_app *app)
 {
 	lm_gameshare_stop(app->gameshare);
 	app->gameshare = NULL;
+	free(app->shared_ids);
+	app->shared_ids = NULL;
 	lm_dev_stop(app->dev);
 	app->dev = NULL;
 	lm_library_scan_cancel(app->scan_job);

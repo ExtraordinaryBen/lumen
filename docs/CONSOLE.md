@@ -131,8 +131,8 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    If one doesn't start, send the `launch:` lines and say what the screen did; a `refused` line has XAM's code.
 7. **Plugins.** `plugin covers: loaded`, `plugin gameshare: loaded`, `plugin hello: loaded` and
    `plugin netcheck: loaded`. Hello shows a clock that ticks each second.
-8. **Sockets.** netcheck logs `PASS:`/`FAIL:` lines a few seconds after start, then `checks: <n> passed, <m> failed`.
-   "Network check" in Settings shows the same. These say what XAM's sockets do for a title:
+8. **Sockets.** Open "Network check" in Settings: it runs netcheck's checks, showing each and logging `PASS:`/`FAIL:`
+   lines, then `checks: <n> passed, <m> failed`. These say what XAM's sockets do for a title:
    - `UDP broadcast send`: broadcasts leave the console (Game Share's discovery needs this).
    - `TCP loopback round trip`: 127.0.0.1 works inside the console, to a socket listening on every address (the 360
      can't bind 127.0.0.1 or its own address: both gave `Address not available` on the first run).

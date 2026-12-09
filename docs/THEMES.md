@@ -61,7 +61,7 @@ nothing else.
 | `--text-dim` | `#8a97a8` | the path's other pages, rows' details, an empty page's text |
 | `--text-soft` | `#a9b6c6` | the footer's hints, "6 of 16" under the covers |
 | `--text-faint` | `#6f7d8f` | the version |
-| `--accent` | `#4fc3b0` | the selected row and cover, the edge of a card without a cover and of a notification |
+| `--accent` | `#4fc3b0` | the selected row and cover, the edge of a card without a cover and of a notification, and the logo |
 | `--accent-soft` | `#4fc3b0a0` | the scrollbar; a see-through `--accent`, kept apart as RCSS can't add alpha to a variable |
 | `--on-accent` | `#0e1420` | text on `--accent`, and on the buttons in the hints |
 | `--disc` | `#e8a33c` | the game in the disc drive when selected, where the others have `--accent` |
@@ -76,8 +76,7 @@ nothing else.
 | `--button-a`, `-b`, `-x`, `-y` | green, red, blue, yellow | the face buttons in the hints, the controller's own colours |
 | `--button-other` | `#c4cfdc` | LB RB, Start, Back and the d-pad in the hints |
 
-Colours are `#rrggbb` or `#rrggbbaa`. A light theme also needs `--on-accent` and the `--overlay` pair looked at, and
-`images/logo.png`, which is drawn as it is.
+Colours are `#rrggbb` or `#rrggbbaa`. A light theme also needs `--on-accent` and the `--overlay` pair looked at.
 
 ## The stylesheet
 
@@ -117,8 +116,9 @@ page must have", lists them. The code also sets these classes, which the stylesh
 | `active` | `#download` | a download runs: the header's bar and line show |
 | `network`, `away` | `.row`, `.cell` | a game on the network, on On the network; `away` too when its console has gone |
 
-Images the code names: `images/music-cd.png`, the cover of a music CD in the drive. The page's own images, such as
-`images/logo.png`, are the page's to change.
+Images the code names: `images/music-cd.png`, the cover of a music CD in the drive. The page's own images are the
+page's to change. The logo isn't an image: `<logo>` is an element the code draws, a sphere in its `color` (`#logo`
+sets it to `var(--accent)`), at whatever size `#logo` gives it.
 
 ## Trying a theme
 

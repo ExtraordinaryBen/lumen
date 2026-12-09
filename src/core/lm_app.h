@@ -265,8 +265,11 @@ typedef struct lm_app {
 	uint64_t gameshare_scan_ms;
 	int gameshare_toast;
 	size_t gameshare_toast_slot;
-	/* How many games Game Share's last scan found to share. */
+	/* How many games Game Share's last scan found to share; and its ids as lumen.db has them, read when it starts,
+	 * so a scan's are written only when they differ, without reading them back. */
 	size_t gameshare_games;
+	lm_shared_id *shared_ids;
+	size_t shared_id_count;
 	/* The games on the network, by title, those gone in the last minute among them; Game Share's version of them when
 	 * last taken; and the one whose page is open. */
 	lm_app_netgame *net;

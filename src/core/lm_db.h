@@ -59,8 +59,10 @@ typedef struct lm_shared_id {
 
 /* Every shared game's id kept, malloc'd into *ids (NULL for none); how many, or -1 when they couldn't be read. */
 long lm_db_shared_ids(lm_db *db, lm_shared_id **ids);
-/* The ids kept made these, unless they're these already; 0 on success. */
+/* The ids kept made these; 0 on success. */
 int lm_db_set_shared_ids(lm_db *db, const lm_shared_id *ids, size_t count);
+/* Whether a and b hold the same ids, in any order: for not writing what's kept already. */
+int lm_shared_ids_equal(const lm_shared_id *a, size_t a_count, const lm_shared_id *b, size_t b_count);
 
 /* The game launched last, by the path of the file it launches, for the main screen to start on; 0 when there's one. */
 int lm_db_last_launched(lm_db *db, char *path, size_t path_bytes);

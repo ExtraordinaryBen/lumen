@@ -343,8 +343,16 @@ static void watch_start(lm_app *app)
 	size_t count = 0;
 	if (lm_gameshare_take_ids(app->gameshare, &ids, &count)) {
 		app->gameshare_games = count;
-		if (app->db && lm_db_set_shared_ids(app->db, ids, count) != 0)
-			lm_log("db: Game Share's ids couldn't be saved");
+		if (app->db && !lm_shared_ids_equal(ids, count, app->shared_ids, app->shared_id_count)) {
+			if (lm_db_set_shared_ids(app->db, ids, count) != 0) {
+				lm_log("db: Game Share's ids couldn't be saved");
+			} else {
+				free(app->shared_ids);
+				app->shared_ids = ids;
+				app->shared_id_count = count;
+				ids = NULL;
+			}
+		}
 	}
 	free(ids);
 	if (!scanning && app->gameshare_toast) {

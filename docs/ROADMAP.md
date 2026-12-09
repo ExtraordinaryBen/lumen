@@ -5,19 +5,25 @@ every milestone done since the last, through docs/CONSOLE.md's checklist. Since 
 over the network and its log come back the same way (docs/CONSOLE.md, "Working over the network"), so a console run
 no longer needs the USB drive.
 
-## Where it stands: 0.3.0
+## Where it stands: 0.3.2
 
 Seen working on a retail RGH console (December 2026):
 
 - Start-up: the banner while it loads, no stale colours on the first frame, the games from `lumen.db` at once and
-  scanned again in the background, with no slow frames (the covers looked for on the cover cache's thread).
-- The UI on RmlUi, the games as covers and as a list, covers from the cover cache (`cache\covers\`), read on its thread.
+  scanned again in the background, with no slow frames: covers are looked for, read and made on the cover cache's
+  thread and handed over in memory (0.1 ms each on the main thread, where reading them there took 10 to 50).
+- The UI on RmlUi, the games as covers and as a list, covers from the cover cache (`cache\covers\`).
+- The main screen starting on what Settings' Main screen shows says (the favorites, every game, or one kind), with
+  the game launched last selected.
 - The library: folder games, and Games on Demand, arcade and original Xbox packages, named from their headers.
 - Launching folder games and packages (a package through XAM's `XamContentLaunchImageFromFileInternal`).
-- Lua plugins, LuaSocket (UDP, TCP, broadcast), DNS, HTTPS with mbedTLS (the netcheck plugin's checks all pass).
+- Lua plugins, LuaSocket (UDP, TCP, broadcast), DNS, HTTPS with mbedTLS (the netcheck plugin's checks all pass; they
+  run from Settings > Network check, no longer at start-up, where they held up a frame).
 - The game folders chosen on screen.
 - Game Share: the console and agsd on a PC see each other, games listed by their names, downloads at about 9 MB/s
-  wired, finished downloads scanned into the games.
+  wired, finished downloads scanned into the games. Games' ids kept in `lumen.db`, so a start reads only games new or
+  changed since; a launch during its scan stops it in about half a second (it waited 3 to 5); a scan taking a while
+  says "Game Share is starting up" in a toast.
 - The development server and the network log: builds sent with `tools/deploy.py`, Lumen replacing itself and
   starting again.
 
@@ -31,16 +37,17 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
 
 1. **Shell.** Boots, home menu, game list from folders, launching, Lua 5.4 plugins with pages, menu entries, tasks
    and timers, LuaSocket. Done, on a console.
-2. **Library and look.** Done, on a console: the UI on RmlUi (RML and RCSS, TrueType text, images; docs/UI.md), and
-   the games as covers, from local files, made once into textures in `cache\covers\`. Title IDs, versions and discs from `.xex` headers, with
-   names and icons where the `.xex` isn't encrypted (retail ones are, so they're named by folder until a package or
-   plugin names them). Games on Demand, arcade and original Xbox packages, named from their headers, with their
-   thumbnails as icons. `lumen.db` (SQLite) caches the scan and keeps titles' names and icons; the games show from
-   it at once and are scanned again in the background.
+2. **Library and look.** Done, on a console: the UI on RmlUi (RML and RCSS, TrueType text, images; docs/UI.md), and the
+   games as covers, from local files, made once into textures in `cache\covers\`. Title IDs, versions and discs from
+   `.xex` headers, with names and icons where the `.xex` isn't encrypted (retail ones are, so they're named by folder
+   until a package or plugin names them). Games on Demand, arcade and original Xbox packages, named from their headers,
+   with their thumbnails as icons. `lumen.db` (SQLite) caches the scan and keeps titles' names and icons; the games show
+   from it at once and are scanned again in the background.
 3. **Basics.** Settings saved to `lumen.ini` and editable on screen, a file manager, system information, game discs.
    - On a console: the main screen is the games, the favorites (X makes one, Y shows every game) as covers or a list,
      LB and RB going through the kinds of game; Start opens Settings, the menu for the rest. The game folders chosen
-     on screen (System > Game folders).
+     on screen (System > Game folders). What the main screen starts on (Main screen shows), and the game launched last
+     selected when Lumen starts again.
    - Done on a PC, console run pending: game discs (an Xbox 360 or original Xbox game in the drive, first in the
      games and highlighted amber), and launches and exits held while the Guide is open, as ending under it hangs the
      console.
@@ -65,7 +72,8 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
      gameshare plugin's pages, every game folder shared (folder games and packages by their `<title ID>\<type>`
      folders), names, downloads with progress into the console's game folder or `Content\0000000000000000`, the
      download on the main screen and in the header, a finished download scanned in. agsd on a PC scans its folders
-     again every minute.
+     again every minute. Games' ids kept in `lumen.db` between starts; the folders scanned again when the games list
+     changes; the scan stopped between games for a launch; a toast while a long scan runs.
    - Done on a PC, console run pending: On the network as a category of the games, each game's page with Download
      to this console and its space (protocol v4); covers shared between consoles (protocol v5), agsd's `--covers`.
    - Done on a PC, console run pending: Net Disc's server, the game folders' ISOs over NetISO's protocol (TCP 4323)
