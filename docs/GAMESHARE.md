@@ -50,6 +50,17 @@ header, or by its folder.
 
 Up to 256 games a console. A change to the game folders starts Game Share again to share them, unless a download is
 running.
+
+Consoles know a game by its id, worked out from its files' names and sizes and the first and last 64 KB of each
+(docs/gameshare/PROTOCOL.md), which means reading every file of every game: seconds on a console. Lumen keeps each
+game's id in `lumen.db` (its `shared` table) with a stamp of its files' names, sizes and dates, so a start reads only
+the games new or changed since, and lists the rest's files. The log says how many it worked out and how many it kept
+(`sharing <n> game(s) from <n> folder(s); <n> id(s) worked out, <n> kept from before (of <n> known)`). A scan taking
+over a second says so in a toast, "Game Share is starting up", until it's done ("Game Share is ready: sharing <n>
+games"). When the games list changes (a scan finds games, a download is added), Game Share scans its folders again, the
+same way, so it shares what the list has without starting again. Starting a game while it scans stops the scan between
+games, so the game starts within about half a second.
+
 ## Covers
 
 While Game Share runs, consoles share their covers: Lumen asks the others for the covers its games and the network's

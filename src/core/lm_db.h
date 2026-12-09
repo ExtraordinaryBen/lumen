@@ -48,6 +48,20 @@ int lm_db_cd(lm_db *db, const char *disc_id, lm_cd_info *info);
 /* Stores a music CD's details, replacing what was known; 0 on success. */
 int lm_db_set_cd(lm_db *db, const lm_cd_info *info);
 
+/* A shared game's id as Game Share worked it out (src/gameshare/ags_node.h's ags_known_game): kept so the next start
+ * needn't read every file's ends again, while the game's files are as they were (stamp). */
+typedef struct lm_shared_id {
+	char dir[LM_PATH_BYTES];
+	char start[256];
+	uint8_t stamp[16];
+	uint8_t id[16];
+} lm_shared_id;
+
+/* Every shared game's id kept, malloc'd into *ids (NULL for none); how many, or -1 when they couldn't be read. */
+long lm_db_shared_ids(lm_db *db, lm_shared_id **ids);
+/* The ids kept made these, unless they're these already; 0 on success. */
+int lm_db_set_shared_ids(lm_db *db, const lm_shared_id *ids, size_t count);
+
 /* The game launched last, by the path of the file it launches, for the main screen to start on; 0 when there's one. */
 int lm_db_last_launched(lm_db *db, char *path, size_t path_bytes);
 /* Stores the game launched last; 0 on success. */

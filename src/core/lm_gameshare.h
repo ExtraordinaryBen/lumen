@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lm_db.h"
 #include "lm_library.h"
 
 /* Game Share: sharing games with the other consoles on the LAN running Lumen, and downloading theirs
@@ -46,10 +47,15 @@ void lm_gameshare_config_init(lm_gameshare_config *config);
 int lm_gameshare_read(lm_gameshare_config *config, const char *key, const char *value);
 
 /* Starts the node's thread, sharing the games in the library's folders (base when it has none) and in the config's
- * folder, as the library finds them, by the library's names. NULL when it couldn't start. */
-lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_library *library, const char *base);
-/* The library's names taken again, after a scan or a title renamed, for the games the node shares from then on (at a
- * rescan of its games, or its next start). */
+ * folder, as the library finds them, by the library's names, with the ids kept from an earlier run (known, from
+ * lumen.db) for games whose files are as they were. NULL when it couldn't start. */
+lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_library *library, const char *base,
+	const lm_shared_id *known, size_t known_count);
+/* The games' ids from the node's last scan, malloc'd into *ids, once each time there's a new one: 1 then, for the
+ * dashboard to keep in lumen.db. */
+int lm_gameshare_take_ids(lm_gameshare *share, lm_shared_id **ids, size_t *count);
+/* The library's names taken again, after a scan or a title renamed, and the node's folders scanned again, so it
+ * shares what the library has now, by its names (reading only the games new since: the others keep their ids). */
 void lm_gameshare_set_names(lm_gameshare *share, const lm_library *library);
 /* Tells the other consoles this one is going, stops the node and waits for its thread. A download stops. */
 void lm_gameshare_stop(lm_gameshare *share);
@@ -58,8 +64,10 @@ void lm_gameshare_stop(lm_gameshare *share);
 int lm_gameshare_busy(lm_gameshare *share);
 
 typedef struct lm_gameshare_status {
-	/* 1 once the node runs; until then state says why not. */
+	/* 1 once the node runs; until then state says why not. scanning is 1 while it looks through the game folders for
+	 * what to share, which takes a while for games it hasn't kept an id for. */
 	int running;
+	int scanning;
 	char state[64];
 	char name[32];
 	char folder[LM_PATH_BYTES];

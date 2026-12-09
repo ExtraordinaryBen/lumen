@@ -14,6 +14,8 @@
 enum {
 	/* How often Game Share's download is looked at for what the screen shows. */
 	DOWNLOAD_POLL_MS = 250,
+	/* How long Game Share's scan of the game folders runs before a toast says it's starting up. */
+	SCAN_TOAST_MS = 1000,
 	/* How long a game on the network shows, greyed, after its console stops sharing it. */
 	NET_GONE_MS = 60000,
 };
@@ -314,11 +316,57 @@ static void download_finished(lm_app *app, const lm_gameshare_download *d)
 
 /* Game Share's download looked at again: what the screen shows of it worked out, the download's row put on the games
  * or taken off when it starts or ends, and the Download page, when it's open, filled again. */
+static const char STARTING[] = "Game Share is starting up: finding the games to share";
+
+/* Game Share's start: a scan of the game folders taking a while (reading the games it hasn't an id for yet) says so in
+ * a toast, kept showing until it's done; and each scan's ids kept in lumen.db for the next start. */
+static void watch_start(lm_app *app)
+{
+	lm_gameshare_status status;
+	int scanning = 0;
+	if (app->gameshare) {
+		lm_gameshare_status_get(app->gameshare, &status);
+		scanning = status.scanning;
+	}
+	if (scanning && !app->gameshare_scan_ms)
+		app->gameshare_scan_ms = app->now_ms;
+	if (!scanning)
+		app->gameshare_scan_ms = 0;
+	lm_toast *toast = &app->toasts[app->gameshare_toast_slot];
+	if (scanning && !app->gameshare_toast && app->now_ms - app->gameshare_scan_ms >= SCAN_TOAST_MS) {
+		app->gameshare_toast_slot = lm_app_notify(app, STARTING);
+		app->gameshare_toast = 1;
+	} else if (scanning && app->gameshare_toast && strcmp(toast->text, STARTING) == 0) {
+		toast->until_ms = app->now_ms + LM_TOAST_MS;
+	}
+	lm_shared_id *ids = NULL;
+	size_t count = 0;
+	if (lm_gameshare_take_ids(app->gameshare, &ids, &count)) {
+		app->gameshare_games = count;
+		if (app->db && lm_db_set_shared_ids(app->db, ids, count) != 0)
+			lm_log("db: Game Share's ids couldn't be saved");
+	}
+	free(ids);
+	if (!scanning && app->gameshare_toast) {
+		app->gameshare_toast = 0;
+		/* Stopped meanwhile (a launch, or turned off): it goes with its toast. */
+		if (strcmp(toast->text, STARTING) == 0)
+			toast->until_ms = app->now_ms;
+		if (app->gameshare && status.running) {
+			char text[LM_LABEL_BYTES];
+			snprintf(text, sizeof text, "Game Share is ready: sharing %u game%s", (unsigned)app->gameshare_games,
+				app->gameshare_games == 1 ? "" : "s");
+			lm_app_notify(app, text);
+		}
+	}
+}
+
 void lm_netgames_poll(lm_app *app)
 {
 	if (app->now_ms < app->download_poll_ms)
 		return;
 	app->download_poll_ms = app->now_ms + DOWNLOAD_POLL_MS;
+	watch_start(app);
 	lm_gameshare_download d;
 	lm_gameshare_download_get(app->gameshare, &d);
 	const int row_changed = d.active != app->download.active || (d.active && strcmp(d.title, app->download.title) != 0);

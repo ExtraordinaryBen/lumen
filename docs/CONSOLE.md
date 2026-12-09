@@ -171,8 +171,9 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     Send the log's `disc:` and `launch:` lines, and say how long the disc took to show.
 15. **Game Share.** Needs a second console running Lumen, or a PC running `agsd` (docs/GAMESHARE.md), on the LAN.
     Turn Game Share on in Settings: the log says `gameshare: sharing <n> game folder(s) as <name>; downloads to
-    <folder>, packages to hdd:\Content\0000000000000000`, then `sharing <n> game(s) from <n> folder(s)` and
-    `control API on ...`. "My shared games" should list your folder games and your Games on Demand, arcade and original
+    <folder>, packages to hdd:\Content\0000000000000000`, then `sharing <n> game(s) from <n> folder(s); <n> id(s)
+    worked out, <n> kept from before (of <n> known)` and `control API on ...`. The first time, every game's id is worked out, and a
+    toast says "Game Share is starting up" until it's done; the next start keeps them all. "My shared games" should list your folder games and your Games on Demand, arcade and original
     Xbox games by name, without DLC or title updates.
     Game Share, at the top of Settings, should name this console and count the others, and the log says
     `gameshare: peer <name> joined`; "Games on the network" lists what they share. Download a small game: the progress

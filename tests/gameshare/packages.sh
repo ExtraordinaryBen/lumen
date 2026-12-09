@@ -43,7 +43,7 @@ head -c 5000 /dev/urandom >"$CONTENT/4D530099/00007000/JUNK0001"
 head -c 1000 /dev/urandom >"$CONTENT/.0123.partial/4D530004/00005000/HALF"
 
 SCAN=$("$AGSD" --scan --share "$SEED/games" --folder "$CONTENT")
-echo "$SCAN" | grep -q '^sharing 3 game(s) from 2 folder(s)$' || { echo "$SCAN"; fail "expected 3 games from 2 folders"; }
+echo "$SCAN" | grep -q '^sharing 3 game(s) from 2 folder(s);' || { echo "$SCAN"; fail "expected 3 games from 2 folders"; }
 GOD=$(echo "$SCAN" | awk '$3 == "Demand" {print $1}')
 ARCADE=$(echo "$SCAN" | awk '$3 == "Arcade" {print $1}')
 FOLDER=$(echo "$SCAN" | awk '$3 == "Folder" {print $1}')

@@ -40,6 +40,8 @@ struct lm_gameshare {
 	lm_gameshare_download download;
 	int cancel;
 	int request;
+	/* The library's games changed: the node scans its folders again. */
+	int rescan;
 	uint8_t request_id[16];
 	/* The network's games at the node's last look, and their version. Under lock. */
 	lm_netgame *network;
@@ -47,6 +49,13 @@ struct lm_gameshare {
 	uint32_t network_version;
 	/* Covers the node has had from other consoles. Under lock. */
 	uint32_t covers;
+	/* The ids given at the start, as the node takes them; and the last scan's, until the dashboard takes them (ready).
+	 * scanned under lock. */
+	ags_known_game *known;
+	lm_shared_id *scanned;
+	size_t scanned_count;
+	int scanned_ready;
+	int scanning;
 	pthread_t thread;
 	pthread_mutex_t lock;
 	pthread_cond_t wake;
@@ -167,6 +176,59 @@ static int stopping(lm_gameshare *share)
 	return stop;
 }
 
+/* For the node: a finished scan's games and their ids, for the dashboard to keep. */
+static void games_scanned(void *ctx, const ags_known_game *games, size_t count)
+{
+	lm_gameshare *share = ctx;
+	lm_shared_id *ids = count ? calloc(count, sizeof *ids) : NULL;
+	if (count && ids == NULL)
+		return;
+	for (size_t i = 0; i < count; i++) {
+		snprintf(ids[i].dir, sizeof ids[i].dir, "%s", games[i].dir);
+		snprintf(ids[i].start, sizeof ids[i].start, "%s", games[i].start);
+		memcpy(ids[i].stamp, games[i].stamp, sizeof ids[i].stamp);
+		memcpy(ids[i].id, games[i].id, sizeof ids[i].id);
+	}
+	pthread_mutex_lock(&share->lock);
+	free(share->scanned);
+	share->scanned = ids;
+	share->scanned_count = count;
+	share->scanned_ready = 1;
+	pthread_mutex_unlock(&share->lock);
+}
+
+int lm_gameshare_take_ids(lm_gameshare *share, lm_shared_id **ids, size_t *count)
+{
+	*ids = NULL;
+	*count = 0;
+	if (share == NULL)
+		return 0;
+	pthread_mutex_lock(&share->lock);
+	const int ready = share->scanned_ready;
+	if (ready) {
+		*ids = share->scanned;
+		*count = share->scanned_count;
+		share->scanned = NULL;
+		share->scanned_count = 0;
+		share->scanned_ready = 0;
+	}
+	pthread_mutex_unlock(&share->lock);
+	return ready;
+}
+
+static void set_scanning(lm_gameshare *share, int scanning)
+{
+	pthread_mutex_lock(&share->lock);
+	share->scanning = scanning;
+	pthread_mutex_unlock(&share->lock);
+}
+
+/* For the node: stop its scan when Lumen is stopping it (a launch waits for the stop). */
+static int stop_wanted(void *ctx)
+{
+	return stopping(ctx);
+}
+
 /* The network's games copied for the dashboard, its version moved on when they changed. */
 static void copy_network(lm_gameshare *share, ags_node *node, ags_net_game *scratch, size_t cap)
 {
@@ -228,7 +290,12 @@ static void *run(void *arg)
 	lm_log("gameshare: sharing %u game folder(s) as %s; downloads to %s%s%s", (unsigned)share->config.folder_count,
 		share->config.name, share->config.share, share->config.content[0] ? ", packages to " : "", share->config.content);
 	while (!stopping(share)) {
+		set_scanning(share, 1);
 		ags_node *node = ags_node_create(&share->config);
+		if (node == NULL)
+			set_scanning(share, 0);
+		if (node == NULL && stopping(share))
+			break;
 		if (node == NULL) {
 			set_state(share, 0, "its ports wouldn't open; trying again");
 			if (wait_or_stop(share, RETRY_MS))
@@ -236,6 +303,7 @@ static void *run(void *arg)
 			continue;
 		}
 		set_state(share, 1, "running");
+		set_scanning(share, 0);
 		uint64_t next_network = 0;
 		while (!stopping(share)) {
 			ags_node_step(node, STEP_MS);
@@ -259,16 +327,18 @@ static void *run(void *arg)
 				memcpy(d->id, status.id, sizeof d->id);
 			else
 				memset(d->id, 0, sizeof d->id);
-			const int cancel = share->cancel, request = share->request;
+			const int cancel = share->cancel, request = share->request, rescan = share->rescan;
 			uint8_t request_id[16];
 			memcpy(request_id, share->request_id, sizeof request_id);
-			share->cancel = share->request = 0;
+			share->cancel = share->request = share->rescan = 0;
 			share->covers = ags_node_covers_received(node);
 			pthread_mutex_unlock(&share->lock);
 			if (cancel)
 				ags_node_cancel_download(node);
 			if (request && ags_node_start_download(node, request_id) != 0)
 				lm_log("gameshare: a download is running already");
+			if (rescan)
+				ags_node_rescan(node);
 			if (lm_now_ms() >= next_network) {
 				next_network = lm_now_ms() + NETWORK_EVERY_MS;
 				copy_network(share, node, scratch, scratch_cap);
@@ -331,6 +401,8 @@ void lm_gameshare_set_names(lm_gameshare *share, const lm_library *library)
 	const size_t old_count = share->name_count;
 	share->names = names;
 	share->name_count = count;
+	/* Games found or gone, or renamed: shared as the library has them now, which costs reading only games new since. */
+	share->rescan = 1;
 	pthread_mutex_unlock(&share->lock);
 	free_names(old, old_count);
 }
@@ -368,11 +440,21 @@ static int is_folder(const char *path)
 	return stat(path, &info) == 0 && S_ISDIR(info.st_mode);
 }
 
-lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_library *library, const char *base)
+lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_library *library, const char *base,
+	const lm_shared_id *known, size_t known_count)
 {
 	lm_gameshare *share = calloc(1, sizeof *share);
 	if (share == NULL)
 		return NULL;
+	/* The ids from an earlier run, as the node takes them; it copies them when it's made, on its thread. */
+	if (known_count && (share->known = calloc(known_count, sizeof *share->known)) != NULL) {
+		for (size_t i = 0; i < known_count; i++) {
+			snprintf(share->known[i].dir, sizeof share->known[i].dir, "%s", known[i].dir);
+			snprintf(share->known[i].start, sizeof share->known[i].start, "%s", known[i].start);
+			memcpy(share->known[i].stamp, known[i].stamp, sizeof share->known[i].stamp);
+			memcpy(share->known[i].id, known[i].id, sizeof share->known[i].id);
+		}
+	}
 	const char (*folders)[LM_PATH_BYTES] = library->root_count ? library->roots : (const char (*)[LM_PATH_BYTES])base;
 	const size_t count = library->root_count ? library->root_count : 1;
 	share->names = copy_names(library, &share->name_count);
@@ -398,6 +480,14 @@ lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_lib
 	/* The covers folder the covers plugin fills and the shell shows covers from, shared with the other consoles. */
 	lm_path_join(node->covers, sizeof node->covers, base, "covers");
 	node->title_ctx = share;
+	node->stop_fn = stop_wanted;
+	node->stop_ctx = share;
+	node->scanned_fn = games_scanned;
+	node->scanned_ctx = share;
+	if (share->known) {
+		node->known = share->known;
+		node->known_count = known_count;
+	}
 	node->udp_port = config->port;
 	node->tcp_port = (uint16_t)(config->port + 1);
 	node->http_port = (uint16_t)(config->port + 2);
@@ -419,6 +509,7 @@ lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_lib
 		pthread_cond_destroy(&share->wake);
 		pthread_mutex_destroy(&share->lock);
 		free_names(share->names, share->name_count);
+		free(share->known);
 		free(share);
 		return NULL;
 	}
@@ -429,6 +520,7 @@ void lm_gameshare_stop(lm_gameshare *share)
 {
 	if (share == NULL)
 		return;
+	const uint64_t start = lm_now_ms();
 	pthread_mutex_lock(&share->lock);
 	share->stop = 1;
 	pthread_cond_signal(&share->wake);
@@ -436,9 +528,11 @@ void lm_gameshare_stop(lm_gameshare *share)
 	pthread_join(share->thread, NULL);
 	pthread_cond_destroy(&share->wake);
 	pthread_mutex_destroy(&share->lock);
-	lm_log("gameshare: stopped");
+	lm_log("gameshare: stopped in %u ms", (unsigned)(lm_now_ms() - start));
 	free_names(share->names, share->name_count);
 	free(share->network);
+	free(share->known);
+	free(share->scanned);
 	free(share);
 }
 
@@ -529,6 +623,7 @@ void lm_gameshare_status_get(lm_gameshare *share, lm_gameshare_status *status)
 	memset(status, 0, sizeof *status);
 	pthread_mutex_lock(&share->lock);
 	status->running = share->running;
+	status->scanning = share->scanning;
 	snprintf(status->state, sizeof status->state, "%s", share->state);
 	snprintf(status->name, sizeof status->name, "%s", share->config.name);
 	pthread_mutex_unlock(&share->lock);

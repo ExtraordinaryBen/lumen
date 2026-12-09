@@ -123,7 +123,7 @@ void lm_app_close_page(lm_app *app, int id)
 	}
 }
 
-void lm_app_notify(lm_app *app, const char *text)
+size_t lm_app_notify(lm_app *app, const char *text)
 {
 	lm_log("notify: %s", text);
 	/* The oldest goes when all are showing. */
@@ -138,6 +138,7 @@ void lm_app_notify(lm_app *app, const char *text)
 	}
 	snprintf(app->toasts[slot].text, sizeof app->toasts[slot].text, "%s", text);
 	app->toasts[slot].until_ms = app->now_ms + LM_TOAST_MS;
+	return slot;
 }
 
 /* The built-in pages */
@@ -556,7 +557,12 @@ void lm_app_gameshare_apply(lm_app *app)
 {
 	const int on = app->settings[LM_SET_GAMESHARE] == 1;
 	if (on && app->gameshare == NULL) {
-		app->gameshare = lm_gameshare_start(&app->gameshare_config, &app->library, app->base);
+		/* The games' ids from its last run, so it reads only the games new or changed since. */
+		lm_shared_id *known = NULL;
+		const long known_count = app->db ? lm_db_shared_ids(app->db, &known) : 0;
+		app->gameshare = lm_gameshare_start(&app->gameshare_config, &app->library, app->base, known,
+			known_count > 0 ? (size_t)known_count : 0);
+		free(known);
 	} else if (!on && app->gameshare) {
 		lm_gameshare_stop(app->gameshare);
 		app->gameshare = NULL;

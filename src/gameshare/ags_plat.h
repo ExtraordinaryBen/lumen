@@ -80,6 +80,8 @@ void ags_file_close(ags_fh f);
 
 /* Kind of the entry itself (symbolic links are AGS_KIND_OTHER); size for files. */
 int ags_path_kind(const char *path, uint64_t *size);
+/* ags_path_kind with the time the entry last changed (seconds), when mtime isn't NULL. */
+int ags_path_info(const char *path, uint64_t *size, int64_t *mtime);
 /* 0 on success or when the directory already exists. */
 int ags_mkdir(const char *path);
 int ags_rmdir(const char *path);

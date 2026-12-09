@@ -260,6 +260,13 @@ typedef struct lm_app {
 	char download_header[LM_LABEL_BYTES];
 	uint32_t download_version;
 	uint64_t download_poll_ms;
+	/* Game Share's start: when its scan of the game folders began (0 when it isn't scanning), and the slot of the
+	 * toast saying it's starting up while one shows (gameshare_toast set). */
+	uint64_t gameshare_scan_ms;
+	int gameshare_toast;
+	size_t gameshare_toast_slot;
+	/* How many games Game Share's last scan found to share. */
+	size_t gameshare_games;
 	/* The games on the network, by title, those gone in the last minute among them; Game Share's version of them when
 	 * last taken; and the one whose page is open. */
 	lm_app_netgame *net;
@@ -295,7 +302,8 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons);
 void lm_app_free(lm_app *app);
 
 /* For lm_lua.c and tests. */
-void lm_app_notify(lm_app *app, const char *text);
+/* Returns the toast's slot, for one kept showing (as Game Share's start is) by moving its until_ms on. */
+size_t lm_app_notify(lm_app *app, const char *text);
 lm_page *lm_app_push_page(lm_app *app, const char *title, int lua);
 lm_page *lm_app_find_page(lm_app *app, int id);
 /* Takes the page off the stack wherever it is, and frees it. */

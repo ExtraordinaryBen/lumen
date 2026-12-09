@@ -2,6 +2,7 @@
 #define AGS_NODE_H
 
 #include "ags_api.h"
+#include "ags_manifest.h"
 #include "ags_peers.h"
 #include "ags_plat.h"
 
@@ -21,6 +22,25 @@ typedef struct ags_node ags_node;
  * node's thread. */
 typedef int (*ags_title_fn)(void *ctx, const char *path, char *title, size_t cap, uint32_t *title_id);
 
+/* Whether the node's owner wants it stopped: asked between games while the shared folders are scanned (reading both
+ * ends of every file of every game takes seconds), so a stop isn't held up by a scan. Called on the node's thread. */
+typedef int (*ags_stop_fn)(void *ctx);
+
+/* A game's id as a scan worked it out, for the node's owner to keep between runs (Lumen keeps them in lumen.db) and
+ * give back, so the next scan needn't read every file's ends again. dir and start name the game as the scan finds it
+ * (a folder game's folder and ""; a package's shared folder and "<title ID>/<type>"); stamp sums up its files' paths,
+ * sizes and dates, so a game whose files changed has its id worked out again. */
+typedef struct {
+    char dir[AGS_PATH_CAP];
+    char start[AGS_MAX_PATH + 1u];
+    uint8_t stamp[AGS_GAME_ID_LEN];
+    uint8_t id[AGS_GAME_ID_LEN];
+} ags_known_game;
+
+/* The games a scan found, each with its id, once it finishes (and after a download is added): for the owner to keep.
+ * Called on the node's thread; games is the node's until it returns. */
+typedef void (*ags_scanned_fn)(void *ctx, const ags_known_game *games, size_t count);
+
 typedef struct {
     char name[AGS_NAME_LEN];
     /* Native path of the share folder, where downloaded folder games go. It and the other folders are shared alike:
@@ -39,6 +59,15 @@ typedef struct {
     /* Names games, and says which packages are games; NULL to share each, by its folder's name or its title ID. */
     ags_title_fn title_fn;
     void *title_ctx;
+    /* NULL for a scan that always runs to its end. */
+    ags_stop_fn stop_fn;
+    void *stop_ctx;
+    /* Games' ids from an earlier run, copied when the node is made; NULL to work every one out. */
+    const ags_known_game *known;
+    size_t known_count;
+    /* NULL when the owner keeps no ids. */
+    ags_scanned_fn scanned_fn;
+    void *scanned_ctx;
     /* how the share folder is shown in the API (e.g. "Hdd:\Games"); empty = share */
     char share_display[AGS_PATH_CAP];
     uint16_t udp_port;
@@ -57,7 +86,7 @@ typedef struct {
 
 void ags_node_config_defaults(ags_node_config *cfg);
 
-/* Scans the share and opens the sockets. NULL on failure (logged). */
+/* Scans the share and opens the sockets. NULL on failure (logged), or when stop_fn asked for a stop during the scan. */
 ags_node *ags_node_create(const ags_node_config *cfg);
 /* Scans the share only, no sockets: for listing games. */
 ags_node *ags_node_create_offline(const ags_node_config *cfg);
@@ -68,6 +97,9 @@ void ags_node_destroy(ags_node *node);
 
 /* 0 = started (or queued until a seeder is found), -1 = a download is already running. */
 int ags_node_start_download(ags_node *node, const uint8_t *id);
+/* The shared folders scanned again now, as POST /api/rescan does: every game found is shared, those whose files are as
+ * they were keeping their ids, so only new or changed games are read. */
+void ags_node_rescan(ags_node *node);
 /* 1 while a download is searching, receiving or verifying. */
 int ags_node_busy(const ags_node *node);
 /* The download, as /api/download has it: its strings point into the node until its next step, and the path into

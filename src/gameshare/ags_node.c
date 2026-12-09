@@ -5,6 +5,7 @@
 #include "ags_json.h"
 #include "ags_manifest.h"
 #include "ags_port.h"
+#include "ags_sha256.h"
 #include "ags_transfer.h"
 #include "ags_wire.h"
 
@@ -77,6 +78,9 @@ typedef struct {
     ags_game rec;
     ags_manifest manifest;
     char dir[AGS_PATH_CAP];
+    /* The folder in dir its files are under, "" for all of dir; and its files' stamp (ags_known_game). */
+    char start[AGS_MAX_PATH + 1u];
+    uint8_t stamp[AGS_GAME_ID_LEN];
 } ags_local;
 
 struct ags_node {
@@ -92,6 +96,15 @@ struct ags_node {
     size_t folder_count;
     ags_title_fn title_fn;
     void *title_ctx;
+    ags_stop_fn stop_fn;
+    void *stop_ctx;
+    /* Ids from an earlier run, and who keeps them; how many ids the last scan worked out, and how many it kept. */
+    ags_known_game *kept;
+    size_t kept_count;
+    ags_scanned_fn scanned_fn;
+    void *scanned_ctx;
+    size_t ids_worked;
+    size_t ids_kept;
     /* Covers: their folder, empty for none; titles none of the asked consoles had, and when to ask again; when to
      * ask next, which console next, and how many have come. */
     char covers_dir[AGS_PATH_CAP];
@@ -223,9 +236,30 @@ static int dir_read(void *ctx, size_t index, uint64_t offset, void *buf, size_t 
     return rc;
 }
 
-/* Collects regular files under root/rel. Symlinks and special files are skipped so a
+/* Each file's path, size and date hashed, and the hashes' first bytes XORed into stamp: the same files give the same
+ * stamp whatever order the folder lists them in. */
+static void stamp_file(uint8_t stamp[AGS_GAME_ID_LEN], const char *rel, size_t rel_len, uint64_t size, int64_t mtime)
+{
+    ags_sha256 sha;
+    uint8_t digest[AGS_SHA256_LEN];
+    uint8_t tmp[8];
+    size_t i;
+
+    ags_sha256_init(&sha);
+    ags_sha256_update(&sha, rel, rel_len);
+    ags_put64(tmp, size);
+    ags_sha256_update(&sha, tmp, 8u);
+    ags_put64(tmp, (uint64_t)mtime);
+    ags_sha256_update(&sha, tmp, 8u);
+    ags_sha256_final(&sha, digest);
+    for (i = 0; i < AGS_GAME_ID_LEN; i++) {
+        stamp[i] ^= digest[i];
+    }
+}
+
+/* Collects regular files under root/rel, stamping each into stamp. Symlinks and special files are skipped so a
  * share cannot point outside itself. */
-static int walk_dir(ags_manifest *m, const char *root, char *rel, size_t rel_len)
+static int walk_dir(ags_manifest *m, uint8_t stamp[AGS_GAME_ID_LEN], const char *root, char *rel, size_t rel_len)
 {
     char path[AGS_PATH_CAP];
     char name[AGS_MAX_NAME + 2u];
@@ -247,6 +281,7 @@ static int walk_dir(ags_manifest *m, const char *root, char *rel, size_t rel_len
         size_t child_len = rel_len == 0u ? n : rel_len + 1u + n;
         char full[AGS_PATH_CAP];
         uint64_t size = 0;
+        int64_t mtime = 0;
         int kind;
 
         if (more < 0 || child_len > AGS_MAX_PATH) {
@@ -260,13 +295,14 @@ static int walk_dir(ags_manifest *m, const char *root, char *rel, size_t rel_len
             memcpy(rel + rel_len + 1u, name, n + 1u);
         }
         kind = ags_path_join(full, sizeof(full), root, rel) != 0 ? AGS_KIND_NONE :
-               ags_path_kind(full, &size);
+               ags_path_info(full, &size, &mtime);
         if (kind == AGS_KIND_NONE) {
             rc = -1;
         } else if (kind == AGS_KIND_DIR) {
-            rc = walk_dir(m, root, rel, child_len);
+            rc = walk_dir(m, stamp, root, rel, child_len);
         } else if (kind == AGS_KIND_FILE) {
             rc = ags_manifest_add(m, rel, child_len, size);
+            stamp_file(stamp, rel, child_len, size, mtime);
         }
         rel[rel_len] = '\0';
     }
@@ -296,9 +332,26 @@ static int known_id(ags_local *g)
     return 0;
 }
 
-/* A game: the files under dir/start (all of dir when start is empty), their manifest paths relative to dir. */
-static ags_local *scan_tree(const char *dir, const char *start, const char *title, uint32_t flags, uint32_t title_id,
-                            uint32_t content_type)
+/* g's id from an earlier run, when its files are as they were then: 1 when it is. */
+static int kept_id(const ags_node *app, ags_local *g)
+{
+    size_t i;
+
+    for (i = 0; i < app->kept_count; i++) {
+        const ags_known_game *k = &app->kept[i];
+        if (strcmp(k->dir, g->dir) == 0 && strcmp(k->start, g->start) == 0 &&
+            memcmp(k->stamp, g->stamp, AGS_GAME_ID_LEN) == 0) {
+            ags_id_copy(g->rec.id, k->id);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* A game: the files under dir/start (all of dir when start is empty), their manifest paths relative to dir. Its id
+ * from the last scan or an earlier run when its files are as they were, else worked out (reading every file's ends). */
+static ags_local *scan_tree(ags_node *app, const char *dir, const char *start, const char *title, uint32_t flags,
+                            uint32_t title_id, uint32_t content_type)
 {
     ags_local *g = (ags_local *)ags_calloc(1, sizeof(*g));
     char rel[AGS_MAX_PATH + 1u];
@@ -313,13 +366,24 @@ static ags_local *scan_tree(const char *dir, const char *start, const char *titl
         return NULL;
     }
     strcpy(g->dir, dir);
+    memcpy(g->start, start, start_len + 1u);
     ags_manifest_init(&g->manifest);
     memcpy(rel, start, start_len + 1u);
     ctx.dir = g->dir;
     ctx.m = &g->manifest;
-    if (walk_dir(&g->manifest, g->dir, rel, start_len) != 0 ||
-        ags_manifest_finish(&g->manifest) != 0 || g->manifest.total == 0u ||
-        (!known_id(g) && ags_manifest_compute_id(&g->manifest, dir_read, &ctx, g->rec.id) != 0)) {
+    if (walk_dir(&g->manifest, g->stamp, g->dir, rel, start_len) != 0 ||
+        ags_manifest_finish(&g->manifest) != 0 || g->manifest.total == 0u) {
+        ags_logf("skipping %s%s%s: unreadable, empty, or has paths that cannot be shared",
+                dir, start_len ? "/" : "", start);
+        ags_manifest_free(&g->manifest);
+        ags_free(g);
+        return NULL;
+    }
+    if (known_id(g) || kept_id(app, g)) {
+        app->ids_kept++;
+    } else if (ags_manifest_compute_id(&g->manifest, dir_read, &ctx, g->rec.id) == 0) {
+        app->ids_worked++;
+    } else {
         ags_logf("skipping %s%s%s: unreadable, empty, or has paths that cannot be shared",
                 dir, start_len ? "/" : "", start);
         ags_manifest_free(&g->manifest);
@@ -335,9 +399,9 @@ static ags_local *scan_tree(const char *dir, const char *start, const char *titl
     return g;
 }
 
-static ags_local *scan_game(const char *dir, const char *title, uint32_t title_id)
+static ags_local *scan_game(ags_node *app, const char *dir, const char *title, uint32_t title_id)
 {
-    return scan_tree(dir, "", title, 0u, title_id, 0u);
+    return scan_tree(app, dir, "", title, 0u, title_id, 0u);
 }
 
 static void free_local(ags_local *g)
@@ -365,6 +429,30 @@ static void add_local(ags_node *app, ags_local *g)
         return;
     }
     app->local[app->local_count++] = g;
+}
+
+/* The games shared, with their ids and stamps, to the owner to keep (ags_scanned_fn). */
+static void report_games(ags_node *app)
+{
+    ags_known_game *games;
+    size_t i;
+
+    if (app->scanned_fn == NULL) {
+        return;
+    }
+    games = app->local_count ? (ags_known_game *)ags_calloc(app->local_count, sizeof(*games)) : NULL;
+    if (app->local_count && games == NULL) {
+        return;
+    }
+    for (i = 0; i < app->local_count; i++) {
+        const ags_local *g = app->local[i];
+        ags_snprintf(games[i].dir, sizeof(games[i].dir), "%s", g->dir);
+        ags_snprintf(games[i].start, sizeof(games[i].start), "%s", g->start);
+        memcpy(games[i].stamp, g->stamp, AGS_GAME_ID_LEN);
+        ags_id_copy(games[i].id, g->rec.id);
+    }
+    app->scanned_fn(app->scanned_ctx, games, app->local_count);
+    ags_free(games);
 }
 
 /* The content types that are games, each a folder in a title ID's folder. */
@@ -406,11 +494,17 @@ static int first_package(const char *type_dir, char *path, size_t cap)
 }
 
 /* The content packages in parent/title_id: a game per type folder that's there, its paths "<title ID>/<type>/...". */
+/* Whether the owner wants the node stopped, for a scan to end early. */
+static int stop_asked(const ags_node *app)
+{
+    return app->stop_fn != NULL && app->stop_fn(app->stop_ctx);
+}
+
 static void scan_title(ags_node *app, const char *parent, const char *title_id)
 {
     size_t t;
 
-    for (t = 0; t < sizeof(PACKAGE_TYPES) / sizeof(PACKAGE_TYPES[0]); t++) {
+    for (t = 0; t < sizeof(PACKAGE_TYPES) / sizeof(PACKAGE_TYPES[0]) && !stop_asked(app); t++) {
         char rel[AGS_MAX_NAME * 2u + 2u];
         char type_dir[AGS_PATH_CAP];
         char package[AGS_PATH_CAP];
@@ -432,7 +526,7 @@ static void scan_title(ags_node *app, const char *parent, const char *title_id)
         if (title[0] == '\0') {
             ags_snprintf(title, sizeof(title), "%s", title_id);
         }
-        g = scan_tree(parent, rel, title, AGS_GAME_CONTENT, (uint32_t)strtoul(title_id, NULL, 16),
+        g = scan_tree(app, parent, rel, title, AGS_GAME_CONTENT, (uint32_t)strtoul(title_id, NULL, 16),
                       (uint32_t)strtoul(PACKAGE_TYPES[t], NULL, 16));
         if (g != NULL) {
             add_local(app, g);
@@ -452,7 +546,7 @@ static void scan_folder(ags_node *app, const char *root)
         ags_logf("cannot open shared folder %s", root);
         return;
     }
-    while ((more = ags_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
+    while (!stop_asked(app) && (more = ags_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
         char full[AGS_PATH_CAP];
         char xex[AGS_PATH_CAP];
         ags_dir *inner;
@@ -476,7 +570,7 @@ static void scan_folder(ags_node *app, const char *root)
             if (app->title_fn != NULL && !app->title_fn(app->title_ctx, xex, title, sizeof(title), &title_id)) {
                 continue;
             }
-            g = scan_game(full, title[0] != '\0' ? title : name, title_id);
+            g = scan_game(app, full, title[0] != '\0' ? title : name, title_id);
             if (g != NULL) {
                 add_local(app, g);
             }
@@ -490,7 +584,8 @@ static void scan_folder(ags_node *app, const char *root)
         if (inner == NULL) {
             continue;
         }
-        while ((inner_more = ags_dir_next(inner, inner_name, sizeof(inner_name))) != 0 && inner_more != -1) {
+        while (!stop_asked(app) && (inner_more = ags_dir_next(inner, inner_name, sizeof(inner_name))) != 0 &&
+               inner_more != -1) {
             char title_dir[AGS_PATH_CAP];
             if (inner_more != AGS_DIR_LONG_NAME && is_title_id(inner_name) &&
                 ags_path_join(title_dir, sizeof(title_dir), full, inner_name) == 0 &&
@@ -507,10 +602,18 @@ static void scan_share(ags_node *app)
 {
     size_t i;
 
-    for (i = 0; i < app->folder_count; i++) {
+    app->ids_worked = 0;
+    app->ids_kept = 0;
+    for (i = 0; i < app->folder_count && !stop_asked(app); i++) {
         scan_folder(app, app->folders[i]);
     }
-    ags_logf("sharing %zu game(s) from %zu folder(s)", app->local_count, app->folder_count);
+    if (stop_asked(app)) {
+        ags_logf("scan stopped, as the node is stopping");
+        return;
+    }
+    ags_logf("sharing %zu game(s) from %zu folder(s); %zu id(s) worked out, %zu kept from before (of %zu known)",
+             app->local_count, app->folder_count, app->ids_worked, app->ids_kept, app->kept_count);
+    report_games(app);
 }
 
 /* FATX-safe directory name from an untrusted title. Falls back to the id. */
@@ -1526,10 +1629,12 @@ static void finish_download(ags_node *app)
     }
     ags_snprintf(app->dl_path, sizeof(app->dl_path), "%s", final_dir);
     g = (app->want.flags & AGS_GAME_CONTENT) ?
-            scan_tree(app->content, prefix, app->want.title, AGS_GAME_CONTENT, app->want.title_id, app->want.content_type) :
-            scan_game(final_dir, app->want.title, app->want.title_id);
+            scan_tree(app, app->content, prefix, app->want.title, AGS_GAME_CONTENT, app->want.title_id,
+                      app->want.content_type) :
+            scan_game(app, final_dir, app->want.title, app->want.title_id);
     if (g != NULL) {
         add_local(app, g);
+        report_games(app);
     }
     ags_manifest_free(&app->dl_manifest);
     app->dl_have_manifest = 0;
@@ -1964,20 +2069,31 @@ static void api_local(ags_node *app, ags_json *j)
     ags_json_obj_end(j);
 }
 
+/* The shared folders scanned again at once, every game found shared; a game whose files are as they were keeps its
+ * id. */
 static void rescan(ags_node *app)
 {
+    ags_local *old[AGS_MAX_LOCAL * 2];
+    const size_t old_count = app->local_count + app->pending_count;
     size_t i;
 
-    for (i = 0; i < app->local_count; i++) {
-        free_local(app->local[i]);
-        app->local[i] = NULL;
-    }
+    memcpy(old, app->local, app->local_count * sizeof(old[0]));
+    memcpy(old + app->local_count, app->pending, app->pending_count * sizeof(old[0]));
     app->local_count = 0;
-    for (i = 0; i < app->pending_count; i++) {
-        free_local(app->pending[i]);
-    }
     app->pending_count = 0;
+    known_games = old;
+    known_count = old_count;
     scan_share(app);
+    known_games = NULL;
+    known_count = 0;
+    for (i = 0; i < old_count; i++) {
+        free_local(old[i]);
+    }
+}
+
+void ags_node_rescan(ags_node *app)
+{
+    rescan(app);
 }
 
 static int has_id(ags_local *const *list, size_t count, const uint8_t *id)
@@ -2049,6 +2165,7 @@ static void periodic_rescan(ags_node *app)
     app->pending_count = waiting;
     if (changes) {
         ags_logf("sharing %zu game(s) from %zu folder(s)", app->local_count, app->folder_count);
+        report_games(app);
     }
 }
 
@@ -2334,6 +2451,15 @@ static ags_node *node_alloc(const ags_node_config *cfg)
     }
     app->title_fn = cfg->title_fn;
     app->title_ctx = cfg->title_ctx;
+    app->stop_fn = cfg->stop_fn;
+    app->stop_ctx = cfg->stop_ctx;
+    app->scanned_fn = cfg->scanned_fn;
+    app->scanned_ctx = cfg->scanned_ctx;
+    if (cfg->known_count > 0u && cfg->known != NULL &&
+        (app->kept = (ags_known_game *)ags_calloc(cfg->known_count, sizeof(*app->kept))) != NULL) {
+        memcpy(app->kept, cfg->known, cfg->known_count * sizeof(*app->kept));
+        app->kept_count = cfg->known_count;
+    }
     ags_snprintf(app->covers_dir, sizeof(app->covers_dir), "%s", cfg->covers);
     app->udp_port = cfg->udp_port;
     app->tcp_port = cfg->tcp_port;
@@ -2367,6 +2493,10 @@ ags_node *ags_node_create(const ags_node_config *cfg)
     ags_node *app = node_alloc(cfg);
 
     if (app == NULL) {
+        return NULL;
+    }
+    if (stop_asked(app)) {
+        ags_node_destroy(app);
         return NULL;
     }
     app->udp = ags_udp_open(app->udp_port);
@@ -2617,5 +2747,6 @@ void ags_node_destroy(ags_node *app)
     }
     ags_transfer_free(&app->xfer);
     ags_manifest_free(&app->dl_manifest);
+    ags_free(app->kept);
     ags_free(app);
 }

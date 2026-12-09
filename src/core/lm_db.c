@@ -24,6 +24,13 @@ static const char *const CREATE =
 	"  icon BLOB,"
 	"  updated INTEGER NOT NULL);"
 	"CREATE TABLE IF NOT EXISTS favorites(path TEXT PRIMARY KEY);"
+	/* Game Share's ids for the games it shares, by where it found each (lm_shared_id). */
+	"CREATE TABLE IF NOT EXISTS shared("
+	"  dir TEXT NOT NULL,"
+	"  start TEXT NOT NULL,"
+	"  stamp BLOB NOT NULL,"
+	"  id BLOB NOT NULL,"
+	"  PRIMARY KEY(dir, start));"
 	/* A music CD's tracks' titles, a line each. */
 	"CREATE TABLE IF NOT EXISTS cds("
 	"  disc_id TEXT PRIMARY KEY,"
@@ -411,4 +418,74 @@ int lm_db_last_launched(lm_db *db, char *path, size_t path_bytes)
 int lm_db_set_last_launched(lm_db *db, const char *path)
 {
 	return meta_set(db, "last_launched", path);
+}
+
+long lm_db_shared_ids(lm_db *db, lm_shared_id **ids)
+{
+	*ids = NULL;
+	sqlite3_stmt *statement = prepare(db, "SELECT dir, start, stamp, id FROM shared ORDER BY dir, start");
+	if (statement == NULL)
+		return -1;
+	size_t count = 0, cap = 0;
+	int step;
+	while ((step = sqlite3_step(statement)) == SQLITE_ROW) {
+		if (sqlite3_column_bytes(statement, 2) != 16 || sqlite3_column_bytes(statement, 3) != 16)
+			continue;
+		if (count == cap) {
+			cap = cap ? cap * 2 : 32;
+			lm_shared_id *grown = realloc(*ids, cap * sizeof **ids);
+			if (grown == NULL)
+				break;
+			*ids = grown;
+		}
+		lm_shared_id *row = &(*ids)[count++];
+		snprintf(row->dir, sizeof row->dir, "%s", (const char *)sqlite3_column_text(statement, 0));
+		snprintf(row->start, sizeof row->start, "%s", (const char *)sqlite3_column_text(statement, 1));
+		memcpy(row->stamp, sqlite3_column_blob(statement, 2), 16);
+		memcpy(row->id, sqlite3_column_blob(statement, 3), 16);
+	}
+	sqlite3_finalize(statement);
+	return (long)count;
+}
+
+/* Whether a and b hold the same ids, in any order. */
+static int same_ids(const lm_shared_id *a, size_t a_count, const lm_shared_id *b, size_t b_count)
+{
+	if (a_count != b_count)
+		return 0;
+	for (size_t i = 0; i < a_count; i++) {
+		size_t j = 0;
+		while (j < b_count && (strcmp(a[i].dir, b[j].dir) != 0 || strcmp(a[i].start, b[j].start) != 0 ||
+								 memcmp(a[i].stamp, b[j].stamp, 16) != 0 || memcmp(a[i].id, b[j].id, 16) != 0))
+			j++;
+		if (j == b_count)
+			return 0;
+	}
+	return 1;
+}
+
+int lm_db_set_shared_ids(lm_db *db, const lm_shared_id *ids, size_t count)
+{
+	lm_shared_id *kept = NULL;
+	const long kept_count = lm_db_shared_ids(db, &kept);
+	const int same = kept_count >= 0 && same_ids(ids, count, kept, (size_t)kept_count);
+	free(kept);
+	if (same)
+		return 0;
+	if (exec(db, "BEGIN; DELETE FROM shared;") != 0)
+		return -1;
+	sqlite3_stmt *statement = prepare(db, "INSERT OR REPLACE INTO shared(dir, start, stamp, id) VALUES(?, ?, ?, ?)");
+	int result = statement ? 0 : -1;
+	for (size_t i = 0; statement && i < count && result == 0; i++) {
+		sqlite3_bind_text(statement, 1, ids[i].dir, -1, SQLITE_STATIC);
+		sqlite3_bind_text(statement, 2, ids[i].start, -1, SQLITE_STATIC);
+		sqlite3_bind_blob(statement, 3, ids[i].stamp, 16, SQLITE_STATIC);
+		sqlite3_bind_blob(statement, 4, ids[i].id, 16, SQLITE_STATIC);
+		result = sqlite3_step(statement) == SQLITE_DONE ? 0 : -1;
+		sqlite3_reset(statement);
+	}
+	sqlite3_finalize(statement);
+	if (exec(db, result == 0 ? "COMMIT" : "ROLLBACK") != 0)
+		result = -1;
+	return result;
 }

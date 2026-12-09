@@ -917,6 +917,37 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	check "which starts the node, sharing the game folders, downloading to the folder lumen.ini names" has "gameshare: sharing 1 game folder(s) as beside; downloads to $GS/share"
 	check "it's shown as on" bash -c "grep -qE 'Game Share +On' '$WORK/out'"
 	check "and the node stops as Lumen ends" has "gameshare: stopped"
+	# A stop while the node is scanning (both ends of every file of every game, seconds on a console) ends the scan
+	# rather than waiting for it: Lumen ending at once, with 30 games of 300 files each to scan.
+	GSS="$WORK/gs_stop"
+	python3 -c "
+import os, sys
+for n in range(1, 31):
+    data = os.path.join(sys.argv[1], 'games', 'game%d' % n, 'data')
+    os.makedirs(data)
+    open(os.path.join(data, '..', 'default.xex'), 'w').close()
+    for f in range(1, 301):
+        with open(os.path.join(data, 'f%d' % f), 'w') as out:
+            out.write('%d %d' % (n, f))
+" "$GSS"
+	cp -r "$DIST/lib" "$GSS/"
+	printf 'scan = %s
+gameshare = on
+gameshare_port = 49905
+gameshare_broadcast = 127.0.0.1
+gameshare_netdisc = no
+' \
+		"$GSS/games" >"$GSS/lumen.ini"
+	HOST_BASE="$GSS" runlib_base
+	check "a stop while the node scans ends the scan" bash -c "grep -qF 'scan stopped, as the node is stopping' '$WORK/out' && grep -qE 'gameshare: stopped in [0-9]+ ms' '$WORK/out'"
+	# Left to finish, the scan works out each game's id, keeping them in lumen.db. The next start keeps them, but works
+	# out again the id of a game whose files changed. (A scan taking over a second says so in a toast: too quick here.)
+	HOST_BASE="$GSS" runlib_base real:8000
+	check "Game Share works out each game's id the first time" has "gameshare: sharing 30 game(s) from 1 folder(s); 30 id(s) worked out, 0 kept from before"
+	check "and the ids are kept in lumen.db" bash -c "[ \$(python3 -c \"import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from shared').fetchone()[0])\" '$GSS/lumen.db') -eq 30 ]"
+	touch -d "2020-01-01" "$GSS/games/game7/data/f3"
+	HOST_BASE="$GSS" runlib_base real:8000
+	check "the next start keeps them, working out only a changed game's" has "gameshare: sharing 30 game(s) from 1 folder(s); 1 id(s) worked out, 29 kept from before"
 	rungs real:1500 rb real:300 screen
 	check "On the network is a category while Game Share runs, with nothing on it too" bash -c "grep -qF '|On the network' '$WORK/out' && grep -qF 'Nothing on the network this console' '$WORK/out'"
 

@@ -323,12 +323,15 @@ void ags_file_close(ags_fh f)
     }
 }
 
-int ags_path_kind(const char *path, uint64_t *size)
+int ags_path_info(const char *path, uint64_t *size, int64_t *mtime)
 {
     struct stat st;
 
     if (lstat(path, &st) != 0) {
         return AGS_KIND_NONE;
+    }
+    if (mtime != NULL) {
+        *mtime = (int64_t)st.st_mtime;
     }
     if (S_ISDIR(st.st_mode)) {
         return AGS_KIND_DIR;
@@ -340,6 +343,11 @@ int ags_path_kind(const char *path, uint64_t *size)
         return AGS_KIND_FILE;
     }
     return AGS_KIND_OTHER;
+}
+
+int ags_path_kind(const char *path, uint64_t *size)
+{
+    return ags_path_info(path, size, NULL);
 }
 
 int ags_mkdir(const char *path)
