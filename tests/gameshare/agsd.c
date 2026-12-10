@@ -84,7 +84,7 @@ static void usage(void)
            "            [--covers DIR] [--rescan SECONDS]\n"
            "            [--peer IP[:UDPPORT]]...\n"
            "            [--udp-port P] [--tcp-port P] [--broadcast IP]\n"
-           "            [--request GAMEID] [--scan] [--throttle-ms MS]\n"
+           "            [--request GAMEID]... [--scan] [--throttle-ms MS]\n"
            "            [--http-port P] [--netdisc-port P]\n"
            "The share and each --folder are shared as Lumen's game folders are: a\n"
            "folder in one holding a default.xex is a game, and so is each\n"
@@ -107,7 +107,8 @@ int main(int argc, char **argv)
 {
     ags_node_config cfg;
     ags_node *node;
-    uint8_t want[AGS_GAME_ID_LEN];
+    /* Downloads to start, in turn: each after the first queued behind it. */
+    uint8_t want[AGS_NODE_MAX_QUEUE + 1][AGS_GAME_ID_LEN];
     int request = 0;
     int scan_only = 0;
     int i;
@@ -169,11 +170,15 @@ int main(int argc, char **argv)
                 seed->port = port;
             }
         } else if (strcmp(argv[i], "--request") == 0 && i + 1 < argc) {
-            if (ags_id_from_hex(want, argv[++i]) != 0) {
+            if (request == AGS_NODE_MAX_QUEUE + 1) {
+                fprintf(stderr, "too many --request options\n");
+                return 2;
+            }
+            if (ags_id_from_hex(want[request], argv[++i]) != 0) {
                 fprintf(stderr, "bad game id\n");
                 return 1;
             }
-            request = 1;
+            request++;
         } else if (strcmp(argv[i], "--help") == 0) {
             usage();
             return 0;
@@ -210,8 +215,8 @@ int main(int argc, char **argv)
     if (node == NULL) {
         return 1;
     }
-    if (request) {
-        ags_node_start_download(node, want);
+    for (i = 0; i < request; i++) {
+        ags_node_start_download(node, want[i]);
     }
     while (!g_stop) {
         ags_node_step(node, 100);

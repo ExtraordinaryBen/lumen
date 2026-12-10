@@ -84,8 +84,10 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
    - Done on a PC, console run pending: Net Disc's server, the game folders' ISOs over NetISO's protocol (TCP 4323)
      while Lumen runs, and in agsd on a PC or NAS, for consoles' virtual disc drives (NetISO.xex, NetDisc360). Only
      from a dedicated source, never a console playing (docs/research.md, "Streaming games over the network").
-   - Next: a stopped download picked up where it was rather than started again; a queue of downloads; the name and
-     download folder set on screen; the main screen saying when no other console can be seen.
+   - Done on a PC, console run pending: a stopped download carried on from where it got to (after a game, or Lumen
+     starting again), the downloads still to do kept in `lumen.db`; a queue of downloads (Download next, listed on the
+     Download page, `/api/queue`); the name and download folder set in Settings; On the network saying when no other
+     console can be seen.
    - Later: Net Disc's other half, Lumen's own virtual disc drive (an xsdk plugin taking over `\Device\Cdrom0`);
      extracted folders served as discs.
 6. **Music**: a music player for albums ripped to the hard drive or USB and for music CDs, with a visualizer of

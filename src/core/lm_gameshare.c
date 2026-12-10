@@ -21,6 +21,8 @@ enum {
 	/* Between tries at opening the node's ports, and at finding the console's address. */
 	RETRY_MS = 10000,
 	ADDRESS_EVERY_MS = 500,
+	/* Starts and queued downloads taken out, asked for between the node's steps. */
+	ASKS = 16,
 };
 
 /* A game's name in the library, by its file: a folder game's default.xex, or a package. */
@@ -30,23 +32,43 @@ typedef struct game_name {
 	uint32_t title_id;
 } game_name;
 
+/* A download asked for, or a waiting one taken out of the queue. */
+typedef struct game_ask {
+	uint8_t id[16];
+	int unqueue;
+} game_ask;
+
 struct lm_gameshare {
 	ags_node_config config;
 	/* The library's names, sorted by path: a copy, so the node's thread never reads the library the dashboard changes.
 	 * Under lock. */
 	game_name *names;
 	size_t name_count;
-	/* The download after the node's last step, and a stop or a start asked for by the dashboard. Under lock. */
+	/* The download after the node's last step, the last to end and how many have, and a stop, starts and queued
+	 * downloads taken out asked for by the dashboard. Under lock. */
 	lm_gameshare_download download;
+	lm_gameshare_download finished;
+	uint32_t finished_count;
 	int cancel;
-	int request;
+	game_ask asks[ASKS];
+	size_t ask_count;
 	/* The library's games changed: the node scans its folders again. */
 	int rescan;
-	uint8_t request_id[16];
+	/* The downloads to carry on with, as the node takes them; those still to do as the node last said, until the
+	 * dashboard takes them (ready); and those waiting, for the dashboard to show, and their version. Under lock. */
+	ags_queued *queue;
+	lm_download *downloads;
+	size_t download_count;
+	int downloads_ready;
+	lm_download *waiting;
+	size_t waiting_count;
+	uint32_t waiting_version;
+	unsigned peers;
 	/* The network's games at the node's last look, and their version. Under lock. */
 	lm_netgame *network;
 	size_t network_count;
 	uint32_t network_version;
+	unsigned network_peers;
 	/* Covers the node has had from other consoles. Under lock. */
 	uint32_t covers;
 	/* The ids given at the start, as the node takes them; and the last scan's, until the dashboard takes them (ready).
@@ -216,6 +238,65 @@ int lm_gameshare_take_ids(lm_gameshare *share, lm_shared_id **ids, size_t *count
 	return ready;
 }
 
+static void to_download(lm_download *out, const ags_queued *in)
+{
+	memcpy(out->id, in->id, sizeof out->id);
+	snprintf(out->title, sizeof out->title, "%s", in->title);
+	out->size = in->size;
+}
+
+/* For the node: the downloads still to do, for the dashboard to keep in lumen.db and show. */
+static void queue_changed(void *ctx, const ags_queued *running, const ags_queued *waiting, size_t count)
+{
+	lm_gameshare *share = ctx;
+	if (count > AGS_NODE_MAX_QUEUE)
+		count = AGS_NODE_MAX_QUEUE;
+	const size_t total = count + (running != NULL);
+	lm_download *all = total ? calloc(total, sizeof *all) : NULL;
+	lm_download *rest = count ? calloc(count, sizeof *rest) : NULL;
+	if ((total && all == NULL) || (count && rest == NULL)) {
+		free(all);
+		free(rest);
+		return;
+	}
+	size_t n = 0;
+	if (running)
+		to_download(&all[n++], running);
+	for (size_t i = 0; i < count; i++) {
+		to_download(&all[n++], &waiting[i]);
+		to_download(&rest[i], &waiting[i]);
+	}
+	pthread_mutex_lock(&share->lock);
+	free(share->downloads);
+	share->downloads = all;
+	share->download_count = total;
+	share->downloads_ready = 1;
+	free(share->waiting);
+	share->waiting = rest;
+	share->waiting_count = count;
+	share->waiting_version++;
+	pthread_mutex_unlock(&share->lock);
+}
+
+int lm_gameshare_take_downloads(lm_gameshare *share, lm_download **downloads, size_t *count)
+{
+	*downloads = NULL;
+	*count = 0;
+	if (share == NULL)
+		return 0;
+	pthread_mutex_lock(&share->lock);
+	const int ready = share->downloads_ready;
+	if (ready) {
+		*downloads = share->downloads;
+		*count = share->download_count;
+		share->downloads = NULL;
+		share->download_count = 0;
+		share->downloads_ready = 0;
+	}
+	pthread_mutex_unlock(&share->lock);
+	return ready;
+}
+
 static void set_scanning(lm_gameshare *share, int scanning)
 {
 	pthread_mutex_lock(&share->lock);
@@ -247,9 +328,13 @@ static void copy_network(lm_gameshare *share, ags_node *node, ags_net_game *scra
 		games[i].seeders = scratch[i].seeders;
 		games[i].local = scratch[i].local;
 	}
+	const unsigned peers = (unsigned)ags_node_peer_count(node);
 	pthread_mutex_lock(&share->lock);
-	const int same = count == share->network_count && (count == 0 || memcmp(games, share->network, count * sizeof *games) == 0);
+	/* The consoles seen changing count too: On the network says when there are none. */
+	const int same = count == share->network_count && peers == share->network_peers &&
+		(count == 0 || memcmp(games, share->network, count * sizeof *games) == 0);
 	lm_netgame *old = share->network;
+	share->network_peers = peers;
 	if (!same) {
 		share->network = games;
 		share->network_count = count;
@@ -305,6 +390,8 @@ static void *run(void *arg)
 		set_state(share, 1, "running");
 		set_scanning(share, 0);
 		uint64_t next_network = 0;
+		int seen_end = 0;
+		game_ask asks[ASKS];
 		while (!stopping(share)) {
 			ags_node_step(node, STEP_MS);
 			const int busy = ags_node_busy(node);
@@ -327,16 +414,29 @@ static void *run(void *arg)
 				memcpy(d->id, status.id, sizeof d->id);
 			else
 				memset(d->id, 0, sizeof d->id);
-			const int cancel = share->cancel, request = share->request, rescan = share->rescan;
-			uint8_t request_id[16];
-			memcpy(request_id, share->request_id, sizeof request_id);
-			share->cancel = share->request = share->rescan = 0;
+			/* A download's end, kept until the next's: the node starts the next waiting a step after one ends. */
+			const int ended = strcmp(d->state, "done") == 0 || strcmp(d->state, "failed") == 0;
+			if (ended && !seen_end) {
+				share->finished = *d;
+				share->finished_count++;
+			}
+			seen_end = ended;
+			const int cancel = share->cancel, rescan = share->rescan;
+			const size_t ask_count = share->ask_count;
+			memcpy(asks, share->asks, ask_count * sizeof asks[0]);
+			share->cancel = share->rescan = 0;
+			share->ask_count = 0;
 			share->covers = ags_node_covers_received(node);
+			share->peers = (unsigned)ags_node_peer_count(node);
 			pthread_mutex_unlock(&share->lock);
 			if (cancel)
 				ags_node_cancel_download(node);
-			if (request && ags_node_start_download(node, request_id) != 0)
-				lm_log("gameshare: a download is running already");
+			for (size_t i = 0; i < ask_count; i++) {
+				if (asks[i].unqueue)
+					ags_node_unqueue(node, asks[i].id);
+				else if (ags_node_start_download(node, asks[i].id) < 0)
+					lm_log("gameshare: that game is downloading or queued already, or the queue is full");
+			}
 			if (rescan)
 				ags_node_rescan(node);
 			if (lm_now_ms() >= next_network) {
@@ -441,11 +541,19 @@ static int is_folder(const char *path)
 }
 
 lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_library *library, const char *base,
-	const lm_shared_id *known, size_t known_count)
+	const lm_shared_id *known, size_t known_count, const lm_download *queue, size_t queue_count)
 {
 	lm_gameshare *share = calloc(1, sizeof *share);
 	if (share == NULL)
 		return NULL;
+	/* The downloads still to do, as the node takes them, copying them when it's made. */
+	if (queue_count && (share->queue = calloc(queue_count, sizeof *share->queue)) != NULL) {
+		for (size_t i = 0; i < queue_count; i++) {
+			memcpy(share->queue[i].id, queue[i].id, sizeof share->queue[i].id);
+			snprintf(share->queue[i].title, sizeof share->queue[i].title, "%s", queue[i].title);
+			share->queue[i].size = queue[i].size;
+		}
+	}
 	/* The ids from an earlier run, as the node takes them; it copies them when it's made, on its thread. */
 	if (known_count && (share->known = calloc(known_count, sizeof *share->known)) != NULL) {
 		for (size_t i = 0; i < known_count; i++) {
@@ -488,6 +596,12 @@ lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_lib
 		node->known = share->known;
 		node->known_count = known_count;
 	}
+	if (share->queue) {
+		node->queue = share->queue;
+		node->queue_count = queue_count;
+	}
+	node->queue_fn = queue_changed;
+	node->queue_ctx = share;
 	node->udp_port = config->port;
 	node->tcp_port = (uint16_t)(config->port + 1);
 	node->http_port = (uint16_t)(config->port + 2);
@@ -510,16 +624,19 @@ lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_lib
 		pthread_mutex_destroy(&share->lock);
 		free_names(share->names, share->name_count);
 		free(share->known);
+		free(share->queue);
 		free(share);
 		return NULL;
 	}
 	return share;
 }
 
-void lm_gameshare_stop(lm_gameshare *share)
+int lm_gameshare_stop(lm_gameshare *share, lm_download **downloads, size_t *count)
 {
+	*downloads = NULL;
+	*count = 0;
 	if (share == NULL)
-		return;
+		return 0;
 	const uint64_t start = lm_now_ms();
 	pthread_mutex_lock(&share->lock);
 	share->stop = 1;
@@ -529,11 +646,22 @@ void lm_gameshare_stop(lm_gameshare *share)
 	pthread_cond_destroy(&share->wake);
 	pthread_mutex_destroy(&share->lock);
 	lm_log("gameshare: stopped in %u ms", (unsigned)(lm_now_ms() - start));
+	/* The node's last word on them, said as it ended or not yet taken. */
+	const int ready = share->downloads_ready;
+	if (ready) {
+		*downloads = share->downloads;
+		*count = share->download_count;
+		share->downloads = NULL;
+	}
 	free_names(share->names, share->name_count);
 	free(share->network);
 	free(share->known);
 	free(share->scanned);
+	free(share->queue);
+	free(share->downloads);
+	free(share->waiting);
 	free(share);
+	return ready;
 }
 
 int lm_gameshare_busy(lm_gameshare *share)
@@ -559,13 +687,61 @@ void lm_gameshare_download_get(lm_gameshare *share, lm_gameshare_download *downl
 		snprintf(download->state, sizeof download->state, "idle");
 }
 
-void lm_gameshare_request(lm_gameshare *share, const uint8_t id[16])
+static void ask(lm_gameshare *share, const uint8_t id[16], int unqueue)
 {
 	if (share == NULL)
 		return;
 	pthread_mutex_lock(&share->lock);
-	memcpy(share->request_id, id, sizeof share->request_id);
-	share->request = 1;
+	if (share->ask_count < ASKS) {
+		memcpy(share->asks[share->ask_count].id, id, sizeof share->asks[0].id);
+		share->asks[share->ask_count++].unqueue = unqueue;
+	}
+	pthread_mutex_unlock(&share->lock);
+}
+
+void lm_gameshare_request(lm_gameshare *share, const uint8_t id[16])
+{
+	ask(share, id, 0);
+}
+
+void lm_gameshare_unqueue(lm_gameshare *share, const uint8_t id[16])
+{
+	ask(share, id, 1);
+}
+
+uint32_t lm_gameshare_finished(lm_gameshare *share, lm_gameshare_download *download)
+{
+	memset(download, 0, sizeof *download);
+	if (share == NULL)
+		return 0;
+	pthread_mutex_lock(&share->lock);
+	const uint32_t count = share->finished_count;
+	*download = share->finished;
+	pthread_mutex_unlock(&share->lock);
+	return count;
+}
+
+uint32_t lm_gameshare_queue_version(lm_gameshare *share)
+{
+	if (share == NULL)
+		return 0;
+	pthread_mutex_lock(&share->lock);
+	const uint32_t version = share->waiting_version;
+	pthread_mutex_unlock(&share->lock);
+	return version;
+}
+
+void lm_gameshare_queue_get(lm_gameshare *share, lm_download **waiting, size_t *count)
+{
+	*waiting = NULL;
+	*count = 0;
+	if (share == NULL)
+		return;
+	pthread_mutex_lock(&share->lock);
+	if (share->waiting_count && (*waiting = malloc(share->waiting_count * sizeof **waiting)) != NULL) {
+		memcpy(*waiting, share->waiting, share->waiting_count * sizeof **waiting);
+		*count = share->waiting_count;
+	}
 	pthread_mutex_unlock(&share->lock);
 }
 
@@ -626,6 +802,7 @@ void lm_gameshare_status_get(lm_gameshare *share, lm_gameshare_status *status)
 	status->scanning = share->scanning;
 	snprintf(status->state, sizeof status->state, "%s", share->state);
 	snprintf(status->name, sizeof status->name, "%s", share->config.name);
+	status->peers = share->peers;
 	pthread_mutex_unlock(&share->lock);
 	snprintf(status->folder, sizeof status->folder, "%s", share->config.share);
 	snprintf(status->api, sizeof status->api, "http://127.0.0.1:%u", (unsigned)share->config.http_port);

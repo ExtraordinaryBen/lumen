@@ -37,6 +37,12 @@ static const char *const CREATE =
 	"  stamp BLOB NOT NULL,"
 	"  id BLOB NOT NULL,"
 	"  PRIMARY KEY(dir, start));"
+	/* Game Share's downloads still to do, in turn, the one running first (lm_download). */
+	"CREATE TABLE IF NOT EXISTS downloads("
+	"  position INTEGER PRIMARY KEY,"
+	"  id BLOB NOT NULL,"
+	"  title TEXT NOT NULL,"
+	"  size INTEGER NOT NULL);"
 	/* A music CD's tracks' titles, a line each. */
 	"CREATE TABLE IF NOT EXISTS cds("
 	"  disc_id TEXT PRIMARY KEY,"
@@ -480,6 +486,53 @@ int lm_db_set_shared_ids(lm_db *db, const lm_shared_id *ids, size_t count)
 		sqlite3_bind_text(statement, 2, ids[i].start, -1, SQLITE_STATIC);
 		sqlite3_bind_blob(statement, 3, ids[i].stamp, 16, SQLITE_STATIC);
 		sqlite3_bind_blob(statement, 4, ids[i].id, 16, SQLITE_STATIC);
+		result = sqlite3_step(statement) == SQLITE_DONE ? 0 : -1;
+		sqlite3_reset(statement);
+	}
+	sqlite3_finalize(statement);
+	if (exec(db, result == 0 ? "COMMIT" : "ROLLBACK") != 0)
+		result = -1;
+	return result;
+}
+
+long lm_db_downloads(lm_db *db, lm_download **downloads)
+{
+	*downloads = NULL;
+	sqlite3_stmt *statement = prepare(db, "SELECT id, title, size FROM downloads ORDER BY position");
+	if (statement == NULL)
+		return -1;
+	size_t count = 0, cap = 0;
+	while (sqlite3_step(statement) == SQLITE_ROW) {
+		if (sqlite3_column_bytes(statement, 0) != 16)
+			continue;
+		if (count == cap) {
+			cap = cap ? cap * 2 : 8;
+			lm_download *grown = realloc(*downloads, cap * sizeof **downloads);
+			if (grown == NULL)
+				break;
+			*downloads = grown;
+		}
+		lm_download *row = &(*downloads)[count++];
+		memcpy(row->id, sqlite3_column_blob(statement, 0), 16);
+		const char *title = (const char *)sqlite3_column_text(statement, 1);
+		snprintf(row->title, sizeof row->title, "%s", title ? title : "");
+		row->size = (uint64_t)sqlite3_column_int64(statement, 2);
+	}
+	sqlite3_finalize(statement);
+	return (long)count;
+}
+
+int lm_db_set_downloads(lm_db *db, const lm_download *downloads, size_t count)
+{
+	if (exec(db, "BEGIN; DELETE FROM downloads;") != 0)
+		return -1;
+	sqlite3_stmt *statement = prepare(db, "INSERT INTO downloads(position, id, title, size) VALUES(?, ?, ?, ?)");
+	int result = statement ? 0 : -1;
+	for (size_t i = 0; statement && i < count && result == 0; i++) {
+		sqlite3_bind_int64(statement, 1, (sqlite3_int64)i);
+		sqlite3_bind_blob(statement, 2, downloads[i].id, 16, SQLITE_STATIC);
+		sqlite3_bind_text(statement, 3, downloads[i].title, -1, SQLITE_STATIC);
+		sqlite3_bind_int64(statement, 4, (sqlite3_int64)downloads[i].size);
 		result = sqlite3_step(statement) == SQLITE_DONE ? 0 : -1;
 		sqlite3_reset(statement);
 	}

@@ -180,8 +180,14 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     page counts up, and once it's done a notification says `<name> downloaded` and the game is in the games. Download
     a Games on Demand game too: it should land in `hdd:\Content\0000000000000000\<title ID>\00007000`, show in the
     games at once, and start. Then
-    start a game during a download: Lumen asks first, and on the second time the log has `gameshare: stopped` before
-    the launch, and the other console's log `peer <name> left`. What to send if it goes wrong:
+    start a game during a download: Lumen asks first, and on the second time the log has `gameshare: download stopped
+    at <n> of <n> chunks` and `gameshare: stopped` before the launch, and the other console's log `peer <name> left`.
+    Back in Lumen the log says `gameshare: carrying on with 1 download` and `carrying on: <n> of <n> chunks had come
+    before`, and the download goes on from there. Choose a second game during a download: its page offers **Download
+    next**, the Download page lists it, and it starts when the first is done. In Settings, Game Share name and Game
+    Share downloads to (while it's on) change what the other console's Consoles on the network shows and where the next
+    folder game goes. With the other console off, On the network says no other console can be seen. What to send if it
+    goes wrong:
     - The page stays on "Game Share is waiting for the network": the console has no address yet.
     - "its ports wouldn't open": another program has 49700-49702; set `gameshare_port`.
     - Nothing on the network while the other console runs Game Share: broadcasts may be dropped; add a

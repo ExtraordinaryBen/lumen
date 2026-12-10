@@ -326,8 +326,11 @@ static int c_page_set(lua_State *L)
 	if (lua_isstring(L, 2))
 		snprintf(page->title, sizeof page->title, "%s", lua_tostring(L, 2));
 	lm_page_changed(page);
-	if (lua_istable(L, 3))
+	if (lua_istable(L, 3)) {
 		set_rows(L, 3, page);
+		/* Fewer rows than before: the last selected rather than none. */
+		lm_page_clamp(page);
+	}
 	return 0;
 }
 

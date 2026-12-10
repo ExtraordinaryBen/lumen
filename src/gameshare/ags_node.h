@@ -6,10 +6,12 @@
 #include "ags_peers.h"
 #include "ags_plat.h"
 
-/* One Game Share node: LAN discovery, seeding, one download at a time, and the control
+/* One Game Share node: LAN discovery, seeding, one download at a time with more waiting their turn, and the control
  * API. All I/O goes through ags_plat.h; the caller drives it with ags_node_step. */
 
 #define AGS_NODE_MAX_SEEDS 16
+/* The most downloads waiting their turn behind the one running. */
+#define AGS_NODE_MAX_QUEUE 32
 /* The most folders shared: the share, the content folder and the others. */
 #define AGS_NODE_MAX_FOLDERS 16
 #define AGS_LOOPBACK 0x7f000001u
@@ -41,6 +43,20 @@ typedef struct {
  * Called on the node's thread; games is the node's until it returns. */
 typedef void (*ags_scanned_fn)(void *ctx, const ags_known_game *games, size_t count);
 
+/* A download to do: the game's id, and its title and size as far as they're known (empty and 0 for a game no console
+ * has been seen sharing yet). */
+typedef struct {
+    uint8_t id[AGS_GAME_ID_LEN];
+    char title[AGS_TITLE_LEN];
+    uint64_t size;
+} ags_queued;
+
+/* The downloads still to do, whenever they change: the one running (NULL when none is), then those waiting, in turn.
+ * For the owner to keep between runs (Lumen keeps them in lumen.db) and give back, so downloads stopped by the node's
+ * end carry on when it's made again, from where they were. Called on the node's thread; the entries are the node's
+ * until it returns. */
+typedef void (*ags_queue_fn)(void *ctx, const ags_queued *running, const ags_queued *waiting, size_t count);
+
 typedef struct {
     char name[AGS_NAME_LEN];
     /* Native path of the share folder, where downloaded folder games go. It and the other folders are shared alike:
@@ -68,6 +84,12 @@ typedef struct {
     /* NULL when the owner keeps no ids. */
     ags_scanned_fn scanned_fn;
     void *scanned_ctx;
+    /* Downloads from an earlier run, started in turn (a game shared here already is left out); NULL for none. */
+    const ags_queued *queue;
+    size_t queue_count;
+    /* NULL when the owner keeps no downloads. */
+    ags_queue_fn queue_fn;
+    void *queue_ctx;
     /* how the share folder is shown in the API (e.g. "Hdd:\Games"); empty = share */
     char share_display[AGS_PATH_CAP];
     uint16_t udp_port;
@@ -95,8 +117,16 @@ void ags_node_step(ags_node *node, unsigned max_wait_ms);
 /* Announces BYE, closes everything and frees the node. */
 void ags_node_destroy(ags_node *node);
 
-/* 0 = started (or queued until a seeder is found), -1 = a download is already running. */
+/* 0 = started (looking for consoles that share it until one is found), 1 = queued behind the download running, -1 =
+ * it's running or queued already, or the queue is full. A download whose partial folder a stopped one left carries
+ * on from where that got to. */
 int ags_node_start_download(ags_node *node, const uint8_t *id);
+/* The downloads waiting their turn into out, at most cap of them: how many. */
+size_t ags_node_queue(const ags_node *node, ags_queued *out, size_t cap);
+/* A waiting download taken out of the queue: 0 when it was there. */
+int ags_node_unqueue(ags_node *node, const uint8_t *id);
+/* How many other consoles are seen on the network. */
+size_t ags_node_peer_count(const ags_node *node);
 /* The shared folders scanned again now, as POST /api/rescan does: every game found is shared, those whose files are as
  * they were keeping their ids, so only new or changed games are read. */
 void ags_node_rescan(ags_node *node);
@@ -105,7 +135,8 @@ int ags_node_busy(const ags_node *node);
 /* The download, as /api/download has it: its strings point into the node until its next step, and the path into
  * path_buf (cap bytes). */
 void ags_node_download(ags_node *node, ags_dl_status *status, char *path_buf, size_t cap);
-/* Stops the download and deletes what had come, as /api/download/cancel does. */
+/* Stops the download and deletes what had come, as /api/download/cancel does; the next waiting starts. (The node's
+ * end stops a download too, keeping what had come for the next run to carry on from.) */
 void ags_node_cancel_download(ags_node *node);
 /* Shared games: 0..count-1, NULL past the end. */
 const ags_game *ags_node_local_game(const ags_node *node, size_t index);

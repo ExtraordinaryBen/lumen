@@ -15,6 +15,9 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
      consoles have each. Choose one, then **Download to this console**.
    - The download's page shows how far it's got, its speed, the time left and how many consoles are sending.
      **Stop download** stops it and deletes what had come. Backing out leaves it running.
+   - A game chosen while a download runs offers **Download next**: it waits its turn behind it, and starts by itself
+     when the one before ends. The Download page lists those waiting after the download, in turn; A on one takes it
+     out of the queue. Up to 32 wait.
    - While it runs, it's on the games too, after the disc, with its progress, and the header shows it on every page.
      A on it opens a Download page with the same, and **Stop download**.
    - When it's done, however it was started, the games are scanned again and a notification says so: the game is
@@ -29,9 +32,19 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
    (the covers plugin fetches the network's too), with their size, kind and how many consoles share each. A game this
    console has, the same files or the same title, isn't listed. A game whose console has gone stays a minute, greyed.
    A on one opens its page: its size, kind, title ID and consoles, and **Download to this console**, which says how
-   much space there is, or that there isn't enough, before it starts.
-4. Starting a game during a download stops the download, so Lumen asks first: the game starts if it's chosen again
-   within 5 seconds. A stopped download starts again from the beginning.
+   much space there is, or that there isn't enough, before it starts (**Download next** while one runs). With nothing
+   to list it says why: no other console can be seen (Game Share off on them, or a PC's firewall in the way, below),
+   or they share only games this console has.
+4. Starting a game during a download pauses it, so Lumen asks first: the game starts if it's chosen again within 5
+   seconds. Back in Lumen, the download carries on from where it got to, and those waiting after it: `lumen.db` keeps
+   the downloads still to do (its `downloads` table), and a note beside the download's partial folder
+   (`.<id>.progress`, beside `.<id>.partial`) the chunks that had come. The same goes for Lumen restarting, or Game
+   Share starting again when its settings or the game folders change. Only **Stop download** deletes what had come.
+   A download no console is sharing (one that's off) goes to the back of the queue after 20 seconds of looking, so
+   one that a console shares goes first.
+5. **Game Share name** and **Game Share downloads to**, in Settings under Game Share while it's on, set how the other
+   consoles see this one (typed with the keyboard) and where downloaded folder games go (the first game folder, or
+   one of the game folders, which are shared and on the games). Game Share starts again with them at once.
 
 ## What's shared
 
@@ -78,8 +91,8 @@ agsd shares and fills `--covers <folder>`: a PC that has fetched covers with `to
 | Line | |
 | --- | --- |
 | `gameshare = on` | Game Share on; the Settings page sets it |
-| `gameshare_name = <name>` | how the other consoles see this one: "Xbox 360 (<the last number of its address>)" unless set |
-| `gameshare_folder = <folder>` | where downloaded folder games go, shared too: the first game folder that's there unless set (made if none is) |
+| `gameshare_name = <name>` | how the other consoles see this one: "Xbox 360 (<the last number of its address>)" unless set; Settings > Game Share name sets it |
+| `gameshare_folder = <folder>` | where downloaded folder games go, shared too: the first game folder that's there unless set (made if none is); Settings > Game Share downloads to sets it. A download running carries on into the new folder from the beginning, its partial folder left in the old one |
 | `gameshare_port = <port>` | discovery on UDP `<port>`, transfers on TCP `<port>` + 1, the control API on `<port>` + 2, loopback only; 49700 unless set |
 | `gameshare_peer = <address>[:<port>]` | a console announced to directly as well as by broadcast, for a LAN that drops broadcasts; up to 8 |
 | `gameshare_netdisc = no` | Net Disc off (below); on with Game Share otherwise |
@@ -123,7 +136,8 @@ server makes discs of, aren't served yet: ISOs only. The protocol and its server
 | Net Disc's server, NetISO's protocol | `src/gameshare/ags_isvr.c` |
 | Its operating system layer, POSIX sockets and files (a PC's, and xsdk's on the console) | `src/gameshare/ags_plat_posix.c` |
 | Running it in Lumen: a thread of its own, the settings, stopping before a launch | `src/core/lm_gameshare.c` |
-| On the main screen: the download, On the network, a game's page | `src/core/lm_netgames.c` |
+| On the main screen: the download and those waiting, On the network, a game's page | `src/core/lm_netgames.c` |
+| Its name and download folder in Settings | `src/core/lm_settings.c` |
 | The UI, a Lua plugin driving the control API | `plugins/gameshare/` ([gameshare/API.md](gameshare/API.md)) |
 | `agsd`, the node from the command line, and the tests | `tests/gameshare/` |
 

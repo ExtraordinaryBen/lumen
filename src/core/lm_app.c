@@ -389,7 +389,7 @@ int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes
 		(strcmp(app->confirm_launch, path) != 0 || app->now_ms >= app->confirm_until_ms)) {
 		snprintf(app->confirm_launch, sizeof app->confirm_launch, "%s", path);
 		app->confirm_until_ms = app->now_ms + CONFIRM_LAUNCH_MS;
-		snprintf(error, error_bytes, "a download is running. Start it again to stop the download");
+		snprintf(error, error_bytes, "a download is running. Start it again to pause it until you're back in Lumen");
 		lm_log("launch: %s waits, as a download is running", path);
 		return -1;
 	}
@@ -403,8 +403,7 @@ int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes
 	}
 	lm_music_stop(app);
 	/* Nothing is shared while a game runs. */
-	lm_gameshare_stop(app->gameshare);
-	app->gameshare = NULL;
+	lm_app_gameshare_stop(app);
 	/* A package isn't a .xex: what it holds is started from inside it. */
 	lm_stfs_info package;
 	char why[LM_LABEL_BYTES];
@@ -426,8 +425,7 @@ void lm_app_exit(lm_app *app)
 		return;
 	}
 	lm_log("exit: to the Xbox dashboard");
-	lm_gameshare_stop(app->gameshare);
-	app->gameshare = NULL;
+	lm_app_gameshare_stop(app);
 	lm_exit();
 }
 
@@ -435,29 +433,45 @@ void lm_app_gameshare_apply(lm_app *app)
 {
 	const int on = app->settings[LM_SET_GAMESHARE] == 1;
 	if (on && app->gameshare == NULL) {
-		/* The games' ids from its last run, so it reads only the games new or changed since. */
+		/* The games' ids from its last run, so it reads only the games new or changed since; and the downloads it had
+		 * still to do, carried on with. */
 		free(app->shared_ids);
 		app->shared_ids = NULL;
 		const long known_count = app->db ? lm_db_shared_ids(app->db, &app->shared_ids) : 0;
 		app->shared_id_count = known_count > 0 ? (size_t)known_count : 0;
+		lm_download *queue = NULL;
+		const long queue_count = app->db ? lm_db_downloads(app->db, &queue) : 0;
+		if (queue_count > 0)
+			lm_log("gameshare: carrying on with %ld download%s", queue_count, queue_count == 1 ? "" : "s");
+		app->downloads_ended = 0;
 		app->gameshare = lm_gameshare_start(&app->gameshare_config, &app->library, app->base, app->shared_ids,
-			app->shared_id_count);
+			app->shared_id_count, queue, queue_count > 0 ? (size_t)queue_count : 0);
+		free(queue);
 	} else if (!on && app->gameshare) {
-		lm_gameshare_stop(app->gameshare);
-		app->gameshare = NULL;
+		lm_app_gameshare_stop(app);
 	}
+}
+
+void lm_app_gameshare_stop(lm_app *app)
+{
+	lm_download *downloads;
+	size_t count;
+	if (app->gameshare == NULL)
+		return;
+	const int changed = lm_gameshare_stop(app->gameshare, &downloads, &count);
+	app->gameshare = NULL;
+	if (changed)
+		lm_netgames_keep_downloads(app, downloads, count);
+	free(downloads);
 }
 
 void lm_app_gameshare_restart(lm_app *app)
 {
 	if (app->gameshare == NULL)
 		return;
-	if (lm_gameshare_busy(app->gameshare)) {
-		lm_log("gameshare: the game folders changed during a download; shared as they were until Lumen starts again");
-		return;
-	}
-	lm_gameshare_stop(app->gameshare);
-	app->gameshare = NULL;
+	if (lm_gameshare_busy(app->gameshare))
+		lm_log("gameshare: starting again during a download; it carries on from where it got to");
+	lm_app_gameshare_stop(app);
 	lm_app_gameshare_apply(app);
 }
 
@@ -582,10 +596,11 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 
 void lm_app_free(lm_app *app)
 {
-	lm_gameshare_stop(app->gameshare);
-	app->gameshare = NULL;
+	lm_app_gameshare_stop(app);
 	free(app->shared_ids);
 	app->shared_ids = NULL;
+	free(app->queue);
+	app->queue = NULL;
 	lm_dev_stop(app->dev);
 	app->dev = NULL;
 	lm_library_scan_cancel(app->scan_job);

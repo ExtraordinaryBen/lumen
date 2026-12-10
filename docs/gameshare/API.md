@@ -28,11 +28,12 @@ The UI is expected to poll: `/api/download` about once a second while a download
 
 ```json
 {"name":"console-a","node":"860767e613fbb485","protocol":5,"share":"Hdd:\\Games",
- "games":3,"peers":1,"download":"idle"}
+ "games":3,"peers":1,"download":"idle","queued":0}
 ```
 
 `games` is the number of games this console shares, `peers` the number of consoles
-currently seen on the LAN, `download` the download state (below).
+currently seen on the LAN, `download` the download state (below), `queued` how many
+downloads wait their turn behind it.
 
 ## `GET /api/peers`
 
@@ -86,26 +87,58 @@ The current (or last) download.
 
 `seeders` counts the consoles currently sending.
 
+A download stopped by the node's end (Lumen ending for a game, or agsd stopped) keeps its
+partial folder and a note beside it, `.<id>.progress`, of the chunks that had come: started
+again, it carries on from them, `received` and `chunks_done` counting them from the start.
+Lumen starts again the downloads it had still to do; agsd starts what `--request` asks for.
+
 ## `POST /api/download/start` — `id=<game id>`
 
 Starts downloading a game into this console's share. Returns the download object
-(`state` is `searching`) with status 200, or:
+(`state` is `searching`) with status 200. While a download runs, the game is queued
+behind it instead, returning where it is in the queue (1 is next):
+
+```json
+{"queued":1,"id":"0102...","title":"Some Game"}
+```
+
+Or:
 
 | Status | `error` |
 | --- | --- |
 | 400 | id missing or not 32 lowercase hex characters |
 | 404 | no console is sharing that game |
-| 409 | a download is already running |
+| 409 | that game is downloading already |
+| 409 | that game is queued already |
+| 409 | the queue is full (32 wait at most) |
 | 409 | that game is already in the share |
 
 Only one download runs at a time. A finished or failed download is replaced by the new
-one.
+one. When one ends (done, failed or cancelled) the first waiting starts at the node's next
+step, so a client polling `/api/download` can miss a `done` between two downloads; the
+games list and `/api/local` show what came. A download no console has shared for 20 s goes
+to the back of the queue when one waiting is shared.
 
 ## `POST /api/download/cancel`
 
 Stops the current download and deletes its partial folder (only the files the manifest
-names, then the empty directories). After `done`, it only clears the status; the
-downloaded game stays. Always returns the download object, now `idle`.
+names, then the empty directories) and its progress note. After `done`, it only clears the
+status; the downloaded game stays. Always returns the download object, now `idle`; the
+first waiting starts at the next step.
+
+## `GET /api/queue`
+
+The downloads waiting their turn, next first. `title` is null, and `size` 0, for a game no
+console has been seen sharing since Lumen started (one carried on from an earlier run).
+
+```json
+{"queue":[{"id":"0102...","title":"Some Game","size":7838695424}]}
+```
+
+## `POST /api/queue/remove` — `id=<game id>`
+
+Takes a waiting download out of the queue. Returns the queue, as `/api/queue` does, or 400
+for a bad id and 404 when that game isn't queued.
 
 ## `POST /api/rescan`
 
@@ -119,4 +152,5 @@ curl -s http://127.0.0.1:49702/api/games | jq .
 curl -s -d id=0102030405060708090a0b0c0d0e0f10 http://127.0.0.1:49702/api/download/start
 curl -s http://127.0.0.1:49702/api/download | jq '{state, percent, eta_s}'
 curl -s -X POST http://127.0.0.1:49702/api/download/cancel
+curl -s http://127.0.0.1:49702/api/queue | jq '.queue[].title'
 ```

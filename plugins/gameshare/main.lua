@@ -75,8 +75,66 @@ end
 -- Finished downloads: Lumen scans the games again and tells how a download ended, however it was started (the Game
 -- Share page here, or On the network on the games), so this plugin doesn't.
 
+-- The downloads waiting their turn, as items: A on one takes it out of the queue.
+local function queue_items(queue)
+	local items = {}
+	for i, game in ipairs(queue) do
+		local title = game.title or "a game"
+		items[#items + 1] = { label = (i == 1 and "Next: " or "Then: ") .. title,
+			detail = (game.size > 0 and size(game.size) .. " · " or "") .. "A takes it out", action = function()
+				lumen.spawn(function()
+					local _, why = call("/api/queue/remove", "id=" .. game.id)
+					lumen.notify(why or title .. " taken out of the queue")
+				end)
+			end }
+	end
+	return items
+end
+
 -- Pages
 
+-- What the download page shows of the download itself, on page; waiting, how many wait their turn behind it.
+local function state_items(page, d, waiting)
+	if d.title then
+		page:set_title(d.title)
+	end
+	local function act(path, done)
+		return function()
+			lumen.spawn(function()
+				local _, why = call(path, "")
+				if why then
+					lumen.notify(why)
+				elseif done then
+					lumen.notify(done)
+				end
+				page:close()
+			end)
+		end
+	end
+	if d.state == "idle" then
+		return waiting > 0 and {} or { "Nothing is downloading" }
+	elseif d.state == "searching" then
+		return { { label = "Contacting consoles", detail = size(d.size) },
+			{ label = "Stop download", action = act("/api/download/cancel", "Download stopped") } }
+	elseif ACTIVE[d.state] then
+		return {
+			{ label = d.state == "verifying" and "Verifying" or ("Downloading: %d%%"):format(d.percent),
+				detail = size(d.received) .. " of " .. size(d.size) },
+			{ label = "Speed", detail = d.rate > 0 and size(d.rate) .. "/s" or "--" },
+			{ label = "Time left", detail = duration(d.eta_s) },
+			{ label = "Consoles sending", detail = tostring(d.seeders) },
+			{ label = "Stop download", detail = waiting > 0 and "deletes what's come; the next starts" or
+				"deletes what's come", action = act("/api/download/cancel", "Download stopped") },
+		}
+	elseif d.state == "done" then
+		return { { label = "Downloaded", detail = size(d.size) }, { label = "Folder", detail = d.path },
+			{ label = "Clear", action = act("/api/download/cancel") } }
+	end
+	return { { label = "Failed", detail = d.error },
+		{ label = "Discard the partial download", action = act("/api/download/cancel", "Discarded") } }
+end
+
+-- The download, then those waiting their turn behind it.
 local function download_page()
 	local page = lumen.page({ title = "Download", items = { "Asking Game Share..." } })
 	live(page, 1000, function()
@@ -84,64 +142,48 @@ local function download_page()
 		if not d then
 			return not_running(err)
 		end
-		if d.title then
-			page:set_title(d.title)
+		local waiting = (call("/api/queue") or { queue = {} }).queue
+		local items = state_items(page, d, #waiting)
+		for _, item in ipairs(queue_items(waiting)) do
+			items[#items + 1] = item
 		end
-		local function act(path, done)
-			return function()
-				lumen.spawn(function()
-					local _, why = call(path, "")
-					if why then
-						lumen.notify(why)
-					elseif done then
-						lumen.notify(done)
-					end
-					page:close()
-				end)
-			end
-		end
-		if d.state == "idle" then
-			return { "Nothing is downloading" }
-		elseif d.state == "searching" then
-			return { { label = "Contacting consoles", detail = size(d.size) },
-				{ label = "Stop download", action = act("/api/download/cancel", "Download stopped") } }
-		elseif ACTIVE[d.state] then
-			return {
-				{ label = d.state == "verifying" and "Verifying" or ("Downloading: %d%%"):format(d.percent),
-					detail = size(d.received) .. " of " .. size(d.size) },
-				{ label = "Speed", detail = d.rate > 0 and size(d.rate) .. "/s" or "--" },
-				{ label = "Time left", detail = duration(d.eta_s) },
-				{ label = "Consoles sending", detail = tostring(d.seeders) },
-				{ label = "Stop download", detail = "deletes what's come", action = act("/api/download/cancel",
-					"Download stopped") },
-			}
-		elseif d.state == "done" then
-			return { { label = "Downloaded", detail = size(d.size) }, { label = "Folder", detail = d.path },
-				{ label = "Clear", action = act("/api/download/cancel") } }
-		end
-		return { { label = "Failed", detail = d.error },
-			{ label = "Discard the partial download", action = act("/api/download/cancel", "Discarded") } }
+		return items
 	end)
 end
 
-local function confirm_page(game)
+-- A game on the network: Download to this console, or Download next while a download runs, when it waits its turn.
+-- busy, whether one ran as the list was made, until Game Share says whether one runs now.
+local function confirm_page(game, busy)
 	local page
-	page = lumen.page({
-		title = game.title,
-		items = {
-			{ label = "Download to this console", detail = size(game.size), action = function()
+	local function items()
+		return {
+			{ label = busy and "Download next" or "Download to this console", detail = busy and
+				"after the download running" or size(game.size), action = function()
 				lumen.spawn(function()
-					local _, err = call("/api/download/start", "id=" .. game.id)
+					local answer, err = call("/api/download/start", "id=" .. game.id)
 					if err then
 						return lumen.notify(err)
 					end
 					page:close()
-					download_page()
+					if answer.queued then
+						lumen.notify(("%s waits its turn: %d ahead of it"):format(game.title, answer.queued))
+					else
+						download_page()
+					end
 				end)
 			end },
+			{ label = "Size", detail = size(game.size) },
 			{ label = "Shared by", detail = count(game.seeders, "console") },
-		},
-	})
+		}
+	end
+	page = lumen.page({ title = game.title, items = items() })
+	lumen.spawn(function()
+		local status = call("/api/status")
+		if status and page:is_open() then
+			busy = ACTIVE[status.download] or false
+			page:set_items(items())
+		end
+	end)
 end
 
 local function network_page()
@@ -151,16 +193,31 @@ local function network_page()
 		if not data then
 			return not_running(err)
 		end
+		local waiting = {}
+		for _, game in ipairs((call("/api/queue") or { queue = {} }).queue) do
+			waiting[game.id] = true
+		end
 		local items = {}
+		local busy = false
+		for _, game in ipairs(data.games) do
+			busy = busy or game.downloading
+		end
 		for _, game in ipairs(by_title(data.games)) do
 			if game.downloading then
 				items[#items + 1] = { label = game.title, detail = "downloading", action = download_page }
+			elseif waiting[game.id] then
+				items[#items + 1] = { label = game.title, detail = size(game.size) .. " · waiting to download",
+					action = download_page }
 			elseif not game["local"] and game.seeders > 0 then
 				items[#items + 1] = { label = game.title, detail = size(game.size) .. " · " .. count(game.seeders,
-					"console"), action = function() confirm_page(game) end }
+					"console"), action = function() confirm_page(game, busy) end }
 			end
 		end
 		if #items == 0 then
+			local status = call("/api/status")
+			if status and status.peers == 0 then
+				return { "No other console can be seen: is Game Share on there, and a PC's firewall letting it in?" }
+			end
 			return { "No other console is sharing a game this one hasn't got" }
 		end
 		return items
@@ -220,6 +277,9 @@ local function open()
 			if d then
 				local label = ({ done = "Downloaded: ", failed = "Failed: " })[d.state] or "Downloading: "
 				local detail = d.state == "downloading" and ("%d%%"):format(d.percent) or d.state
+				if (status.queued or 0) > 0 then
+					detail = detail .. " · " .. status.queued .. " more waiting"
+				end
 				items[#items + 1] = { label = label .. (d.title or "?"), detail = detail, action = download_page }
 			end
 		end

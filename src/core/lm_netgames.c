@@ -24,11 +24,31 @@ static const char DOWNLOAD_TITLE[] = "Download";
 
 /* On the network */
 
-/* Game Share's download, on the games after the disc while it's active. Its progress is the shell's to show. */
+/* Game Share's download, on the games after the disc while it's active. Its progress is the shell's to show, with how
+ * many wait their turn behind it. */
 void lm_netgames_add_download(lm_app *app, lm_page *page)
 {
-	lm_page_add(page, app->download.title[0] ? app->download.title : "Download", app->download_progress, LM_ACT_DOWNLOAD,
-		-1);
+	char detail[LM_LABEL_BYTES];
+	if (app->queue_count)
+		snprintf(detail, sizeof detail, "%s \xC2\xB7 %u more waiting", app->download_progress, (unsigned)app->queue_count);
+	else
+		snprintf(detail, sizeof detail, "%s", app->download_progress);
+	lm_page_add(page, app->download.title[0] ? app->download.title : "Download", detail, LM_ACT_DOWNLOAD, -1);
+}
+
+/* Where a game is in the queue of downloads waiting, from 0; -1 when it isn't in it. */
+static int queued_at(const lm_app *app, const uint8_t id[16])
+{
+	for (size_t i = 0; i < app->queue_count; i++)
+		if (memcmp(app->queue[i].id, id, 16) == 0)
+			return (int)i;
+	return -1;
+}
+
+void lm_netgames_keep_downloads(lm_app *app, const lm_download *downloads, size_t count)
+{
+	if (app->db && lm_db_set_downloads(app->db, downloads, count) != 0)
+		lm_log("db: Game Share's downloads still to do couldn't be saved");
 }
 
 /* What a game on the network is, as the games say it. */
@@ -52,11 +72,13 @@ static int net_hidden(const lm_app *app, const lm_app_netgame *net)
 	return 0;
 }
 
-static void net_detail(const lm_app_netgame *net, char *out, size_t out_bytes)
+static void net_detail(const lm_app *app, const lm_app_netgame *net, char *out, size_t out_bytes)
 {
 	char size[32];
 	lm_size_text(net->game.size, size, sizeof size);
-	if (net->gone_ms)
+	if (queued_at(app, net->game.id) >= 0)
+		snprintf(out, out_bytes, "%s \xC2\xB7 waiting to download", size);
+	else if (net->gone_ms)
 		snprintf(out, out_bytes, "%s \xC2\xB7 its console has gone", size);
 	else
 		snprintf(out, out_bytes, "%s \xC2\xB7 %s \xC2\xB7 %u console%s", size, net_kind(net->game.content_type),
@@ -89,15 +111,26 @@ void lm_netgames_fill(lm_app *app, lm_page *page)
 		if (had && memcmp(was, net->game.id, sizeof was) == 0)
 			select = page->count;
 		char detail[LM_LABEL_BYTES];
-		net_detail(net, detail, sizeof detail);
+		net_detail(app, net, detail, sizeof detail);
 		lm_page_add(page, net->game.title, detail, LM_ACT_NETGAME, (int)i);
 	}
 	if (was_download)
 		select = 0;
 	page->selected = select;
-	snprintf(page->empty, sizeof page->empty,
-		"Nothing on the network this console hasn't got. Consoles running Lumen with Game Share on, and agsd on a PC, "
-		"share theirs here.");
+	lm_gameshare_status status = { 0 };
+	if (app->gameshare)
+		lm_gameshare_status_get(app->gameshare, &status);
+	if (app->gameshare && !status.running)
+		snprintf(page->empty, sizeof page->empty, "Game Share is starting up: %s.", status.state);
+	else if (app->gameshare && status.peers == 0)
+		snprintf(page->empty, sizeof page->empty,
+			"No other console can be seen. Game Share looks on this network for consoles running Lumen with Game Share "
+			"on, and for agsd on a PC; a PC's firewall has to let them in (docs/GAMESHARE.md).");
+	else if (app->gameshare)
+		snprintf(page->empty, sizeof page->empty, "Nothing on the network this console hasn't got: %u console%s share%s "
+			"only games it has.", status.peers, status.peers == 1 ? "" : "s", status.peers == 1 ? "s" : "");
+	else
+		snprintf(page->empty, sizeof page->empty, "Game Share is off: Settings turns it on.");
 	lm_page_clamp(page);
 	lm_page_changed(page);
 }
@@ -153,14 +186,22 @@ static void fill_netgame(lm_app *app, lm_page *page)
 	const int known = where[0] && free_bytes(where, &free) == 0;
 	if (known)
 		lm_size_text(free, free_text, sizeof free_text);
-	if (net->gone_ms) {
+	const int at = queued_at(app, net->game.id);
+	if (app->download.active && memcmp(app->download.id, net->game.id, 16) == 0) {
+		lm_page_add(page, "Downloading", app->download_progress, LM_ACT_DOWNLOAD, 0);
+	} else if (at >= 0) {
+		snprintf(text, sizeof text, "%s in the queue: A takes it out", at == 0 ? "next" : "waiting");
+		lm_page_add(page, "Waiting to download", text, LM_ACT_DOWNLOAD_UNQUEUE, at);
+	} else if (net->gone_ms) {
 		lm_page_add(page, "Its console has gone", "it can't be downloaded", LM_ACT_NONE, 0);
-	} else if (app->download.active) {
-		lm_page_add(page, "A download is running", app->download.title, LM_ACT_NONE, 0);
 	} else if (known && free < net->game.size) {
 		lm_size_text(net->game.size, size, sizeof size);
 		snprintf(text, sizeof text, "needs %s, %s free", size, free_text);
 		lm_page_add(page, "Not enough space", text, LM_ACT_NONE, 0);
+	} else if (app->download.active) {
+		snprintf(text, sizeof text, "after %s%s", app->download.title[0] ? app->download.title : "the download",
+			app->queue_count ? " and those waiting" : "");
+		lm_page_add(page, "Download next", text, LM_ACT_NETGAME_GET, 0);
 	} else {
 		snprintf(text, sizeof text, "%s free", known ? free_text : "");
 		lm_page_add(page, "Download to this console", known ? text : "", LM_ACT_NETGAME_GET, 0);
@@ -173,6 +214,17 @@ static int by_net_title(const void *a, const void *b)
 	const lm_app_netgame *left = a, *right = b;
 	const int order = strcasecmp(left->game.title, right->game.title);
 	return order ? order : memcmp(left->game.id, right->game.id, sizeof left->game.id);
+}
+
+/* On the network filled again where it shows, and a network game's page when it's open. */
+static void refill_network(lm_app *app)
+{
+	for (size_t i = 0; i < app->depth; i++)
+		if (app->stack[i]->kind == LM_PAGE_GAMES && app->category == LM_CATEGORY_NETWORK)
+			lm_games_fill(app, app->stack[i]);
+	lm_page *page = app->net_page_id ? lm_app_find_page(app, app->net_page_id) : NULL;
+	if (page)
+		fill_netgame(app, page);
 }
 
 /* The games on the network taken again when Game Share's have changed, those gone kept, greyed, for NET_GONE_MS; the
@@ -221,14 +273,9 @@ static void poll_network(lm_app *app)
 	}
 	if (!changed)
 		return;
-	for (size_t i = 0; i < app->depth; i++)
-		if (app->stack[i]->kind == LM_PAGE_GAMES && app->category == LM_CATEGORY_NETWORK)
-			lm_games_fill(app, app->stack[i]);
+	refill_network(app);
 	if (app->lua)
 		lm_lua_event(app->lua, "network");
-	lm_page *page = app->net_page_id ? lm_app_find_page(app, app->net_page_id) : NULL;
-	if (page)
-		fill_netgame(app, page);
 }
 
 /* The download */
@@ -266,7 +313,18 @@ static void fill_download(lm_app *app, lm_page *page)
 		lm_page_add(page, "Time left", text, LM_ACT_NONE, 0);
 		snprintf(text, sizeof text, "%u", (unsigned)d->seeders);
 		lm_page_add(page, "Consoles sending", text, LM_ACT_NONE, 0);
-		lm_page_add(page, "Stop download", "deletes what's come", LM_ACT_DOWNLOAD_STOP, 0);
+		lm_page_add(page, "Stop download", app->queue_count ? "deletes what's come; the next starts" :
+			"deletes what's come", LM_ACT_DOWNLOAD_STOP, 0);
+	}
+	/* Those waiting, in turn: A on one takes it out of the queue. */
+	for (size_t i = 0; i < app->queue_count; i++) {
+		const lm_download *next = &app->queue[i];
+		char label[LM_LABEL_BYTES];
+		snprintf(label, sizeof label, "%s %s", i == 0 ? "Next:" : "Then:", next->title[0] ? next->title : "a game");
+		if (next->size)
+			lm_size_text(next->size, amount, sizeof amount);
+		snprintf(text, sizeof text, "%s%sA takes it out", next->size ? amount : "", next->size ? " \xC2\xB7 " : "");
+		lm_page_add(page, label, text, LM_ACT_DOWNLOAD_UNQUEUE, (int)i);
 	}
 	if (page->selected >= page->count)
 		page->selected = page->count ? page->count - 1 : 0;
@@ -377,15 +435,35 @@ void lm_netgames_poll(lm_app *app)
 	watch_start(app);
 	lm_gameshare_download d;
 	lm_gameshare_download_get(app->gameshare, &d);
-	const int row_changed = d.active != app->download.active || (d.active && strcmp(d.title, app->download.title) != 0);
-	const int ended = app->download.active && !d.active;
+	int row_changed = d.active != app->download.active || (d.active && strcmp(d.title, app->download.title) != 0);
 	app->download = d;
-	if (ended && strcmp(d.state, "done") == 0) {
-		download_finished(app, &d);
-	} else if (ended && strcmp(d.state, "failed") == 0) {
-		char text[LM_LABEL_BYTES + 160];
-		snprintf(text, sizeof text, "%s failed: %s", d.title[0] ? d.title : "The download", d.error[0] ? d.error : "no reason given");
-		lm_app_notify(app, text);
+	/* Each download's end, done or failed, though the next waiting starts at once. */
+	lm_gameshare_download ended;
+	const uint32_t ended_count = lm_gameshare_finished(app->gameshare, &ended);
+	if (app->gameshare && ended_count != app->downloads_ended) {
+		app->downloads_ended = ended_count;
+		if (strcmp(ended.state, "done") == 0) {
+			download_finished(app, &ended);
+		} else {
+			char text[LM_LABEL_BYTES + 160];
+			snprintf(text, sizeof text, "%s failed: %s", ended.title[0] ? ended.title : "The download",
+				ended.error[0] ? ended.error : "no reason given");
+			lm_app_notify(app, text);
+		}
+	}
+	/* The downloads still to do kept in lumen.db as they change, and those waiting taken for the pages showing them. */
+	lm_download *downloads;
+	size_t download_count;
+	if (lm_gameshare_take_downloads(app->gameshare, &downloads, &download_count))
+		lm_netgames_keep_downloads(app, downloads, download_count);
+	free(downloads);
+	const uint32_t queue_version = lm_gameshare_queue_version(app->gameshare);
+	if (queue_version != app->queue_version || (app->gameshare == NULL && app->queue_count)) {
+		app->queue_version = queue_version;
+		free(app->queue);
+		lm_gameshare_queue_get(app->gameshare, &app->queue, &app->queue_count);
+		row_changed = 1;
+		refill_network(app);
 	}
 	char progress[LM_LABEL_BYTES], header[LM_LABEL_BYTES], card[32];
 	int percent = -1;
@@ -470,9 +548,13 @@ int lm_netgames_activate(lm_app *app, lm_page *page, const lm_item *item)
 		const lm_app_netgame *net = net_find(app, app->net_open_id);
 		if (net == NULL || net->gone_ms)
 			return 1;
-		char text[LM_LABEL_BYTES + 16];
-		snprintf(text, sizeof text, "Downloading %s", net->game.title);
-		lm_log("gameshare: downloading %s", net->game.title);
+		char text[LM_LABEL_BYTES + 48];
+		if (app->download.active)
+			snprintf(text, sizeof text, "%s waits its turn: %u ahead of it", net->game.title,
+				(unsigned)app->queue_count + 1);
+		else
+			snprintf(text, sizeof text, "Downloading %s", net->game.title);
+		lm_log("gameshare: %s %s", app->download.active ? "queueing" : "downloading", net->game.title);
 		lm_gameshare_request(app->gameshare, net->game.id);
 		lm_app_notify(app, text);
 		lm_app_close_page(app, page->id);
@@ -483,8 +565,20 @@ int lm_netgames_activate(lm_app *app, lm_page *page, const lm_item *item)
 	case LM_ACT_DOWNLOAD_STOP:
 		lm_gameshare_cancel(app->gameshare);
 		lm_app_notify(app, "Download stopped");
-		lm_app_close_page(app, page->id);
+		if (!app->queue_count)
+			lm_app_close_page(app, page->id);
 		return 1;
+	case LM_ACT_DOWNLOAD_UNQUEUE: {
+		if (item->arg < 0 || (size_t)item->arg >= app->queue_count)
+			return 1;
+		const lm_download *next = &app->queue[item->arg];
+		char text[LM_LABEL_BYTES + 32];
+		snprintf(text, sizeof text, "%s taken out of the queue", next->title[0] ? next->title : "The game");
+		lm_gameshare_unqueue(app->gameshare, next->id);
+		lm_app_notify(app, text);
+		app->download_poll_ms = 0;
+		return 1;
+	}
 	default:
 		return 0;
 	}

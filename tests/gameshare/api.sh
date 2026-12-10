@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Drives a downloader entirely through the control API (docs/gameshare/API.md): catalog, errors,
-# a full download, a cancelled download and a rescan. Needs curl and jq.
+# a full download, a cancelled download and a rescan. Needs curl and jq. The queue and carrying
+# on are queue.sh's.
 set -euo pipefail
 
 AGSD=${1:?agsd}
@@ -120,7 +121,9 @@ expect 200 GET "/api/download/start?id=$BIG"
 wait_for /api/download '.state == "downloading" and .received > 0 and .rate > 0'
 check '.seeders == 1 and .chunk_count == 92 and .eta_s > 0'
 expect 409 POST /api/download/start -d "id=$SMALL"
-check '.error | test("already running")'
+check '.error | test("already in the share")'
+expect 409 POST /api/download/start -d "id=$BIG"
+check '.error | test("downloading already")'
 expect 200 GET /api/games
 check ".games | map(select(.id == \"$BIG\"))[0] | .downloading == true"
 [ -d "$TMP/leech/.$BIG.partial" ] || fail "partial folder missing during download"

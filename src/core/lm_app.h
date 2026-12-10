@@ -109,9 +109,16 @@ typedef enum lm_action {
 	LM_ACT_THEME_TYPE,
 	LM_ACT_THEME_DEFAULT,
 	LM_ACT_THEME_SWATCH,
-	/* Game Share's download in progress (lm_netgames.c): its row on the games, which opens the Download page; stopping it. */
+	/* Game Share's download in progress (lm_netgames.c): its row on the games, which opens the Download page; stopping it;
+	 * a download waiting, arg its index in the app's queue, taken out of the queue. */
 	LM_ACT_DOWNLOAD,
 	LM_ACT_DOWNLOAD_STOP,
+	LM_ACT_DOWNLOAD_UNQUEUE,
+	/* Game Share's settings (lm_settings.c): its name, typed; the page of where downloads go; one of its folders, arg
+	 * the library's root's index, or -1 for the first game folder that's there. */
+	LM_ACT_GAMESHARE_NAME,
+	LM_ACT_GAMESHARE_FOLDERS,
+	LM_ACT_GAMESHARE_FOLDER,
 	/* A game on the network, arg its index in the app's net, which opens its page; downloading it. */
 	LM_ACT_NETGAME,
 	LM_ACT_NETGAME_GET,
@@ -277,6 +284,12 @@ typedef struct lm_app {
 	size_t gameshare_games;
 	lm_shared_id *shared_ids;
 	size_t shared_id_count;
+	/* The downloads waiting their turn behind the one running, as Game Share had them at the last look, and its
+	 * version of them; and how many downloads had ended, done or failed, at the last look. */
+	lm_download *queue;
+	size_t queue_count;
+	uint32_t queue_version;
+	uint32_t downloads_ended;
 	/* The games on the network, by title, those gone in the last minute among them; Game Share's version of them when
 	 * last taken; and the one whose page is open. */
 	lm_app_netgame *net;
@@ -342,8 +355,11 @@ void lm_app_exit(lm_app *app);
 void lm_app_set_cd_info(lm_app *app, const lm_cd_info *info);
 /* Game Share's node started or stopped, as its setting says. */
 void lm_app_gameshare_apply(lm_app *app);
-/* Game Share's node started again, when it runs, to share the game folders as they are now; not during a download. */
+/* Game Share's node started again, when it runs, to share the game folders and its settings as they are now. A
+ * download running stops and carries on, from where it got to, once it's started. */
 void lm_app_gameshare_restart(lm_app *app);
+/* Game Share's node stopped, when it runs, the downloads it had still to do kept in lumen.db. */
+void lm_app_gameshare_stop(lm_app *app);
 /* The library scanned again, with a notification of how many games were found. */
 void lm_app_rescan(lm_app *app);
 /* As if the buttons were pressed this frame, for tests. */

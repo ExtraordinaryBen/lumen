@@ -29,6 +29,14 @@
 #define AGS_COVER_RETRY_MS 180000u
 #define AGS_COVER_CONN_MS 20000u
 #define AGS_MAX_COVER_MISSES 512u
+/* How often what's come of a download is noted, for carrying on after the node's end; and how long a download no
+ * console shares is looked for before one waiting that a console does share goes first. */
+#define AGS_PROGRESS_MS 2000u
+#define AGS_ROTATE_MS 20000u
+/* The progress note: "AGSP", its version, the game's id, its size, chunk size and chunk count, then a bit a chunk. */
+#define AGS_PROGRESS_MAGIC "AGSP"
+#define AGS_PROGRESS_VERSION 1u
+#define AGS_PROGRESS_FIXED 40u
 
 /* A client downloads; a covers connection asks a console for covers, a few at a time, and closes once answered. */
 enum conn_role { AGS_ROLE_SERVER, AGS_ROLE_CLIENT, AGS_ROLE_COVERS };
@@ -154,6 +162,15 @@ struct ags_node {
     uint64_t rate_mark_bytes;
     uint32_t rate_mark_ms;
     ags_transfer xfer;
+    /* When what's come is noted next, and how many chunks had come when it last was. */
+    uint32_t next_progress;
+    uint32_t progress_done;
+    /* Downloads waiting their turn, and who keeps them; when the download running started looking for consoles. */
+    ags_queued queue[AGS_NODE_MAX_QUEUE];
+    size_t queue_count;
+    ags_queue_fn queue_fn;
+    void *queue_ctx;
+    uint32_t search_since;
     uint16_t sources_used;
     ags_conn *conns[AGS_MAX_CONNS];
     ags_http_conn *http[AGS_MAX_HTTP];
@@ -168,6 +185,8 @@ typedef struct {
 } dir_ctx;
 
 static void dl_fail(ags_node *app);
+static int dl_busy(const ags_node *app);
+static void report_queue(ags_node *app);
 
 static uint64_t make_id(const char *name)
 {
@@ -700,7 +719,8 @@ static int place_partial(ags_node *app, const ags_manifest *m)
     return 0;
 }
 
-static int prepare_partial(ags_node *app, const ags_manifest *m)
+/* The partial folder and its files made; emptied too unless keep, when they hold what a stopped download had written. */
+static int prepare_partial(ags_node *app, const ags_manifest *m, int keep)
 {
     size_t i;
 
@@ -735,14 +755,152 @@ static int prepare_partial(ags_node *app, const ags_manifest *m)
         /* Empty, growing as chunks are written, rather than made at full size: the console's file system doesn't zero
          * what a file grows by, so xsdk writes the zeros itself, which for a 7 GB game held the node up for minutes,
          * neither announcing nor answering. Chunks come about in order, so only small gaps are ever filled. Emptied,
-         * too, in case it's there from a download that didn't finish. */
-        rc = ags_file_set_size(f, 0u);
+         * too, in case it's there from a download that didn't finish, unless that's being carried on from. */
+        rc = keep ? 0 : ags_file_set_size(f, 0u);
         ags_file_close(f);
         if (rc != 0) {
             return -1;
         }
     }
     return 0;
+}
+
+/* Where what's come of the download is noted: beside its partial folder, ".<id>.progress" for ".<id>.partial". */
+static int progress_path(const ags_node *app, char *out, size_t cap)
+{
+    const size_t n = strlen(app->dl_dir);
+
+    if (n < 8u || strcmp(app->dl_dir + n - 8u, ".partial") != 0 || n + 2u > cap) {
+        return -1;
+    }
+    memcpy(out, app->dl_dir, n - 8u);
+    memcpy(out + n - 8u, ".progress", 10u);
+    return 0;
+}
+
+static void remove_progress(ags_node *app)
+{
+    char path[AGS_PATH_CAP];
+
+    if (progress_path(app, path, sizeof(path)) == 0) {
+        ags_unlink(path);
+    }
+}
+
+/* The chunks written so far noted, so a download stopped by the node's end (a game started, Lumen restarted) carries
+ * on from them next time. Written after the chunks are, so it never notes one that isn't there. */
+static void save_progress(ags_node *app)
+{
+    char path[AGS_PATH_CAP];
+    const size_t len = AGS_PROGRESS_FIXED + ags_transfer_bitmap_len(&app->xfer);
+    uint8_t *note;
+    ags_fh f;
+    uint32_t i;
+    int rc = -1;
+
+    if (app->dl_state != AGS_DL_ACTIVE || app->xfer.chunks == NULL || progress_path(app, path, sizeof(path)) != 0) {
+        return;
+    }
+    note = (uint8_t *)ags_calloc(1u, len);
+    if (note == NULL) {
+        return;
+    }
+    memcpy(note, AGS_PROGRESS_MAGIC, 4u);
+    ags_put32(note + 4, AGS_PROGRESS_VERSION);
+    memcpy(note + 8, app->want_id, AGS_GAME_ID_LEN);
+    ags_put64(note + 24, app->xfer.size);
+    ags_put32(note + 32, app->xfer.chunk_size);
+    ags_put32(note + 36, app->xfer.chunk_count);
+    for (i = 0; i < app->xfer.chunk_count; i++) {
+        if (app->xfer.chunks[i].state == AGS_CHUNK_DONE) {
+            note[AGS_PROGRESS_FIXED + i / 8u] = (uint8_t)(note[AGS_PROGRESS_FIXED + i / 8u] | (1u << (i % 8u)));
+        }
+    }
+    f = ags_file_open(path, AGS_OPEN_WRITE);
+    if (f != AGS_FH_NONE) {
+        rc = ags_file_set_size(f, 0u) == 0 && ags_file_write_at(f, note, len, 0u) == 0 ? 0 : -1;
+        ags_file_close(f);
+    }
+    if (rc != 0) {
+        ags_logf("cannot note the download's progress in %s", path);
+    }
+    app->progress_done = app->xfer.done_count;
+    ags_free(note);
+}
+
+/* Whether bytes [offset, offset + len) of the download are all in its files, which have grown to have[] bytes each.
+ * *file is where to start looking, moved on as offsets go up. */
+static int chunk_written(const ags_manifest *m, const uint64_t *have, size_t *file, uint64_t offset, uint64_t len)
+{
+    const uint64_t end = offset + len;
+    size_t i;
+
+    while (*file < m->count && m->files[*file].offset + m->files[*file].size <= offset) {
+        (*file)++;
+    }
+    for (i = *file; i < m->count && m->files[i].offset < end; i++) {
+        const ags_file *f = &m->files[i];
+        const uint64_t last = f->offset + f->size < end ? f->offset + f->size : end;
+
+        if (last - f->offset > have[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* What a stopped download of this game had written, from its progress note: each chunk noted whose bytes are in its
+ * files, as far as they've grown, is counted as come. How many; -1 when there's no note, or it's another download's,
+ * when the download starts from the beginning. */
+static int load_progress(ags_node *app)
+{
+    char path[AGS_PATH_CAP];
+    const ags_manifest *m = &app->dl_manifest;
+    const size_t len = AGS_PROGRESS_FIXED + ags_transfer_bitmap_len(&app->xfer);
+    uint64_t note_size = 0;
+    uint64_t *have;
+    uint8_t *note;
+    ags_fh f;
+    size_t file = 0;
+    size_t i;
+    int ok;
+
+    if (progress_path(app, path, sizeof(path)) != 0 || ags_path_kind(path, &note_size) != AGS_KIND_FILE ||
+        note_size != len) {
+        return -1;
+    }
+    note = (uint8_t *)ags_calloc(1u, len);
+    have = (uint64_t *)ags_calloc(m->count ? m->count : 1u, sizeof(*have));
+    f = ags_file_open(path, AGS_OPEN_READ);
+    ok = note != NULL && have != NULL && f != AGS_FH_NONE && ags_file_read_at(f, note, len, 0u) == 0 &&
+         memcmp(note, AGS_PROGRESS_MAGIC, 4u) == 0 && ags_get32(note + 4) == AGS_PROGRESS_VERSION &&
+         memcmp(note + 8, app->want_id, AGS_GAME_ID_LEN) == 0 && ags_get64(note + 24) == app->xfer.size &&
+         ags_get32(note + 32) == app->xfer.chunk_size && ags_get32(note + 36) == app->xfer.chunk_count;
+    if (f != AGS_FH_NONE) {
+        ags_file_close(f);
+    }
+    for (i = 0; ok && i < m->count; i++) {
+        char file_path[AGS_PATH_CAP];
+        uint64_t size = 0;
+
+        if (ags_path_join(file_path, sizeof(file_path), app->dl_dir, ags_manifest_path(m, i)) == 0 &&
+            ags_path_kind(file_path, &size) == AGS_KIND_FILE) {
+            have[i] = size;
+        }
+    }
+    for (i = 0; ok && i < app->xfer.chunk_count; i++) {
+        const uint32_t index = (uint32_t)i;
+        const uint32_t chunk_len = ags_transfer_chunk_len(&app->xfer, index);
+
+        if ((note[AGS_PROGRESS_FIXED + i / 8u] & (1u << (i % 8u))) != 0u &&
+            chunk_written(m, have, &file, (uint64_t)index * app->xfer.chunk_size, chunk_len) &&
+            ags_transfer_done(&app->xfer, index) == 1) {
+            app->dl_received += chunk_len;
+        }
+    }
+    ags_free(note);
+    ags_free(have);
+    return ok ? (int)app->xfer.done_count : -1;
 }
 
 static int manifest_equal(const ags_manifest *a, const ags_manifest *b)
@@ -1433,10 +1591,18 @@ static int on_manifest(ags_node *app, ags_conn *c, const uint8_t *buf, size_t le
             return -1;
         }
     } else {
+        int resumed = -1;
+        int ok;
+
         app->dl_manifest = m;
         app->dl_have_manifest = 1;
-        if (ags_transfer_start(&app->xfer, app->want_id, m.total, chunk_size) != 0 ||
-            place_partial(app, &app->dl_manifest) != 0 || prepare_partial(app, &app->dl_manifest) != 0) {
+        ok = ags_transfer_start(&app->xfer, app->want_id, m.total, chunk_size) == 0 &&
+             place_partial(app, &app->dl_manifest) == 0;
+        if (ok) {
+            resumed = load_progress(app);
+            ok = prepare_partial(app, &app->dl_manifest, resumed > 0) == 0;
+        }
+        if (!ok) {
             ags_logf("cannot prepare %s", app->dl_dir);
             ags_transfer_free(&app->xfer);
             ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot create the download folder");
@@ -1445,6 +1611,17 @@ static int on_manifest(ags_node *app, ags_conn *c, const uint8_t *buf, size_t le
         }
         ags_logf("receiving %zu file(s), %u chunks of %u bytes", m.count,
                app->xfer.chunk_count, chunk_size);
+        if (resumed > 0) {
+            ags_logf("carrying on: %d of %u chunks had come before", resumed, app->xfer.chunk_count);
+            app->rate_mark_bytes = app->dl_received;
+            app->progress_done = app->xfer.done_count;
+            if (ags_transfer_complete(&app->xfer)) {
+                app->dl_state = AGS_DL_VERIFYING;
+            }
+        } else {
+            app->dl_received = 0;
+            app->progress_done = 0;
+        }
     }
     c->manifest_ok = 1;
     return 0;
@@ -1549,6 +1726,7 @@ static void dl_fail(ags_node *app)
     app->dl_state = AGS_DL_FAILED;
     ags_snprintf(note, sizeof(note), "Game Share: %s failed", app->want.title);
     ags_plat_notify(note);
+    report_queue(app);
 }
 
 /* A downloaded content package's <title ID>/<type> folder moved from the partial folder into the content folder, as
@@ -1605,6 +1783,8 @@ static void finish_download(ags_node *app)
     if (ags_manifest_compute_id(&app->dl_manifest, dir_read, &ctx, id) != 0 ||
         !ags_id_equal(id, app->want_id)) {
         ags_logf("download failed verification; kept %s", app->dl_dir);
+        /* Not carried on from: downloaded again, it starts from the beginning. */
+        remove_progress(app);
         ags_snprintf(app->dl_error, sizeof(app->dl_error), "downloaded files did not verify");
         dl_fail(app);
         return;
@@ -1621,6 +1801,7 @@ static void finish_download(ags_node *app)
         dl_fail(app);
         return;
     }
+    remove_progress(app);
     ags_logf("download complete: %s", final_dir);
     {
         char note[96];
@@ -1639,6 +1820,7 @@ static void finish_download(ags_node *app)
     ags_manifest_free(&app->dl_manifest);
     app->dl_have_manifest = 0;
     app->dl_state = AGS_DL_DONE;
+    report_queue(app);
 }
 
 /* Forget the current download. Files are left alone; see remove_partial. */
@@ -1656,6 +1838,7 @@ static void dl_reset(ags_node *app)
     app->dl_received = 0;
     app->dl_rate = 0;
     app->rate_mark_bytes = 0;
+    app->progress_done = 0;
     app->dl_state = AGS_DL_IDLE;
 }
 
@@ -1668,6 +1851,7 @@ static void remove_partial(ags_node *app)
     if (app->dl_dir[0] == '\0') {
         return;
     }
+    remove_progress(app);
     for (i = 0; app->dl_have_manifest && i < app->dl_manifest.count; i++) {
         const char *rel = ags_manifest_path(&app->dl_manifest, i);
         char path[AGS_PATH_CAP];
@@ -1701,10 +1885,68 @@ int ags_node_busy(const ags_node *node)
     return dl_busy(node);
 }
 
-static int start_download(ags_node *app, const uint8_t *id)
+/* ---- downloads to do: the one running, and those waiting their turn ---- */
+
+static void running_entry(const ags_node *app, ags_queued *q)
+{
+    memset(q, 0, sizeof(*q));
+    ags_id_copy(q->id, app->want_id);
+    ags_snprintf(q->title, sizeof(q->title), "%s", app->want.title);
+    q->size = app->want.size;
+}
+
+/* The downloads still to do told to the node's owner, to keep for its next run. */
+static void report_queue(ags_node *app)
+{
+    ags_queued running;
+
+    if (app->queue_fn == NULL) {
+        return;
+    }
+    running_entry(app, &running);
+    app->queue_fn(app->queue_ctx, dl_busy(app) ? &running : NULL, app->queue, app->queue_count);
+}
+
+static int queued_at(const ags_node *app, const uint8_t *id)
+{
+    size_t i;
+
+    for (i = 0; i < app->queue_count; i++) {
+        if (ags_id_equal(app->queue[i].id, id)) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+static void unqueue_at(ags_node *app, size_t index)
+{
+    memmove(&app->queue[index], &app->queue[index + 1u], (app->queue_count - index - 1u) * sizeof(app->queue[0]));
+    app->queue_count--;
+}
+
+/* The game's title and size into q, when a console is seen sharing it. */
+static void describe(const ags_node *app, ags_queued *q)
+{
+    ags_seed seeds[AGS_MAX_PEERS];
+    size_t seed_count = 0;
+    const ags_game *game = ags_peers_game(&app->peers, q->id, seeds, &seed_count);
+
+    if (game != NULL) {
+        ags_snprintf(q->title, sizeof(q->title), "%s", game->title);
+        q->size = game->size;
+    }
+}
+
+/* known: the game's title and size as the queue had them, for a game no console is seen sharing yet; NULL for none. */
+static int start_download(ags_node *app, const uint8_t *id, const ags_queued *known)
 {
     char hex[AGS_GAME_ID_LEN * 2u + 1u];
     char name[AGS_GAME_ID_LEN * 2u + 16u];
+    ags_seed seeds[AGS_MAX_PEERS];
+    size_t seed_count = 0;
+    const ags_game *game;
+    int at;
 
     if (dl_busy(app)) {
         return -1;
@@ -1717,9 +1959,95 @@ static int start_download(ags_node *app, const uint8_t *id)
         app->dl_dir[0] = '\0';
         return -1;
     }
+    game = ags_peers_game(&app->peers, id, seeds, &seed_count);
+    if (game != NULL) {
+        app->want = *game;
+    } else if (known != NULL) {
+        ags_snprintf(app->want.title, sizeof(app->want.title), "%s", known->title);
+        app->want.size = known->size;
+    }
+    at = queued_at(app, id);
+    if (at >= 0) {
+        unqueue_at(app, (size_t)at);
+    }
     app->dl_state = AGS_DL_SEARCHING;
+    app->search_since = ags_plat_now_ms();
     ags_logf("looking for seeders");
+    report_queue(app);
     return 0;
+}
+
+/* A download put in the queue, behind the one running: 1, or -1 when it's there already or the queue is full. */
+static int enqueue(ags_node *app, const uint8_t *id)
+{
+    ags_queued *q;
+
+    if (app->queue_count == AGS_NODE_MAX_QUEUE || queued_at(app, id) >= 0) {
+        return -1;
+    }
+    q = &app->queue[app->queue_count++];
+    memset(q, 0, sizeof(*q));
+    ags_id_copy(q->id, id);
+    describe(app, q);
+    ags_logf("queued %s, %zu waiting", q->title[0] != '\0' ? q->title : "a game", app->queue_count);
+    report_queue(app);
+    return 1;
+}
+
+/* The next waiting started once the download before it is over: done, failed or stopped. A game shared here by now
+ * (copied in another way, or downloaded by a run that ended before it could say) is skipped. */
+static void advance_queue(ags_node *app)
+{
+    while (!dl_busy(app) && app->queue_count > 0u) {
+        ags_queued next = app->queue[0];
+
+        unqueue_at(app, 0u);
+        if (find_local(app, next.id) != NULL) {
+            ags_logf("%s is here already; not downloaded again", next.title[0] != '\0' ? next.title : "a queued game");
+            report_queue(app);
+            continue;
+        }
+        if (start_download(app, next.id, &next) != 0) {
+            report_queue(app);
+        }
+    }
+}
+
+/* A download no console shares (yet: one that's off, or a run's first seconds) doesn't hold up those waiting that one
+ * does: looked for AGS_ROTATE_MS, it goes to the back of the queue and the first waiting that a console shares starts. */
+static void rotate_queue(ags_node *app, uint32_t now)
+{
+    ags_seed seeds[AGS_MAX_PEERS];
+    size_t seed_count = 0;
+    ags_queued next;
+    ags_queued back;
+    size_t i;
+
+    if (app->dl_state != AGS_DL_SEARCHING || app->queue_count == 0u ||
+        (uint32_t)(now - app->search_since) < AGS_ROTATE_MS) {
+        return;
+    }
+    if (ags_peers_game(&app->peers, app->want_id, seeds, &seed_count) != NULL && seed_count > 0u) {
+        return;
+    }
+    for (i = 0; i < app->queue_count; i++) {
+        seed_count = 0;
+        if (ags_peers_game(&app->peers, app->queue[i].id, seeds, &seed_count) != NULL && seed_count > 0u) {
+            break;
+        }
+    }
+    if (i == app->queue_count) {
+        app->search_since = now;
+        return;
+    }
+    next = app->queue[i];
+    running_entry(app, &back);
+    unqueue_at(app, i);
+    app->queue[app->queue_count++] = back;
+    ags_logf("no console is sharing %s; %s goes first", back.title[0] != '\0' ? back.title : "the download",
+             next.title[0] != '\0' ? next.title : "the next");
+    dl_reset(app);
+    start_download(app, next.id, &next);
 }
 
 static void cancel_download(ags_node *app)
@@ -1733,6 +2061,7 @@ static void cancel_download(ags_node *app)
         ags_logf("download cancelled");
     }
     dl_reset(app);
+    report_queue(app);
 }
 
 void ags_node_cancel_download(ags_node *node)
@@ -2008,17 +2337,65 @@ static void api_download(ags_node *app, ags_json *j)
     ags_api_download(j, &st);
 }
 
+static void queued_json(ags_json *j, const ags_queued *q)
+{
+    char hex[AGS_GAME_ID_LEN * 2u + 1u];
+
+    ags_id_hex(hex, q->id);
+    ags_json_obj_begin(j);
+    ags_json_key(j, "id");
+    ags_json_str(j, hex);
+    ags_json_key(j, "title");
+    if (q->title[0] != '\0') {
+        ags_json_str(j, q->title);
+    } else {
+        ags_json_null(j);
+    }
+    ags_json_key(j, "size");
+    ags_json_u64(j, q->size);
+    ags_json_obj_end(j);
+}
+
+static void api_queue(ags_node *app, ags_json *j)
+{
+    size_t i;
+
+    ags_json_obj_begin(j);
+    ags_json_key(j, "queue");
+    ags_json_arr_begin(j);
+    for (i = 0; i < app->queue_count; i++) {
+        queued_json(j, &app->queue[i]);
+    }
+    ags_json_arr_end(j);
+    ags_json_obj_end(j);
+}
+
+/* A download put in the queue: where it is in it (1 is next), and what it is. */
+static void api_queued(ags_node *app, ags_json *j, const uint8_t *id)
+{
+    const int at = queued_at(app, id);
+    char hex[AGS_GAME_ID_LEN * 2u + 1u];
+
+    ags_id_hex(hex, id);
+    ags_json_obj_begin(j);
+    ags_json_key(j, "queued");
+    ags_json_u64(j, (uint64_t)(at + 1));
+    ags_json_key(j, "id");
+    ags_json_str(j, hex);
+    ags_json_key(j, "title");
+    if (at >= 0 && app->queue[at].title[0] != '\0') {
+        ags_json_str(j, app->queue[at].title);
+    } else {
+        ags_json_null(j);
+    }
+    ags_json_obj_end(j);
+}
+
 static void api_status(ags_node *app, ags_json *j)
 {
     char node[17];
-    size_t peers = 0;
-    size_t i;
+    const size_t peers = ags_node_peer_count(app);
 
-    for (i = 0; i < app->peers.count; i++) {
-        if (app->peers.peers[i].id != 0u) {
-            peers++;
-        }
-    }
     ags_snprintf(node, sizeof(node), "%016llx", (unsigned long long)app->id);
     ags_json_obj_begin(j);
     ags_json_key(j, "name");
@@ -2035,6 +2412,8 @@ static void api_status(ags_node *app, ags_json *j)
     ags_json_u64(j, peers);
     ags_json_key(j, "download");
     ags_json_str(j, dl_state_name(app->dl_state));
+    ags_json_key(j, "queued");
+    ags_json_u64(j, app->queue_count);
     ags_json_obj_end(j);
 }
 
@@ -2213,8 +2592,8 @@ static int route(ags_node *app, const ags_http_req *req, ags_json *j)
             ags_api_error(j, "id must be a 32-character lowercase hex game id");
             return 400;
         }
-        if (dl_busy(app)) {
-            ags_api_error(j, "a download is already running");
+        if (dl_busy(app) && ags_id_equal(app->want_id, id)) {
+            ags_api_error(j, "that game is downloading already");
             return 409;
         }
         if (find_local(app, id) != NULL) {
@@ -2226,15 +2605,41 @@ static int route(ags_node *app, const ags_http_req *req, ags_json *j)
             ags_api_error(j, "no console is sharing that game");
             return 404;
         }
-        if (start_download(app, id) != 0) {
+        if (dl_busy(app)) {
+            if (queued_at(app, id) >= 0) {
+                ags_api_error(j, "that game is queued already");
+                return 409;
+            }
+            if (enqueue(app, id) != 1) {
+                ags_api_error(j, "the queue is full");
+                return 409;
+            }
+            api_queued(app, j, id);
+            return 200;
+        }
+        if (start_download(app, id, NULL) != 0) {
             ags_api_error(j, "cannot start the download");
             return 500;
         }
-        app->want = *game;
         api_download(app, j);
     } else if (strcmp(path, "/api/download/cancel") == 0) {
         cancel_download(app);
         api_download(app, j);
+    } else if (strcmp(path, "/api/queue") == 0) {
+        api_queue(app, j);
+    } else if (strcmp(path, "/api/queue/remove") == 0) {
+        char hex[AGS_GAME_ID_LEN * 2u + 1u];
+        uint8_t id[AGS_GAME_ID_LEN];
+
+        if (ags_http_param(req->params, "id", hex, sizeof(hex)) != 0 || ags_id_from_hex(id, hex) != 0) {
+            ags_api_error(j, "id must be a 32-character lowercase hex game id");
+            return 400;
+        }
+        if (ags_node_unqueue(app, id) != 0) {
+            ags_api_error(j, "that game isn't queued");
+            return 404;
+        }
+        api_queue(app, j);
     } else if (strcmp(path, "/api/rescan") == 0) {
         rescan(app);
         api_local(app, j);
@@ -2480,6 +2885,13 @@ static ags_node *node_alloc(const ags_node_config *cfg)
     ags_transfer_init(&app->xfer);
     ags_manifest_init(&app->dl_manifest);
     scan_share(app);
+    app->queue_fn = cfg->queue_fn;
+    app->queue_ctx = cfg->queue_ctx;
+    for (i = 0; cfg->queue != NULL && i < cfg->queue_count && app->queue_count < AGS_NODE_MAX_QUEUE; i++) {
+        if (find_local(app, cfg->queue[i].id) == NULL && queued_at(app, cfg->queue[i].id) < 0) {
+            app->queue[app->queue_count++] = cfg->queue[i];
+        }
+    }
     return app;
 }
 
@@ -2523,7 +2935,44 @@ ags_node *ags_node_create(const ags_node_config *cfg)
 
 int ags_node_start_download(ags_node *app, const uint8_t *id)
 {
-    return start_download(app, id);
+    if (dl_busy(app)) {
+        return ags_id_equal(app->want_id, id) ? -1 : enqueue(app, id);
+    }
+    return start_download(app, id, NULL);
+}
+
+size_t ags_node_queue(const ags_node *app, ags_queued *out, size_t cap)
+{
+    const size_t n = app->queue_count < cap ? app->queue_count : cap;
+
+    memcpy(out, app->queue, n * sizeof(out[0]));
+    return n;
+}
+
+int ags_node_unqueue(ags_node *app, const uint8_t *id)
+{
+    const int at = queued_at(app, id);
+
+    if (at < 0) {
+        return -1;
+    }
+    ags_logf("%s taken out of the queue", app->queue[at].title[0] != '\0' ? app->queue[at].title : "a game");
+    unqueue_at(app, (size_t)at);
+    report_queue(app);
+    return 0;
+}
+
+size_t ags_node_peer_count(const ags_node *app)
+{
+    size_t peers = 0;
+    size_t i;
+
+    for (i = 0; i < app->peers.count; i++) {
+        if (app->peers.peers[i].id != 0u) {
+            peers++;
+        }
+    }
+    return peers;
 }
 
 const ags_game *ags_node_local_game(const ags_node *app, size_t index)
@@ -2583,6 +3032,14 @@ void ags_node_step(ags_node *app, unsigned max_wait_ms)
     size_t i;
 
     ags_peers_prune(&app->peers, now, AGS_PEER_TIMEOUT_MS);
+    /* Here, a step after one ended, so its end (done, failed) is seen before the next starts. */
+    advance_queue(app);
+    rotate_queue(app, now);
+    if (app->dl_state == AGS_DL_ACTIVE && app->xfer.done_count != app->progress_done &&
+        (int32_t)(now - app->next_progress) >= 0) {
+        save_progress(app);
+        app->next_progress = now + AGS_PROGRESS_MS;
+    }
     if ((int32_t)(now - app->next_announce) >= 0) {
         announce(app);
         app->next_announce = now + AGS_ANNOUNCE_MS;
@@ -2719,6 +3176,11 @@ void ags_node_destroy(ags_node *app)
 
     if (app == NULL) {
         return;
+    }
+    if (app->dl_state == AGS_DL_ACTIVE && app->xfer.chunks != NULL) {
+        save_progress(app);
+        ags_logf("download stopped at %u of %u chunks; it carries on from there next time", app->xfer.done_count,
+                 app->xfer.chunk_count);
     }
     if (app->udp != AGS_SOCK_NONE) {
         send_bye(app);

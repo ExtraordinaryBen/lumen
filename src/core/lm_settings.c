@@ -67,6 +67,98 @@ int lm_settings_read(int settings[LM_SETTING_COUNT], const char *key, const char
 	return 0;
 }
 
+/* How the other consoles see this one: lumen.ini's gameshare_name, or what Game Share made of it. */
+static void gameshare_name(lm_app *app, char *out, size_t out_bytes)
+{
+	lm_gameshare_status status;
+	if (app->gameshare_config.name[0]) {
+		snprintf(out, out_bytes, "%s", app->gameshare_config.name);
+		return;
+	}
+	if (app->gameshare) {
+		lm_gameshare_status_get(app->gameshare, &status);
+		if (status.name[0]) {
+			snprintf(out, out_bytes, "%s", status.name);
+			return;
+		}
+	}
+	snprintf(out, out_bytes, "Xbox 360 (its address)");
+}
+
+/* Where downloaded folder games go: lumen.ini's gameshare_folder, or the first game folder that's there. */
+static void gameshare_folder(lm_app *app, char *out, size_t out_bytes)
+{
+	if (app->gameshare_config.folder[0]) {
+		snprintf(out, out_bytes, "%s", app->gameshare_config.folder);
+		return;
+	}
+	lm_gameshare_destination(app->gameshare, 0, out, out_bytes);
+	if (!out[0])
+		snprintf(out, out_bytes, "the first game folder");
+}
+
+static const char FOLDERS_TITLE[] = "Game Share downloads to";
+static const char FOLDER_COMMENT[] =
+	"Where Game Share's downloaded folder games go: the first game folder that's there unless set. Packages go to the\n"
+	"# console's Content\\0000000000000000.";
+static const char NAME_COMMENT[] = "How the other consoles see this one in Game Share: \"Xbox 360 (<its address's last "
+	"number>)\" unless set.";
+
+/* Game Share's settings written to lumen.ini and put into effect: the node started again, a download carrying on. */
+static void gameshare_save(lm_app *app, const char *key, const char *value, const char *comment)
+{
+	if (lm_config_write(app->base, key, &value, value[0] ? 1 : 0, comment) == 0)
+		lm_log("config: %s = %s", key, value);
+	else
+		lm_app_notify(app, "Couldn't save lumen.ini");
+	lm_app_gameshare_restart(app);
+	lm_settings_refresh(app);
+}
+
+/* The name typed: spaces trimmed, and printable ASCII only, as the other consoles show it; empty for the default. */
+static void name_typed(lm_app *app, const char *text, int arg, const char *path)
+{
+	(void)arg;
+	(void)path;
+	if (text == NULL)
+		return;
+	char name[sizeof app->gameshare_config.name];
+	size_t n = 0;
+	while (*text == ' ')
+		text++;
+	for (; *text && n + 1 < sizeof name; text++)
+		name[n++] = (unsigned char)*text >= 0x20 && (unsigned char)*text < 0x7f ? *text : '_';
+	while (n && name[n - 1] == ' ')
+		n--;
+	name[n] = '\0';
+	if (strcmp(name, app->gameshare_config.name) == 0)
+		return;
+	snprintf(app->gameshare_config.name, sizeof app->gameshare_config.name, "%s", name);
+	gameshare_save(app, "gameshare_name", name, NAME_COMMENT);
+	char note[LM_LABEL_BYTES];
+	snprintf(note, sizeof note, "Game Share's name: %s", name[0] ? name : "Xbox 360 (its address)");
+	lm_app_notify(app, note);
+}
+
+/* Where downloads go: the first game folder that's there, or one of the game folders, which are shared too, so a game
+ * downloaded is on the games at once. */
+static void fill_folders(lm_app *app, lm_page *page)
+{
+	lm_page_clear(page);
+	const char *chosen = app->gameshare_config.folder;
+	lm_page_add(page, "The first game folder", chosen[0] ? "" : "chosen", LM_ACT_GAMESHARE_FOLDER, -1);
+	for (size_t i = 0; i < app->library.root_count; i++)
+		lm_page_add(page, app->library.roots[i], strcmp(chosen, app->library.roots[i]) == 0 ? "chosen" : "",
+			LM_ACT_GAMESHARE_FOLDER, (int)i);
+	/* A folder lumen.ini names that isn't a game folder, shown so it can be left. */
+	int listed = !chosen[0];
+	for (size_t i = 0; i < app->library.root_count && !listed; i++)
+		listed = strcmp(chosen, app->library.roots[i]) == 0;
+	if (!listed)
+		lm_page_add(page, chosen, "chosen; not a game folder", LM_ACT_NONE, 0);
+	snprintf(page->empty, sizeof page->empty, "No game folders: System > Game folders adds them.");
+}
+
 static void fill_settings(lm_app *app, lm_page *page)
 {
 	lm_page_clear(page);
@@ -81,8 +173,17 @@ static void fill_settings(lm_app *app, lm_page *page)
 	lm_page_add(page, "Scan for games", text, LM_ACT_SCAN, 0);
 	snprintf(text, sizeof text, "%u folder%s", (unsigned)app->library.root_count, app->library.root_count == 1 ? "" : "s");
 	lm_page_add(page, "Game folders", text, LM_ACT_FOLDERS, 0);
-	for (int i = 0; i < LM_SETTING_COUNT; i++)
+	for (int i = 0; i < LM_SETTING_COUNT; i++) {
 		lm_page_add(page, SETTINGS[i].label, SETTINGS[i].labels[app->settings[i]], LM_ACT_SETTING, i);
+		/* Game Share's own, after it while it's on. */
+		if (i == LM_SET_GAMESHARE && app->settings[i] == 1) {
+			char name[64], folder[LM_PATH_BYTES];
+			gameshare_name(app, name, sizeof name);
+			gameshare_folder(app, folder, sizeof folder);
+			lm_page_add(page, "Game Share name", name, LM_ACT_GAMESHARE_NAME, 0);
+			lm_page_add(page, "Game Share downloads to", folder, LM_ACT_GAMESHARE_FOLDERS, 0);
+		}
+	}
 	lm_page_add(page, "Theme", lm_theme_preset_name(&app->theme), LM_ACT_THEME, 0);
 	lm_page_add(page, "Music", "Back on the games", LM_ACT_MUSIC, 0);
 	lm_page_add(page, "Exit to the Xbox dashboard", "", LM_ACT_EXIT, 0);
@@ -136,6 +237,29 @@ int lm_settings_activate(lm_app *app, lm_page *page, const lm_item *item)
 	case LM_ACT_SETTING:
 		cycle(app, page, item->arg);
 		return 1;
+	case LM_ACT_GAMESHARE_NAME:
+		lm_app_ask_text(app, "Game Share name: how the other consoles see this one", app->gameshare_config.name,
+			sizeof app->gameshare_config.name, name_typed, 0, NULL);
+		return 1;
+	case LM_ACT_GAMESHARE_FOLDERS: {
+		lm_page *opened = lm_app_push_page(app, FOLDERS_TITLE, 0);
+		if (opened)
+			fill_folders(app, opened);
+		return 1;
+	}
+	case LM_ACT_GAMESHARE_FOLDER: {
+		const char *folder = item->arg >= 0 && (size_t)item->arg < app->library.root_count ?
+			app->library.roots[item->arg] : "";
+		char note[LM_LABEL_BYTES + LM_PATH_BYTES];
+		snprintf(note, sizeof note, "Game Share downloads to %s", folder[0] ? folder : "the first game folder");
+		lm_app_close_page(app, page->id);
+		if (strcmp(folder, app->gameshare_config.folder) != 0) {
+			snprintf(app->gameshare_config.folder, sizeof app->gameshare_config.folder, "%s", folder);
+			gameshare_save(app, "gameshare_folder", folder, FOLDER_COMMENT);
+		}
+		lm_app_notify(app, note);
+		return 1;
+	}
 	default:
 		return 0;
 	}

@@ -32,9 +32,10 @@ scan = hdd:\Content\0000000000000000
 # (docs/THEMES.md); "theme =" alone for none.
 # theme = accent #ff7a45ff
 
-# Game Share's other lines, which only lumen.ini sets. How the other consoles see this one ("Xbox 360 (<the last number
-# of its address>)" when unset), where downloaded folder games go (the first game folder that's there when unset; every
-# game folder is shared, and content packages download into hdd:\Content\0000000000000000), the ports (discovery on it, transfers on the next, the control API on the one after, loopback
+# Game Share's other lines. How the other consoles see this one ("Xbox 360 (<the last number of its address>)" when
+# unset) and where downloaded folder games go (the first game folder that's there when unset; every game folder is
+# shared, and content packages download into hdd:\Content\0000000000000000), both also set in Settings while Game
+# Share is on; and, which only lumen.ini sets, the ports (discovery on it, transfers on the next, the control API on the one after, loopback
 # only), and consoles to announce to directly, for a LAN that drops broadcasts, as an address and its port.
 # gameshare_name = Living room
 # gameshare_folder = hdd:\Games

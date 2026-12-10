@@ -10,7 +10,8 @@
 /* lumen.db, Lumen's SQLite database in its folder:
  * - games: the library as last scanned, so start-up doesn't scan again;
  * - titles: what's known about each title ID, its name and icon, from the games' files or from plugins;
- * - cds: what's known about each music CD, by its disc ID (lm_cd.h).
+ * - cds: what's known about each music CD, by its disc ID (lm_cd.h);
+ * - shared and downloads: Game Share's ids for the games it shares, and the downloads it has still to do.
  * Lumen runs without it, scanning at each start, when it can't be opened. */
 
 typedef struct lm_db lm_db;
@@ -63,6 +64,20 @@ long lm_db_shared_ids(lm_db *db, lm_shared_id **ids);
 int lm_db_set_shared_ids(lm_db *db, const lm_shared_id *ids, size_t count);
 /* Whether a and b hold the same ids, in any order: for not writing what's kept already. */
 int lm_shared_ids_equal(const lm_shared_id *a, size_t a_count, const lm_shared_id *b, size_t b_count);
+
+/* A Game Share download still to do (src/gameshare/ags_node.h's ags_queued): its game's id, and its title and size as
+ * far as they were known. */
+typedef struct lm_download {
+	uint8_t id[16];
+	char title[64];
+	uint64_t size;
+} lm_download;
+
+/* The downloads still to do, the one running first, malloc'd into *downloads (NULL for none): kept so they carry on
+ * when Lumen starts again. How many, or -1 when they couldn't be read. */
+long lm_db_downloads(lm_db *db, lm_download **downloads);
+/* The downloads still to do saved, in turn, in place of those before; 0 on success. */
+int lm_db_set_downloads(lm_db *db, const lm_download *downloads, size_t count);
 
 /* A plugin's saved value (lumen.store), as the JSON text it was saved as, malloc'd; NULL when there's none. */
 char *lm_db_plugin_value(lm_db *db, const char *plugin, const char *key);
