@@ -308,7 +308,7 @@ folder), `hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib
 | --- | --- |
 | `PLUGIN.name`, `PLUGIN.dir` | the plugin's folder name and path |
 | `lumen.about{ description, version, author }` | what Manage plugins says of it: its version beside its name, and on its own page the description and author. Each is optional |
-| `lumen.version`, `lumen.platform` | `"0.3.7"`; `"xbox360"` or `"host"` |
+| `lumen.version`, `lumen.platform` | `"0.3.8"`; `"xbox360"` or `"host"` |
 | `lumen.base`, `lumen.sep` | Lumen's folder; the path separator (`\` on the console) |
 | `lumen.join(a, b, ...)` | paths joined with `lumen.sep` |
 

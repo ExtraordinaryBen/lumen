@@ -263,6 +263,11 @@ body {
 	display: block;
 }
 
+/* Without items the list is gone, as it would fill the page and push the message down onto the hints. */
+#content.empty #list {
+	display: none;
+}
+
 /* An empty games page as covers: its message alone, without the row or a caption. */
 #content.covers.empty #covers {
 	display: none;

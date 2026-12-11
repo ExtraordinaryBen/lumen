@@ -124,13 +124,14 @@ void lm_netgames_fill(lm_app *app, lm_page *page)
 		snprintf(page->empty, sizeof page->empty, "Game Share is starting up: %s.", status.state);
 	else if (app->gameshare && status.peers == 0)
 		snprintf(page->empty, sizeof page->empty,
-			"No other console can be seen. Game Share looks on this network for consoles running Lumen with Game Share "
-			"on, and for agsd on a PC; a PC's firewall has to let them in (docs/GAMESHARE.md).");
+			"No other console can be seen. Game Share finds consoles on this network running Lumen with Game Share on, "
+			"and agsd on a PC. If one is, a firewall may be blocking it (docs/GAMESHARE.md).");
 	else if (app->gameshare)
 		snprintf(page->empty, sizeof page->empty, "Nothing on the network this console hasn't got: %u console%s share%s "
 			"only games it has.", status.peers, status.peers == 1 ? "" : "s", status.peers == 1 ? "s" : "");
 	else
-		snprintf(page->empty, sizeof page->empty, "Game Share is off: Settings turns it on.");
+		snprintf(page->empty, sizeof page->empty,
+			"Game Share is off. Menu > Game Share turns it on, to see the games other consoles share.");
 	lm_page_clamp(page);
 	lm_page_changed(page);
 }

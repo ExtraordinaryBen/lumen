@@ -127,7 +127,7 @@ void lm_games_fill(lm_app *app, lm_page *page)
 	if (app->category == LM_CATEGORY_FAVORITES)
 		snprintf(page->empty, sizeof page->empty, "No favorites yet: X on a game adds it. RB shows all games.");
 	else
-		snprintf(page->empty, sizeof page->empty, "No games found. Start, then Game folders, says where Lumen looks.");
+		snprintf(page->empty, sizeof page->empty, "No games found. Menu > Games > Game folders says where Lumen looks.");
 	lm_page_clamp(page);
 	lm_page_changed(page);
 }

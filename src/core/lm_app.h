@@ -16,11 +16,13 @@
  * and those it leads to); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
  * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
-#define LM_VERSION "0.3.7"
+#define LM_VERSION "0.3.8"
 
 enum {
 	LM_LABEL_BYTES = 128,
 	LM_TITLE_BYTES = 64,
+	/* A page's text for when it has no items: a sentence or two, wrapped on screen. */
+	LM_EMPTY_BYTES = 256,
 	LM_MAX_PAGES = 32,
 	LM_MAX_PLUGINS = 64,
 	LM_MAX_TOASTS = 4,
@@ -176,7 +178,7 @@ typedef struct lm_page {
 	/* Made by a plugin, whose Lua side holds its actions. */
 	int lua;
 	char title[LM_TITLE_BYTES];
-	char empty[LM_LABEL_BYTES];
+	char empty[LM_EMPTY_BYTES];
 	lm_item *items;
 	size_t count;
 	size_t capacity;

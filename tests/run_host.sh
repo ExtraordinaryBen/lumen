@@ -981,6 +981,7 @@ gameshare_netdisc = no
 	check "the next start keeps them, working out only a changed game's" has "gameshare: sharing 30 game(s) from 1 folder(s); 1 id(s) worked out, 29 kept from before"
 	rungs real:1500 rb real:300 screen
 	check "On the network is a category while Game Share runs, saying when no other console can be seen" bash -c "grep -qF '|On the network' '$WORK/out' && grep -qF 'No other console can be seen' '$WORK/out'"
+check "and says all of it, not cut short" has "a firewall may be blocking it (docs/GAMESHARE.md)."
 
 	# The seed serves each chunk 30 ms late, so a download of Big Game lasts long enough to stop.
 	"$AGSD" --name seed --share "$GS/seed" --udp-port 49890 --tcp-port 49891 --http-port 0 --netdisc-port 0 \
@@ -1394,6 +1395,9 @@ lumen.menu("Long", function()
 	lumen.page({ title = "Long", items = items })
 end)
 EOF
+# A page's text for when it has no items can run to a sentence or two, a plugin's included.
+HOST_BASE="$TR" runlib_base --lua "lumen.page({ title = 'Empty', items = {}, empty = string.rep('word ', 40) .. 'the end.' })" screen
+check "a page's empty text isn't cut short" has "word word word word the end."
 runtr() { HOST_BASE="$TR" runlib_base start pick:Plugins pick:Long "$@"; }
 # The item selected when the last screen was printed.
 item_at() { grep -oE '^\|> Item [0-9]+' "$WORK/out" | tail -1 | grep -oE '[0-9]+$'; }
