@@ -81,6 +81,11 @@ constexpr size_t UI_DXT1_HEADER = 12;
 void ui_dxt1_header(unsigned char* out, int width, int height);
 // DXT1 blocks as opaque RGBA.
 void ui_dxt1_to_rgba(const unsigned char* blocks, int width, int height, std::vector<Rml::byte>& rgba);
+// An image as the picture cache (ui_covers.h) gives it, kept as it is so its transparency stays: UI_RGBA_MAGIC, its
+// width and height as 32-bit little-endian numbers, then its pixels, premultiplied RGBA, rows top first.
+constexpr char UI_RGBA_MAGIC[4] = { 'L', 'M', 'R', '1' };
+constexpr size_t UI_RGBA_HEADER = 12;
+void ui_rgba_header(unsigned char* out, int width, int height);
 
 // An image file's bytes as straight (not premultiplied) RGBA, for the cover cache's thread: it touches nothing of
 // RmlUi's. false with why in error.

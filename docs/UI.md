@@ -39,14 +39,15 @@ docs/THEMES.md has the classes the shell sets, the palette, and changing the loo
 | `path` | the open pages' titles, separated by `›`; the top one in `<span class="here">` |
 | `clock` | the time, `HH:MM` |
 | `download`, `download-fill`, `download-text` | Game Share's download, while one runs: `download` gets the class `active`, `download-fill` the width of its percentage, and `download-text` "Modern Warfare 2 · 42%" |
-| `content` | gets the classes `covers` (the games as covers), `player` (Now Playing) and `empty` (a page without items) |
+| `content` | gets the classes `covers` (the games as covers), `player` (Now Playing), `empty` (a page without items) and `pictured` (a page showing a picture) |
 | `visualizer` | a `<visualizer>` element, which draws the music's visualizer stretched over its box while Now Playing is the top page; hide it otherwise |
 | `list` | a `div.row#r<n>` per item, each holding `div.label` and `div.detail`; the selected row has `selected` |
 | `empty` | the page's text for when it has no items |
+| `picture` | the picture beside a page's list (an album's art, a plugin's image), set as its `decorator`, `image(lumen:picture/<name> scale-down center top)`, while `content` has `pictured`; leave room for it beside `list` then |
 | `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |
 | `cover-title`, `cover-count` | the selected game's name, and "6 of 16" |
 | `hints` | `span.button.<a|b|x|y|bumper|start>` and what each does on this page; the first also has `first` |
-| `version` | "Lumen 0.3.3" |
+| `version` | "Lumen 0.3.4" |
 | `toasts` | a `div.toast` per notification showing, oldest first |
 
 The cover row's overflow must stay hidden: the shell scrolls it itself, easing the selected cover to the middle.
@@ -54,8 +55,8 @@ The cover row's overflow must stay hidden: the shell scrolls it itself, easing t
 ## The main screen
 
 Lumen opens on the games: the favorites, as covers or a list (the Games show as setting), or every game when there
-are no favorites yet (or what the Main screen shows setting says). Its title says which, and which kind of game when
-only one is shown: "Favorites · Arcade". The game launched last is selected, when it's among those shown, so coming
+are no favorites yet (or what the Main screen shows setting says). Its title says which: "Favorites", "All games",
+"Arcade". The game launched last is selected, when it's among those shown, so coming
 back from a game finds it where it was; `lumen.db` keeps which it was.
 
 | Button | |
@@ -63,8 +64,8 @@ back from a game finds it where it was; `lumen.db` keeps which it was.
 | Left, right | along the covers (in a list: up and down, and left and right eight at a time) |
 | A | start the game |
 | X | make it a favorite, or no longer one; favorites are kept in `lumen.db` |
-| Y | the favorites, or every game |
-| LB, RB | the kinds of game in turn: every kind, then Games on Demand, Arcade, Xbox and folder games, those there are, then On the network while Game Share runs (docs/GAMESHARE.md) |
+| Y | the game's page: Start, Favorite, Open its folder, plugins' actions for it, and what it is |
+| LB, RB | the categories in turn: the favorites, every game, then Games on Demand, Arcade, Xbox and folder games, those there are, then On the network while Game Share runs (docs/GAMESHARE.md) |
 | Start | Settings, the menu for everything else |
 
 A game disc in the drive comes first in every view, favorites and kinds alike, its row or cover highlighted amber
@@ -177,7 +178,9 @@ memory of the full image; the PC's renderers unpack it. All of the cache's readi
 own: looking for a cover's image, reading its texture back or making it. The texture comes to the main thread in
 memory, so showing it costs that a tenth of a millisecond; read there, a cover took 10 to 50 ms on the console while
 the scan used the USB drive. The 96 textures used last are kept in memory, others read again on the thread when
-wanted. The first time a cover is shown its card has the name, and the cover takes its place once found (or made). At most three covers are loaded in a frame, the nearest
+wanted. Pictures beside a page go through a second such cache, the picture cache, into `cache\pictures\`: each fitted
+into 400 by 400 (never made bigger), its shape and transparency kept, as uncompressed RGBA, drawn as
+`lumen:picture/<name>`. The first time a cover is shown its card has the name, and the cover takes its place once found (or made). At most three covers are loaded in a frame, the nearest
 the selection first, the others showing their cards a frame or two longer, so a screenful doesn't stall one. A page
 remade (the games scanned again, say) keeps the covers it found, looking again only for new games, or after X scans
 again or a plugin fetches covers. A cover is made again

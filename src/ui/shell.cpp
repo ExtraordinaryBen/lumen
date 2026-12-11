@@ -177,6 +177,9 @@ struct Shell::State {
 	// The cover cache, in cache/covers; null when its folder couldn't be made, and then covers are decoded as they're
 	// shown.
 	std::unique_ptr<CoverCache> cache;
+	// The pictures beside a page, made on a thread of their own as covers are; null when cache/pictures can't be made,
+	// and then each is decoded as it's shown.
+	std::unique_ptr<CoverCache> pictures;
 	Rml::Context* context = nullptr;
 	Rml::ElementDocument* document = nullptr;
 	bool initialised = false;
@@ -190,8 +193,9 @@ struct Shell::State {
 	std::vector<std::pair<std::string, std::string>> rows;
 	size_t selected = SIZE_MAX;
 	Rml::String path;
-	// The picture beside the list as last shown, "" for none.
+	// The picture beside the list as last asked for ("" for none), and the texture shown for it ("" while it's made).
 	Rml::String picture;
+	Rml::String picture_src;
 	Rml::String toasts;
 	time_t minute = 0;
 	bool clock_12h = false;
@@ -543,9 +547,12 @@ struct Shell::State {
 		return cover;
 	}
 
-	// Covers the cache has found or made since the last frame, shown in place of their cards.
+	// Covers the cache has found or made since the last frame, shown in place of their cards; and pictures, which the
+	// next Sync shows.
 	void PumpCovers()
 	{
+		if (pictures)
+			pictures->Pump();
 		if (!cache || !cache->Pump())
 			return;
 		for (size_t cell = 0; cell < cover_shown.size(); cell++) {
@@ -918,23 +925,33 @@ struct Shell::State {
 		ShowDownload(page);
 	}
 
-	// A plugin's picture beside its list: the selected item's image or the page's, set again only when it changes.
+	// The picture beside a page's list: the selected item's image or the page's, from the picture cache once it's made
+	// there (its place kept meanwhile, so the list doesn't move); set again only when it changes.
 	void ShowPicture(const lm_page& page)
 	{
 		const char* path = page.kind == LM_PAGE_LIST ? lm_page_picture(&page) : nullptr;
 		const Rml::String want = path ? path : "";
-		if (want == picture)
+		Rml::String src = want;
+		bool shown = !want.empty();
+		if (shown && pictures) {
+			std::string texture, file;
+			const CoverCache::State state = pictures->Find({ want }, texture, file);
+			src = state == CoverCache::State::Ready ? texture : "";
+			shown = state != CoverCache::State::Failed;
+		}
+		if (want == picture && src == picture_src)
 			return;
 		picture = want;
+		picture_src = src;
 		Rml::Element* element = Get("picture");
 		Rml::Element* content = Get("content");
 		if (!element || !content)
 			return;
-		content->SetClass("pictured", !picture.empty());
-		if (picture.empty())
+		content->SetClass("pictured", shown);
+		if (src.empty())
 			element->RemoveProperty("decorator");
 		else
-			element->SetProperty("decorator", "image(\"" + picture + "\" scale-down center top)");
+			element->SetProperty("decorator", "image(\"" + src + "\" scale-down center top)");
 	}
 
 	// After a remake's layout: the list's scroll back where it was, or the row centred, with the selection in view.
@@ -961,11 +978,12 @@ Shell::Shell() : state(std::make_unique<State>()) {}
 
 // On the console a launch ends Lumen through exit(), which destroys the shell as a static, after the statics made since
 // it (RmlUi's own, made as gradients are first used, among them): RmlUi's teardown then hung, holding every launch and
-// restart. The process ends anyway, so only the cover cache's thread is stopped, finishing a cover being written;
+// restart. The process ends anyway, so only the caches' threads are stopped, finishing a texture being written;
 // Shutdown, called before, tears RmlUi down.
 Shell::~Shell()
 {
 	state->cache.reset();
+	state->pictures.reset();
 }
 
 bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& app)
@@ -982,9 +1000,14 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 	s.cache = std::make_unique<CoverCache>();
 	if (!s.cache->Open(base + "cache" + lm_sep + "covers" + lm_sep, base, base + "covers.db"))
 		s.cache.reset();
+	s.pictures = std::make_unique<CoverCache>(400, 400, CoverCache::Shape::Fit, "lumen:picture/");
+	if (!s.pictures->Open(base + "cache" + lm_sep + "pictures" + lm_sep, base, ""))
+		s.pictures.reset();
 	// lumen:cover/<name>: a cover's texture from the cover cache.
 	s.files->SetMemorySource([app = &app, &s](const Rml::String& path, std::vector<unsigned char>& data) {
 		if (s.cache && s.cache->Read(path, data))
+			return true;
+		if (s.pictures && s.pictures->Read(path, data))
 			return true;
 		unsigned title_id = 0;
 		char rest[8] = "";
@@ -1073,6 +1096,7 @@ void Shell::Shutdown()
 		Rml::Shutdown();
 	// Its thread stopped.
 	s.cache.reset();
+	s.pictures.reset();
 	s.initialised = false;
 	s.context = nullptr;
 	s.document = nullptr;

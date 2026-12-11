@@ -22,7 +22,6 @@ namespace lumen {
 
 namespace {
 
-constexpr char PATH_PREFIX[] = "lumen:cover/";
 // A cached texture's file: CACHE_MAGIC, CACHE_VERSION, the image's size and date (64-bit), its path's length (32-bit)
 // and path, all little-endian, then the texture as UI_DXT1_MAGIC's container. Another version is made again.
 constexpr char CACHE_MAGIC[4] = { 'L', 'M', 'C', 'C' };
@@ -85,10 +84,12 @@ bool parse_cached(const std::vector<unsigned char>& data, std::string& source, i
 	source.assign((const char*)&data[28], length);
 	start = 28 + length;
 	const unsigned char* texture = &data[start];
-	if (memcmp(texture, UI_DXT1_MAGIC, sizeof UI_DXT1_MAGIC) != 0)
+	const bool dxt1 = memcmp(texture, UI_DXT1_MAGIC, sizeof UI_DXT1_MAGIC) == 0;
+	if (!dxt1 && memcmp(texture, UI_RGBA_MAGIC, sizeof UI_RGBA_MAGIC) != 0)
 		return false;
 	const uint64_t width = get(texture + 4, 4), height = get(texture + 8, 4);
-	return width && height && width <= 4096 && height <= 4096 && data.size() - start - UI_DXT1_HEADER == width * height / 2;
+	return width && height && width <= 4096 && height <= 4096 &&
+		data.size() - start - UI_DXT1_HEADER == (dxt1 ? width * height / 2 : width * height * 4);
 }
 
 // RGBA resized to width by height, each pixel the average of those it covers in the source, over black where the
@@ -119,6 +120,36 @@ std::vector<unsigned char> resize(const std::vector<Rml::byte>& rgba, int source
 	return out;
 }
 
+// RGBA resized to width by height, each pixel the average of those it covers in the source, premultiplied, its
+// transparency kept.
+std::vector<unsigned char> resize_premultiplied(const std::vector<Rml::byte>& rgba, int source_width, int source_height,
+	int width, int height)
+{
+	std::vector<unsigned char> out((size_t)width * height * 4);
+	for (int y = 0; y < height; y++) {
+		const int y0 = (int)((int64_t)y * source_height / height);
+		const int y1 = std::max(y0 + 1, (int)((int64_t)(y + 1) * source_height / height));
+		for (int x = 0; x < width; x++) {
+			const int x0 = (int)((int64_t)x * source_width / width);
+			const int x1 = std::max(x0 + 1, (int)((int64_t)(x + 1) * source_width / width));
+			uint32_t sum[4] = { 0, 0, 0, 0 };
+			for (int sy = y0; sy < y1; sy++) {
+				const Rml::byte* p = &rgba[((size_t)sy * source_width + x0) * 4];
+				for (int sx = x0; sx < x1; sx++, p += 4) {
+					for (int c = 0; c < 3; c++)
+						sum[c] += (uint32_t)p[c] * p[3] / 255;
+					sum[3] += p[3];
+				}
+			}
+			const uint32_t count = (uint32_t)((y1 - y0) * (x1 - x0));
+			unsigned char* o = &out[((size_t)y * width + x) * 4];
+			for (int c = 0; c < 4; c++)
+				o[c] = (unsigned char)((sum[c] + count / 2) / count);
+		}
+	}
+	return out;
+}
+
 bool is_folder(const std::string& path)
 {
 	struct stat info;
@@ -126,6 +157,11 @@ bool is_folder(const std::string& path)
 }
 
 } // namespace
+
+CoverCache::CoverCache(int width_, int height_, Shape shape_, std::string prefix_)
+	: width(width_), height(height_), shape(shape_), prefix(std::move(prefix_))
+{
+}
 
 CoverCache::~CoverCache()
 {
@@ -232,7 +268,7 @@ CoverCache::State CoverCache::Find(const std::vector<std::string>& sources, std:
 		Queue(std::move(job));
 	}
 	if (entry.state == State::Ready) {
-		path = PATH_PREFIX + name_of(file);
+		path = prefix + name_of(file);
 		entry.used = ++uses;
 	}
 	return entry.state;
@@ -336,21 +372,33 @@ void CoverCache::Make(Done& result) const
 	result.source_width = size.x;
 	result.source_height = size.y;
 	start = std::chrono::steady_clock::now();
-	const std::vector<unsigned char> fitted = resize(rgba, size.x, size.y, WIDTH, HEIGHT);
-	result.resize_ms = ms_since(start);
-	start = std::chrono::steady_clock::now();
 	std::vector<unsigned char>& texture = result.texture;
-	texture.resize(UI_DXT1_HEADER + (size_t)WIDTH * HEIGHT / 2);
-	ui_dxt1_header(texture.data(), WIDTH, HEIGHT);
-	unsigned char block[64];
-	for (int by = 0; by < HEIGHT / 4; by++) {
-		for (int bx = 0; bx < WIDTH / 4; bx++) {
-			for (int y = 0; y < 4; y++)
-				memcpy(block + y * 16, &fitted[(((size_t)by * 4 + y) * WIDTH + bx * 4) * 4], 16);
-			stb_compress_dxt_block(&texture[UI_DXT1_HEADER + ((size_t)by * (WIDTH / 4) + bx) * 8], block, 0, STB_DXT_NORMAL);
+	if (shape == Shape::Fit) {
+		// Within width by height, its shape kept, never bigger than it is.
+		const double scale = std::min({ 1.0, (double)width / size.x, (double)height / size.y });
+		const int w = std::max(1, (int)(size.x * scale + 0.5)), h = std::max(1, (int)(size.y * scale + 0.5));
+		const std::vector<unsigned char> fitted = resize_premultiplied(rgba, size.x, size.y, w, h);
+		result.resize_ms = ms_since(start);
+		texture.resize(UI_RGBA_HEADER + fitted.size());
+		ui_rgba_header(texture.data(), w, h);
+		memcpy(texture.data() + UI_RGBA_HEADER, fitted.data(), fitted.size());
+	} else {
+		const std::vector<unsigned char> fitted = resize(rgba, size.x, size.y, width, height);
+		result.resize_ms = ms_since(start);
+		start = std::chrono::steady_clock::now();
+		texture.resize(UI_DXT1_HEADER + (size_t)width * height / 2);
+		ui_dxt1_header(texture.data(), width, height);
+		unsigned char block[64];
+		for (int by = 0; by < height / 4; by++) {
+			for (int bx = 0; bx < width / 4; bx++) {
+				for (int y = 0; y < 4; y++)
+					memcpy(block + y * 16, &fitted[(((size_t)by * 4 + y) * width + bx * 4) * 4], 16);
+				stb_compress_dxt_block(&texture[UI_DXT1_HEADER + ((size_t)by * (width / 4) + bx) * 8], block, 0,
+					STB_DXT_NORMAL);
+			}
 		}
+		result.compress_ms = ms_since(start);
 	}
-	result.compress_ms = ms_since(start);
 	start = std::chrono::steady_clock::now();
 	std::vector<unsigned char> out(CACHE_MAGIC, CACHE_MAGIC + sizeof CACHE_MAGIC);
 	put(out, CACHE_VERSION, 4);
@@ -525,9 +573,9 @@ void CoverCache::Trim()
 
 bool CoverCache::Read(const std::string& path, std::vector<unsigned char>& data)
 {
-	if (!open || path.compare(0, sizeof PATH_PREFIX - 1, PATH_PREFIX) != 0)
+	if (!open || path.compare(0, prefix.size(), prefix) != 0)
 		return false;
-	auto name = names.find(path.substr(sizeof PATH_PREFIX - 1));
+	auto name = names.find(path.substr(prefix.size()));
 	if (name == names.end())
 		return false;
 	auto entry = entries.find(name->second);

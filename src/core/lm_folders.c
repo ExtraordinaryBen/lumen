@@ -8,11 +8,45 @@
 #include <sys/stat.h>
 
 #include "lm_config.h"
+#include "lm_music.h"
 #include "lm_platform.h"
 
-/* The browser: where it is (empty for the list of drives), the folders listed there, and those marked, kept while it
- * moves about so folders from anywhere can be added at once. */
+/* The kinds of folders: the games' (lumen.ini's scan lines) and the music's (its music lines). An item's arg holds its
+ * kind and an index as kind * KIND_STEP + index. */
+enum { KIND_GAMES, KIND_MUSIC, KIND_COUNT, KIND_STEP = 1000 };
+
+typedef struct folder_kind {
+	const char *title;
+	const char *key;
+	const char *comment;
+	/* What's counted in each folder: "game", "album". */
+	const char *thing;
+} folder_kind;
+
+static const folder_kind KINDS[KIND_COUNT] = {
+	[KIND_GAMES] = { "Game folders", "scan", "Folders to look for games in, one per line; System > Game folders changes them.",
+		"game" },
+	[KIND_MUSIC] = { "Music folders", "music",
+		"Folders to look for albums in, one per line; Music > Music folders changes them.", "album" },
+};
+
+/* A kind's folders, how many, and how many there's room for. */
+static char (*roots_of(lm_app *app, int kind, size_t **count, size_t *max))[LM_PATH_BYTES]
+{
+	if (kind == KIND_MUSIC) {
+		*count = &app->music_root_count;
+		*max = LM_MAX_MUSIC_ROOTS;
+		return app->music_roots;
+	}
+	*count = &app->library.root_count;
+	*max = LM_MAX_ROOTS;
+	return app->library.roots;
+}
+
+/* The browser: the kind of folders it adds to, where it is (empty for the list of drives), the folders listed there,
+ * and those marked, kept while it moves about so folders from anywhere can be added at once. */
 typedef struct lm_browse {
+	int kind;
 	int page_id;
 	char path[LM_PATH_BYTES];
 	char (*entries)[LM_PATH_BYTES];
@@ -34,18 +68,22 @@ static int by_name(const void *a, const void *b)
 
 /* lumen.ini */
 
-/* lumen.ini's scan lines written again with the library's folders; "scan =" when there are none, so the defaults
+/* lumen.ini's lines for a kind's folders written again; "scan =" (or "music =") when there are none, so the defaults
  * aren't used. */
-static int save_scan(lm_app *app)
+static int save_folders(lm_app *app, int kind)
 {
+	size_t *count, max;
+	char(*roots)[LM_PATH_BYTES] = roots_of(app, kind, &count, &max);
 	const char *values[LM_MAX_ROOTS];
-	for (size_t i = 0; i < app->library.root_count; i++)
-		values[i] = app->library.roots[i];
-	if (lm_config_write(app->base, "scan", values, app->library.root_count,
-			"Folders to look for games in, one per line; System > Game folders changes them.") != 0)
+	for (size_t i = 0; i < *count && i < LM_MAX_ROOTS; i++)
+		values[i] = roots[i];
+	if (lm_config_write(app->base, KINDS[kind].key, values, *count, KINDS[kind].comment) != 0)
 		return -1;
-	app->scan_set = 1;
-	lm_log("config: lumen.ini saved with %u scan folders", (unsigned)app->library.root_count);
+	if (kind == KIND_MUSIC)
+		app->music_set = 1;
+	else
+		app->scan_set = 1;
+	lm_log("config: lumen.ini saved with %u %s folders", (unsigned)*count, KINDS[kind].key);
 	return 0;
 }
 
@@ -59,74 +97,103 @@ static lm_page *find_kind_page(lm_app *app, const char *title)
 	return NULL;
 }
 
-static void fill_folders(lm_app *app, lm_page *page)
+/* How many games, or albums, a folder holds. */
+static size_t things_in(lm_app *app, int kind, const char *root)
 {
+	if (kind == KIND_MUSIC)
+		return lm_music_albums_in(app, root);
+	const size_t length = strlen(root);
+	size_t games = 0;
+	for (size_t g = 0; g < app->library.count; g++)
+		if (strncmp(app->library.games[g].dir, root, length) == 0)
+			games++;
+	return games;
+}
+
+static void fill_folders(lm_app *app, lm_page *page, int kind)
+{
+	size_t *count, max;
+	char(*roots)[LM_PATH_BYTES] = roots_of(app, kind, &count, &max);
 	lm_page_clear(page);
-	lm_page_add(page, "Add folders...", "", LM_ACT_FOLDER_ADD, 0);
-	for (size_t i = 0; i < app->library.root_count; i++) {
-		const char *root = app->library.roots[i];
-		const size_t length = strlen(root);
-		size_t games = 0;
-		for (size_t g = 0; g < app->library.count; g++)
-			if (strncmp(app->library.games[g].dir, root, length) == 0)
-				games++;
+	lm_page_add(page, "Add folders...", "", LM_ACT_FOLDER_ADD, kind);
+	for (size_t i = 0; i < *count; i++) {
+		const size_t things = things_in(app, kind, roots[i]);
 		char detail[32];
-		DIR *dir = opendir(root);
+		DIR *dir = opendir(roots[i]);
 		if (dir) {
 			closedir(dir);
-			snprintf(detail, sizeof detail, "%u game%s", (unsigned)games, games == 1 ? "" : "s");
+			snprintf(detail, sizeof detail, "%u %s%s", (unsigned)things, KINDS[kind].thing, things == 1 ? "" : "s");
 		} else {
 			snprintf(detail, sizeof detail, "not there");
 		}
-		lm_page_add(page, root, detail, LM_ACT_FOLDER, (int)i);
+		lm_page_add(page, roots[i], detail, LM_ACT_FOLDER, kind * KIND_STEP + (int)i);
 	}
 	if (page->selected >= page->count)
 		page->selected = page->count - 1;
 }
 
-/* The folders changed: lumen.ini saved, the Game folders page filled again, and the games scanned. */
-static void folders_changed(lm_app *app)
+/* A kind's folders changed: lumen.ini saved, their page filled again, and the games, or the albums, looked for again. */
+static void folders_changed(lm_app *app, int kind)
 {
-	save_scan(app);
-	lm_app_rescan(app);
-	lm_app_gameshare_restart(app);
-	lm_page *page = find_kind_page(app, "Game folders");
+	save_folders(app, kind);
+	if (kind == KIND_MUSIC) {
+		lm_music_rescan(app);
+	} else {
+		lm_app_rescan(app);
+		lm_app_gameshare_restart(app);
+	}
+	lm_page *page = find_kind_page(app, KINDS[kind].title);
 	if (page)
-		fill_folders(app, page);
+		fill_folders(app, page, kind);
+}
+
+static void open_kind(lm_app *app, int kind)
+{
+	lm_page *page = lm_app_push_page(app, KINDS[kind].title, 0);
+	if (page)
+		fill_folders(app, page, kind);
 }
 
 void lm_folders_open(lm_app *app)
 {
-	lm_page *page = lm_app_push_page(app, "Game folders", 0);
-	if (page)
-		fill_folders(app, page);
+	open_kind(app, KIND_GAMES);
 }
 
-static void ask_remove(lm_app *app, int index)
+void lm_folders_open_music(lm_app *app)
 {
-	if (index < 0 || (size_t)index >= app->library.root_count)
+	open_kind(app, KIND_MUSIC);
+}
+
+static void ask_remove(lm_app *app, int arg)
+{
+	const int kind = arg / KIND_STEP, index = arg % KIND_STEP;
+	size_t *count, max;
+	char(*roots)[LM_PATH_BYTES] = roots_of(app, kind, &count, &max);
+	if (index < 0 || (size_t)index >= *count)
 		return;
 	lm_page *page = lm_app_push_page(app, "Remove folder", 0);
 	if (page == NULL)
 		return;
 	char label[LM_LABEL_BYTES];
-	snprintf(label, sizeof label, "Stop scanning %s", app->library.roots[index]);
-	lm_page_add(page, label, "", LM_ACT_FOLDER_REMOVE, index);
+	snprintf(label, sizeof label, "Stop looking in %s", roots[index]);
+	lm_page_add(page, label, "", LM_ACT_FOLDER_REMOVE, arg);
 	lm_page_add(page, "Keep it", "", LM_ACT_CLOSE, 0);
 	page->selected = 1;
 }
 
-static void remove_folder(lm_app *app, lm_page *page, int index)
+static void remove_folder(lm_app *app, lm_page *page, int arg)
 {
+	const int kind = arg / KIND_STEP, index = arg % KIND_STEP;
+	size_t *count, max;
+	char(*roots)[LM_PATH_BYTES] = roots_of(app, kind, &count, &max);
 	lm_app_close_page(app, page->id);
-	if (index < 0 || (size_t)index >= app->library.root_count)
+	if (index < 0 || (size_t)index >= *count)
 		return;
 	char text[LM_LABEL_BYTES];
-	snprintf(text, sizeof text, "No longer scanning %s", app->library.roots[index]);
-	memmove(app->library.roots[index], app->library.roots[index + 1],
-		(app->library.root_count - (size_t)index - 1) * sizeof app->library.roots[0]);
-	app->library.root_count--;
-	folders_changed(app);
+	snprintf(text, sizeof text, "No longer looking in %s", roots[index]);
+	memmove(roots[index], roots[index + 1], (*count - (size_t)index - 1) * sizeof roots[0]);
+	(*count)--;
+	folders_changed(app, kind);
 	lm_app_notify(app, text);
 }
 
@@ -236,12 +303,13 @@ static void fill_browse(lm_app *app, lm_page *page, const char *select)
 	snprintf(page->empty, sizeof page->empty, "No folders here. B goes up.");
 }
 
-static void open_browse(lm_app *app)
+static void open_browse(lm_app *app, int kind)
 {
 	browse_free(app);
 	app->browse = calloc(1, sizeof *app->browse);
 	if (app->browse == NULL)
 		return;
+	app->browse->kind = kind >= 0 && kind < KIND_COUNT ? kind : KIND_GAMES;
 	lm_page *page = lm_app_push_page(app, "Add folders", 0);
 	if (page == NULL) {
 		browse_free(app);
@@ -267,20 +335,23 @@ static void browse_enter(lm_app *app, lm_page *page, int index)
 	fill_browse(app, page, NULL);
 }
 
-/* Adds folders to the scan folders, leaving out those there already; how many were added. */
-static size_t add_folders(lm_app *app, char (*paths)[LM_PATH_BYTES], size_t count)
+/* Adds folders to a kind's, leaving out those there already; how many were added. */
+static size_t add_folders(lm_app *app, int kind, char (*paths)[LM_PATH_BYTES], size_t count)
 {
+	size_t *root_count, max;
+	char(*roots)[LM_PATH_BYTES] = roots_of(app, kind, &root_count, &max);
 	size_t added = 0;
 	for (size_t i = 0; i < count; i++) {
 		int known = 0;
-		for (size_t r = 0; r < app->library.root_count && !known; r++)
-			known = same_path(app->library.roots[r], paths[i]);
+		for (size_t r = 0; r < *root_count && !known; r++)
+			known = same_path(roots[r], paths[i]);
 		if (known)
 			continue;
-		if (lm_library_add_root(&app->library, paths[i]) != 0) {
+		if (*root_count >= max) {
 			lm_app_notify(app, "No room for more folders");
 			break;
 		}
+		snprintf(roots[(*root_count)++], LM_PATH_BYTES, "%s", paths[i]);
 		added++;
 	}
 	return added;
@@ -293,16 +364,17 @@ static void browse_add(lm_app *app, lm_page *page, int marked)
 		return;
 	char here[1][LM_PATH_BYTES];
 	snprintf(here[0], sizeof here[0], "%s", b->path);
-	const size_t added = marked ? add_folders(app, b->marks, b->mark_count) : add_folders(app, here, 1);
+	const int kind = b->kind;
+	const size_t added = marked ? add_folders(app, kind, b->marks, b->mark_count) : add_folders(app, kind, here, 1);
 	lm_app_close_page(app, page->id);
 	browse_free(app);
 	char text[LM_LABEL_BYTES];
 	if (added == 0) {
-		lm_app_notify(app, "Those folders are scanned already");
+		lm_app_notify(app, "Those folders are looked in already");
 		return;
 	}
 	snprintf(text, sizeof text, "Added %u folder%s", (unsigned)added, added == 1 ? "" : "s");
-	folders_changed(app);
+	folders_changed(app, kind);
 	lm_app_notify(app, text);
 }
 
@@ -368,7 +440,7 @@ int lm_folders_activate(lm_app *app, lm_page *page, const lm_item *item)
 		remove_folder(app, page, item->arg);
 		return 1;
 	case LM_ACT_FOLDER_ADD:
-		open_browse(app);
+		open_browse(app, item->arg);
 		return 1;
 	case LM_ACT_BROWSE_ENTER:
 		browse_enter(app, page, item->arg);

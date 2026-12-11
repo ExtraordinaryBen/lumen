@@ -186,6 +186,19 @@ const unsigned char* dxt1_blocks(const std::vector<unsigned char>& data, Rml::Ve
 	return data.data() + UI_DXT1_HEADER;
 }
 
+// The premultiplied RGBA image in data, when it is one: its size and where its pixels start.
+const unsigned char* rgba_pixels(const std::vector<unsigned char>& data, Rml::Vector2i& size)
+{
+	if (data.size() < UI_RGBA_HEADER || memcmp(data.data(), UI_RGBA_MAGIC, sizeof UI_RGBA_MAGIC) != 0)
+		return nullptr;
+	const uint32_t width = le32(data.data() + 4), height = le32(data.data() + 8);
+	if (width == 0 || height == 0 || width > 4096 || height > 4096 ||
+		data.size() - UI_RGBA_HEADER < (size_t)width * height * 4)
+		return nullptr;
+	size = Rml::Vector2i((int)width, (int)height);
+	return data.data() + UI_RGBA_HEADER;
+}
+
 // Decoded and premultiplied, as RmlUi's renderers take it.
 bool decode_premultiplied(const Rml::String& path, const std::vector<unsigned char>& data, std::vector<Rml::byte>& pixels,
 	Rml::Vector2i& size)
@@ -227,6 +240,12 @@ bool ui_decode_rgba(const unsigned char* data, size_t bytes, std::vector<Rml::by
 	stbi_image_free(pixels);
 	size = Rml::Vector2i(width, height);
 	return true;
+}
+
+void ui_rgba_header(unsigned char* out, int width, int height)
+{
+	ui_dxt1_header(out, width, height);
+	memcpy(out, UI_RGBA_MAGIC, sizeof UI_RGBA_MAGIC);
 }
 
 void ui_dxt1_header(unsigned char* out, int width, int height)
@@ -292,6 +311,8 @@ bool ui_load_image(const Rml::String& path, std::vector<Rml::byte>& pixels, Rml:
 	bool ok = true;
 	if (const unsigned char* blocks = dxt1_blocks(data, size))
 		ui_dxt1_to_rgba(blocks, size.x, size.y, pixels);
+	else if (const unsigned char* rgba = rgba_pixels(data, size))
+		pixels.assign(rgba, rgba + (size_t)size.x * size.y * 4);
 	else
 		ok = decode_premultiplied(path, data, pixels, size);
 	const double decode_ms = ms_between(decoding, std::chrono::steady_clock::now());
@@ -315,6 +336,9 @@ bool ui_load_image_native(const Rml::String& path, UiImage& image)
 	if (const unsigned char* blocks = dxt1_blocks(data, image.size)) {
 		image.dxt1 = true;
 		image.data.assign(blocks, blocks + (size_t)image.size.x * image.size.y / 2);
+	} else if (const unsigned char* rgba = rgba_pixels(data, image.size)) {
+		image.dxt1 = false;
+		image.data.assign(rgba, rgba + (size_t)image.size.x * image.size.y * 4);
 	} else {
 		image.dxt1 = false;
 		ok = decode_premultiplied(path, data, image.data, image.size);

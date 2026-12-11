@@ -20,6 +20,10 @@ void lm_music_add_root(struct lm_app *app, const char *folder);
 void lm_music_default_roots(struct lm_app *app);
 /* The Music page, its albums scanned. */
 void lm_music_open(struct lm_app *app);
+/* The music folders changed: the albums looked for again, and the Music page filled again when it's open. */
+void lm_music_rescan(struct lm_app *app);
+/* How many albums there are in folder (as last looked for), or under it. */
+size_t lm_music_albums_in(struct lm_app *app, const char *folder);
 /* An item of the music pages chosen: 1 when it was one of theirs. */
 int lm_music_activate(struct lm_app *app, struct lm_page *page, const struct lm_item *item);
 /* A button on Now Playing (lm_input bits): 1 when it took it. */

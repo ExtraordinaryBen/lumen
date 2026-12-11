@@ -307,7 +307,7 @@ folder), `hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib
 | --- | --- |
 | `PLUGIN.name`, `PLUGIN.dir` | the plugin's folder name and path |
 | `lumen.about{ description, version, author }` | what Settings > Plugins says of it: its version beside its name, and on its own page the description and author. Each is optional |
-| `lumen.version`, `lumen.platform` | `"0.3.3"`; `"xbox360"` or `"host"` |
+| `lumen.version`, `lumen.platform` | `"0.3.4"`; `"xbox360"` or `"host"` |
 | `lumen.base`, `lumen.sep` | Lumen's folder; the path separator (`\` on the console) |
 | `lumen.join(a, b, ...)` | paths joined with `lumen.sep` |
 
@@ -324,9 +324,11 @@ folder), `hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib
 
 - **items**: a list. Each is a table, `{ label =, detail =, image =, action = function(item, page) end }`, or a string,
   which is a label with no action. `detail` shows on the right. A does nothing on an item without an action.
-- **image**: a picture shown beside the list (PNG, JPEG, TGA or BMP), as big as fits without growing it: an item's
-  while it's selected, else the page's. A path in the plugin's folder unless it says otherwise (`covers\<title ID>.jpg`
-  under `lumen.base`, a file you downloaded). Keep them a few hundred pixels across: one is read as it's first shown.
+- **image**: a picture shown beside the list (PNG, JPEG, TGA or BMP), up to 400 by 400 and never made bigger: an
+  item's while it's selected, else the page's. A path in the plugin's folder unless it says otherwise
+  (`covers\<title ID>.jpg` under `lumen.base`, a file you downloaded). Each is made smaller once, on a thread of its
+  own, and kept in `cache\pictures\`, so even a large one doesn't hold up the page; it shows a moment after it's
+  first chosen.
 - **empty**: the text shown when there are no items.
 - **on_back**: `function(page)`, run on B. Return `true` to keep the page open; otherwise it closes.
 
@@ -440,6 +442,7 @@ Each `set` waits for the disk: save when something changes, not every frame.
 | Call | |
 | --- | --- |
 | `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs, favorite }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package, or `"disc"` for the game in the disc drive, which comes and goes; `path` is the file `lumen.launch` takes, the `default.xex` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
+| `lumen.tags(path)` | a music file's tags (MP3's ID3, FLAC's and Ogg's Vorbis comments): `{ title, artist, album, album_artist, track, disc, picture }`, each there when the file says it, `picture` true when it holds one; nil when it has none |
 | `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't. While the Guide is open it waits for it to close, as ending under it hangs the console |
 | `lumen.rescan()` | scans the game folders again, as X on the games does, and returns how many games there are now |
 | `lumen.title(id)` | a title's name from Lumen's database, or nil; `id` is eight hex digits or a number |

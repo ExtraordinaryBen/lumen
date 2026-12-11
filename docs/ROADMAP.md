@@ -110,8 +110,11 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
      track titles from MusicBrainz by its disc ID, and its cover from the Cover Art Archive, through the bundled
      cdinfo plugin, kept in lumen.db; games' covers, and names for titles nothing else names, through the covers
      plugin, a few seconds after start and after a scan.
-   - Later: CD-Text, album art for ripped albums on the pages, tags (ID3, Vorbis comments) for titles and artists,
-     music folders chosen on screen.
+   - Done on a PC, console run pending: tags (ID3v1 and v2, Vorbis comments) naming albums, artists and tracks and
+     putting tracks in order, `lumen.tags` for plugins; album art beside the albums and an album's tracks, from its
+     folder or its tracks' tags, made smaller on the picture cache's thread (which plugins' pictures use too); music
+     folders chosen on screen (Music > Music folders).
+   - Later: CD-Text.
 7. **Development.** Done, on a console: builds sent over the network by `tools/deploy.py` to the development server
    (`dev.txt`), the log over UDP (`net_log.txt`), slow frames logged with where their time went.
 8. **Later.** An FTP server; themes as RCSS stylesheets and RML layouts, chosen on screen (the palette is already RCSS

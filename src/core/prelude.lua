@@ -10,6 +10,7 @@ local lumen = {
 	now = C.now,
 	address = C.address,
 	games = C.games,
+	tags = C.tags,
 	network = C.network,
 	title = C.title,
 	set_title = C.set_title,

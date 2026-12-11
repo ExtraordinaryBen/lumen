@@ -279,7 +279,7 @@ lumen.menu("Covers", function()
 end)
 ```
 
-Keep pictures a few hundred pixels across: Lumen reads one as it's first shown, between frames.
+Lumen makes each picture smaller on a thread of its own the first time it's shown, and keeps it, so any size will do.
 
 ## A page that updates while it's open
 

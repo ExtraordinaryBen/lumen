@@ -16,7 +16,7 @@
  * and those it leads to); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
  * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
-#define LM_VERSION "0.3.3"
+#define LM_VERSION "0.3.4"
 
 enum {
 	LM_LABEL_BYTES = 128,
@@ -102,6 +102,8 @@ typedef enum lm_action {
 	LM_ACT_MUSIC_NOW,
 	/* The music CD in the drive, as an album. */
 	LM_ACT_MUSIC_CD,
+	/* The Music folders page (lm_folders.c), from the Music page. */
+	LM_ACT_MUSIC_FOLDERS,
 	/* The theme editor (lm_theme.c): its page; the presets' page; a preset applied, arg its index; a colour's picker,
 	 * arg its index; the picker's hue, saturation or lightness (left and right change it); typing a colour's code;
 	 * the colour's default; a swatch, arg its index. */

@@ -11,8 +11,10 @@
 #include "lm_app.h"
 #include "lm_decoder.h"
 #include "lm_disc.h"
+#include "lm_folders.h"
 #include "lm_platform.h"
 #include "lm_player.h"
+#include "lm_tags.h"
 #include "lm_visual.h"
 
 enum {
@@ -28,16 +30,26 @@ typedef struct album {
 	char name[LM_LABEL_BYTES];
 	char artist[LM_LABEL_BYTES];
 	char dir[LM_PATH_BYTES];
-	/* The music files' names, sorted; for a music CD, its tracks as "cdda:<number>". */
+	/* Its picture, an image file: one in its folder (cover.jpg, folder.png, ...), or the one in its tracks' tags once
+	 * copied out to cache\music; "" for none. */
+	char art[LM_PATH_BYTES];
+	/* The music files' names, by their names, or in their tags' track order once read; for a music CD, its tracks as
+	 * "cdda:<number>". */
 	char **files;
 	size_t count;
-	/* A music CD, its tracks' lengths in seconds, and their titles when they're known (NULL, or "", when not). */
+	/* A music CD, its tracks' lengths in seconds. */
 	int cd;
 	uint32_t *seconds;
+	/* Its tracks' titles, from their tags or a CD's details, and their artists, from their tags (NULL, or "", when not
+	 * known); tags_read once the tracks' tags have been. */
 	char **names;
+	char **artists;
+	int tags_read;
 } album;
 
 typedef struct lm_music {
+	/* Lumen's folder, where cache\music keeps pictures copied out of tracks' tags. */
+	char base[LM_PATH_BYTES];
 	album *albums;
 	size_t count;
 	/* The album whose page is open, a copy, and that page. */
@@ -97,7 +109,21 @@ static void free_album(album *a)
 		for (size_t i = 0; i < a->count; i++)
 			free(a->names[i]);
 	free(a->names);
+	if (a->artists)
+		for (size_t i = 0; i < a->count; i++)
+			free(a->artists[i]);
+	free(a->artists);
 	memset(a, 0, sizeof *a);
+}
+
+static char **copy_strings(char *const *from, size_t count)
+{
+	if (from == NULL)
+		return NULL;
+	char **to = calloc(count ? count : 1, sizeof *to);
+	for (size_t i = 0; to && i < count; i++)
+		to[i] = from[i] ? strdup(from[i]) : NULL;
+	return to;
 }
 
 static int copy_album(album *to, const album *from)
@@ -106,7 +132,9 @@ static int copy_album(album *to, const album *from)
 	memcpy(to->name, from->name, sizeof to->name);
 	memcpy(to->artist, from->artist, sizeof to->artist);
 	memcpy(to->dir, from->dir, sizeof to->dir);
+	memcpy(to->art, from->art, sizeof to->art);
 	to->cd = from->cd;
+	to->tags_read = from->tags_read;
 	to->files = calloc(from->count ? from->count : 1, sizeof *to->files);
 	if (to->files == NULL)
 		return -1;
@@ -119,11 +147,8 @@ static int copy_album(album *to, const album *from)
 		}
 		memcpy(to->seconds, from->seconds, from->count * sizeof *to->seconds);
 	}
-	if (from->names) {
-		to->names = calloc(from->count ? from->count : 1, sizeof *to->names);
-		for (size_t i = 0; to->names && i < from->count; i++)
-			to->names[i] = from->names[i] ? strdup(from->names[i]) : NULL;
-	}
+	to->names = copy_strings(from->names, from->count);
+	to->artists = copy_strings(from->artists, from->count);
 	for (size_t i = 0; i < from->count; i++) {
 		to->files[i] = strdup(from->files[i]);
 		if (to->files[i] == NULL) {
@@ -177,6 +202,60 @@ static const char *last_part(const char *path)
 	return slash && slash[1] ? slash + 1 : path;
 }
 
+/* An album's picture in its folder, by name, the more likely first: 0 for none, else how good a match (1 best). */
+static int art_rank(const char *name)
+{
+	static const char *const names[] = { "cover", "folder", "front", "album", "albumart" };
+	const char *dot = strrchr(name, '.');
+	if (dot == NULL || (strcasecmp(dot, ".jpg") != 0 && strcasecmp(dot, ".jpeg") != 0 && strcasecmp(dot, ".png") != 0))
+		return 0;
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (strlen(names[i]) == (size_t)(dot - name) && strncasecmp(name, names[i], (size_t)(dot - name)) == 0)
+			return (int)i + 1;
+	return 0;
+}
+
+/* Where an album's picture copied out of its tracks' tags goes: cache\music\<its folder's hash><ext>. */
+static int tag_art_path(const lm_music *m, const char *dir, const char *ext, char *out, size_t bytes)
+{
+	uint64_t hash = 0xCBF29CE484222325ull;
+	for (const unsigned char *p = (const unsigned char *)dir; *p; p++)
+		hash = (hash ^ *p) * 0x100000001B3ull;
+	char name[40], cache[LM_PATH_BYTES], music[LM_PATH_BYTES];
+	snprintf(name, sizeof name, "%016llX%s", (unsigned long long)hash, ext);
+	return lm_path_join(cache, sizeof cache, m->base, "cache") != 0 ||
+		lm_path_join(music, sizeof music, cache, "music") != 0 || lm_path_join(out, bytes, music, name) != 0 ? -1 : 0;
+}
+
+static int is_file(const char *path)
+{
+	struct stat info;
+	return stat(path, &info) == 0 && S_ISREG(info.st_mode);
+}
+
+/* What the album's first track's tags say of it: its name and artist (the album's artist over the track's), the disc
+ * when the folder is one of several; and its picture copied out before, when its folder has none. */
+static void tag_album(lm_music *m, album *a)
+{
+	char path[LM_PATH_BYTES];
+	lm_tags tags;
+	if (a->count && lm_path_join(path, sizeof path, a->dir, a->files[0]) == 0 && lm_tags_read(path, &tags) == 0) {
+		const char *folder = last_part(a->dir);
+		const int disc_folder = strncasecmp(folder, "disc", 4) == 0 || strncasecmp(folder, "cd", 2) == 0;
+		if (tags.album[0] && disc_folder && tags.disc)
+			snprintf(a->name, sizeof a->name, "%s (disc %d)", tags.album, tags.disc);
+		else if (tags.album[0])
+			snprintf(a->name, sizeof a->name, "%s", tags.album);
+		if (tags.album_artist[0] || tags.artist[0])
+			snprintf(a->artist, sizeof a->artist, "%s", tags.album_artist[0] ? tags.album_artist : tags.artist);
+	}
+	for (size_t e = 0; !a->art[0] && e < 2; e++) {
+		char cached[LM_PATH_BYTES];
+		if (tag_art_path(m, a->dir, e ? ".png" : ".jpg", cached, sizeof cached) == 0 && is_file(cached))
+			snprintf(a->art, sizeof a->art, "%s", cached);
+	}
+}
+
 /* A folder's music files make it an album; its folders are looked in too. */
 static void walk(lm_music *m, size_t *capacity, const char *dir, const char *parent, int depth)
 {
@@ -188,6 +267,7 @@ static void walk(lm_music *m, size_t *capacity, const char *dir, const char *par
 	size_t files_capacity = 0;
 	char **folders = NULL;
 	size_t folder_count = 0, folders_capacity = 0;
+	int art = 0;
 	struct dirent *entry;
 	while ((entry = readdir(d)) != NULL) {
 		if (entry->d_name[0] == '.')
@@ -210,6 +290,9 @@ static void walk(lm_music *m, size_t *capacity, const char *dir, const char *par
 			char *copy = strdup(path);
 			if (copy)
 				folders[folder_count++] = copy;
+		} else if (art_rank(entry->d_name) && (!art || art_rank(entry->d_name) < art)) {
+			art = art_rank(entry->d_name);
+			snprintf(a.art, sizeof a.art, "%s", path);
 		} else if (lm_decoder_supports(entry->d_name) && a.count < MAX_TRACKS) {
 			if (a.count == files_capacity) {
 				const size_t grown = files_capacity ? files_capacity * 2 : 16;
@@ -238,6 +321,7 @@ static void walk(lm_music *m, size_t *capacity, const char *dir, const char *par
 			qsort(a.files, a.count, sizeof *a.files, compare_names);
 			snprintf(a.dir, sizeof a.dir, "%s", dir);
 			name_album(&a, last_part(dir), parent);
+			tag_album(m, &a);
 			m->albums[m->count++] = a;
 			memset(&a, 0, sizeof a);
 		}
@@ -255,6 +339,7 @@ static void walk(lm_music *m, size_t *capacity, const char *dir, const char *par
 static void scan(lm_app *app, lm_music *m)
 {
 	const uint64_t start = lm_now_ms();
+	snprintf(m->base, sizeof m->base, "%s", app->base);
 	free_albums(m);
 	size_t capacity = 0;
 	for (size_t i = 0; i < app->music_root_count; i++)
@@ -360,17 +445,22 @@ static void fill_music(lm_app *app, lm_music *m, lm_page *page)
 		char detail[LM_LABEL_BYTES];
 		snprintf(detail, sizeof detail, "%s%s%u track%s", a->artist, a->artist[0] ? " · " : "", (unsigned)a->count,
 			a->count == 1 ? "" : "s");
-		lm_page_add(page, a->name, detail, LM_ACT_MUSIC_ALBUM, (int)i);
+		lm_item *item = lm_page_add(page, a->name, detail, LM_ACT_MUSIC_ALBUM, (int)i);
+		if (item && a->art[0])
+			item->image = lm_page_add_image(page, a->art);
 	}
-	if (page->count == 0) {
-		char folders[LM_LABEL_BYTES] = "";
-		for (size_t i = 0; i < app->music_root_count && strlen(folders) + 3 < sizeof folders; i++) {
-			const size_t used = strlen(folders);
-			snprintf(folders + used, sizeof folders - used, "%s%s", i ? ", " : "", app->music_roots[i]);
+	/* Where albums are looked for, last: with none found, it says where. */
+	char text[LM_LABEL_BYTES] = "";
+	if (m->count == 0 && cd_tracks == 0) {
+		for (size_t i = 0; i < app->music_root_count && strlen(text) + 3 < sizeof text; i++) {
+			const size_t used = strlen(text);
+			snprintf(text + used, sizeof text - used, "%s%s", i ? ", " : "", app->music_roots[i]);
 		}
-		snprintf(page->empty, sizeof page->empty, "No albums: folders of MP3, FLAC, OGG or WAV files go in %s",
-			folders[0] ? folders : "a music folder (music = in lumen.ini)");
+		lm_page_add(page, "No albums yet", "folders of MP3, FLAC, OGG or WAV files", LM_ACT_NONE, 0);
+	} else {
+		snprintf(text, sizeof text, "%u folder%s", (unsigned)app->music_root_count, app->music_root_count == 1 ? "" : "s");
 	}
+	lm_page_add(page, "Music folders", text[0] ? text : "none", LM_ACT_MUSIC_FOLDERS, 0);
 	const int has_now = page->count > 0 && page->items[0].action == LM_ACT_MUSIC_NOW;
 	if (has_now && !had_now)
 		selected++;
@@ -436,17 +526,107 @@ static void show_view(lm_app *app, lm_music *m)
 	if (page == NULL)
 		return;
 	m->view_page = page->id;
+	snprintf(page->picture, sizeof page->picture, "%s", m->view.art);
 	lm_page_add(page, "Play", m->view.artist, LM_ACT_MUSIC_PLAY, 0);
 	lm_page_add(page, "Shuffle", "", LM_ACT_MUSIC_SHUFFLE, 0);
 	for (size_t i = 0; i < m->view.count; i++) {
-		char title[LM_LABEL_BYTES], detail[32];
+		char title[LM_LABEL_BYTES], detail[LM_LABEL_BYTES];
 		album_title(&m->view, i, title, sizeof title);
+		/* A track's artist when it isn't the album's, as on a compilation. */
+		const char *artist = m->view.artists ? m->view.artists[i] : NULL;
+		const int other = artist && artist[0] && strcasecmp(artist, m->view.artist) != 0;
 		if (m->view.seconds)
 			format_time(detail, sizeof detail, (uint64_t)m->view.seconds[i] * 1000);
+		else if (other)
+			snprintf(detail, sizeof detail, "%s \xC2\xB7 %u", artist, (unsigned)i + 1);
 		else
 			snprintf(detail, sizeof detail, "%u", (unsigned)i + 1);
 		lm_page_add(page, title, detail, LM_ACT_MUSIC_PLAY, (int)i);
 	}
+}
+
+/* A track's place, from its tags, for putting an album in order. */
+typedef struct track_order {
+	size_t index;
+	int disc, track;
+} track_order;
+
+static int by_disc_and_track(const void *x, const void *y)
+{
+	const track_order *a = x, *b = y;
+	if (a->disc != b->disc)
+		return a->disc - b->disc;
+	if (a->track != b->track)
+		return a->track - b->track;
+	return a->index < b->index ? -1 : a->index > b->index;
+}
+
+/* Each track's tags read, as its page opens: their titles and artists; the tracks put in their tags' order when every
+ * one has a track number; and, for an album whose folder has no picture, the first picture in its tracks' tags copied
+ * out to cache\music, as it then is for the albums' list too. */
+static void read_tracks(lm_music *m, album *a, album *listed)
+{
+	if (a->cd || a->tags_read || a->count == 0)
+		return;
+	a->tags_read = listed->tags_read = 1;
+	a->names = calloc(a->count, sizeof *a->names);
+	a->artists = calloc(a->count, sizeof *a->artists);
+	track_order *order = calloc(a->count, sizeof *order);
+	if (a->names == NULL || a->artists == NULL || order == NULL) {
+		free(order);
+		return;
+	}
+	int numbered = 1;
+	const uint64_t start = lm_now_ms();
+	for (size_t i = 0; i < a->count; i++) {
+		char path[LM_PATH_BYTES];
+		lm_tags tags;
+		order[i].index = i;
+		if (lm_path_join(path, sizeof path, a->dir, a->files[i]) != 0 || lm_tags_read(path, &tags) != 0) {
+			numbered = 0;
+			continue;
+		}
+		a->names[i] = tags.title[0] ? strdup(tags.title) : NULL;
+		a->artists[i] = tags.artist[0] ? strdup(tags.artist) : NULL;
+		order[i].disc = tags.disc;
+		order[i].track = tags.track;
+		numbered = numbered && tags.track;
+		if (!a->art[0] && tags.picture_bytes) {
+			char out[LM_PATH_BYTES], cache[LM_PATH_BYTES], music[LM_PATH_BYTES];
+			if (tag_art_path(m, a->dir, tags.picture_ext, out, sizeof out) == 0 &&
+				lm_path_join(cache, sizeof cache, m->base, "cache") == 0 &&
+				lm_path_join(music, sizeof music, cache, "music") == 0) {
+				mkdir(cache, 0755);
+				mkdir(music, 0755);
+				if (lm_tags_save_picture(path, &tags, out) == 0) {
+					snprintf(a->art, sizeof a->art, "%s", out);
+					snprintf(listed->art, sizeof listed->art, "%s", out);
+					lm_log("music: %s's picture, from %s's tags", a->name, a->files[i]);
+				}
+			}
+		}
+	}
+	if (numbered && a->count > 1) {
+		qsort(order, a->count, sizeof *order, by_disc_and_track);
+		char **files = malloc(a->count * sizeof *files), **names = malloc(a->count * sizeof *names),
+			 **artists = malloc(a->count * sizeof *artists);
+		if (files && names && artists) {
+			for (size_t i = 0; i < a->count; i++) {
+				files[i] = a->files[order[i].index];
+				names[i] = a->names[order[i].index];
+				artists[i] = a->artists[order[i].index];
+			}
+			memcpy(a->files, files, a->count * sizeof *files);
+			memcpy(a->names, names, a->count * sizeof *names);
+			memcpy(a->artists, artists, a->count * sizeof *artists);
+		}
+		free(files);
+		free(names);
+		free(artists);
+	}
+	free(order);
+	lm_log("music: %s's %u tracks' tags read in %u ms%s", a->name, (unsigned)a->count, (unsigned)(lm_now_ms() - start),
+		numbered ? ", in their order" : "");
 }
 
 static void open_album(lm_app *app, lm_music *m, size_t index)
@@ -456,6 +636,7 @@ static void open_album(lm_app *app, lm_music *m, size_t index)
 	free_album(&m->view);
 	if (copy_album(&m->view, &m->albums[index]) != 0)
 		return;
+	read_tracks(m, &m->view, &m->albums[index]);
 	show_view(app, m);
 }
 
@@ -567,6 +748,28 @@ void lm_music_open(lm_app *app)
 	fill_music(app, m, page);
 }
 
+void lm_music_rescan(lm_app *app)
+{
+	lm_music *m = music_of(app);
+	if (m == NULL)
+		return;
+	scan(app, m);
+	lm_page *page = lm_app_find_page(app, m->music_page);
+	if (page)
+		fill_music(app, m, page);
+}
+
+size_t lm_music_albums_in(lm_app *app, const char *folder)
+{
+	const lm_music *m = app->music;
+	const size_t length = strlen(folder);
+	size_t count = 0;
+	for (size_t i = 0; m && i < m->count; i++)
+		count += strncmp(m->albums[i].dir, folder, length) == 0 &&
+			(m->albums[i].dir[length] == '\0' || m->albums[i].dir[length] == lm_sep);
+	return count;
+}
+
 int lm_music_activate(lm_app *app, lm_page *page, const lm_item *item)
 {
 	(void)page;
@@ -593,6 +796,9 @@ int lm_music_activate(lm_app *app, lm_page *page, const lm_item *item)
 	case LM_ACT_MUSIC_CD:
 		if (app->music)
 			open_cd(app, app->music);
+		return 1;
+	case LM_ACT_MUSIC_FOLDERS:
+		lm_folders_open_music(app);
 		return 1;
 	default:
 		return 0;

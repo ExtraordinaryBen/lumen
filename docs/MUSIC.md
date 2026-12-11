@@ -19,6 +19,34 @@ hdd:\Music\
 Tracks play in their files' name order, and show as their names without the track number in front or the extension.
 Files that aren't music (cover art, playlists) are left out.
 
+The music folders are chosen on screen too: **Music folders**, last on the Music page, lists them with how many albums
+each has; **Add folders...** opens the folder browser (as System > Game folders does), and A on a folder removes it.
+`lumen.ini`'s `music =` lines are written again, and the albums looked for again at once.
+
+### Tags
+
+What a track's tags say is used over its file's name: ID3v2 (2.2, 2.3 and 2.4) and ID3v1 in an MP3, Vorbis comments
+in a FLAC or an Ogg Vorbis file (`src/core/lm_tags.c`). WAV files have none read.
+
+- An album is named by its first track's album tag, and its artist by the album artist (`TPE2`, `ALBUMARTIST`), else
+  the track's artist; the folder names it when there are none. A disc's folder (`Disc 1`, `CD2`) is "<album> (disc 1)".
+- As its page opens, every track's tags are read: tracks show their titles, play in their track numbers' order when
+  every one has a number (discs first), and a track by another artist than the album's says so beside it, as on a
+  compilation.
+
+Only the tags are read, a few KB a file, never the music, and nothing is kept: the albums' list reads each album's
+first track's as it's made, and an album's page its tracks'. Plugins read a file's tags with `lumen.tags(path)`
+(docs/PLUGINS.md).
+
+### Album art
+
+An album's picture shows beside its row in Music, and beside its tracks on its page: a `cover`, `folder`, `front`,
+`album` or `albumart` `.jpg` or `.png` in its folder (in that order, any case), or else the picture in its tracks' tags
+(ID3's `APIC`, FLAC's `PICTURE`; the front cover when there are several). A picture in tags is copied out, as it is,
+to `cache\music\` as the album's page first opens, and shows beside its row from then on. Pictures are made smaller
+(400 by 400 at most) on the picture cache's thread, once, into `cache\pictures\` (src/ui/ui_covers.h), so a large one
+doesn't hold up the page; both folders can be deleted, and are made again.
+
 The console's own dashboard rips CDs to WMA, inside its content store, which Lumen doesn't read: rip to MP3, FLAC or
 OGG on a PC and copy the folders over (by FTP, or on a USB drive).
 
@@ -100,6 +128,8 @@ shaders as it loads them, where xsdk builds shaders with the title. It could run
 | Part | Where |
 | --- | --- |
 | The albums and the pages | `src/core/lm_music.c` |
+| Tags: ID3v1 and v2, Vorbis comments, and where a picture in them is | `src/core/lm_tags.c` |
+| Music folders on screen, with Game folders | `src/core/lm_folders.c` |
 | The player: a thread decoding the tracks in turn, made stereo at 48 kHz | `src/core/lm_player.c` |
 | The decoders: dr_mp3, dr_flac, dr_wav (`third_party/dr_libs`) and stb_vorbis (`third_party/stb`), public domain | `src/core/lm_decoder.c` |
 | The visualizer | `src/core/lm_visual.c`, and `<visualizer>` in `src/ui/shell.cpp` |

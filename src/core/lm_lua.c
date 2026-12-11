@@ -17,6 +17,7 @@
 #include "lm_native.h"
 #include "lm_platform.h"
 #include "lm_resolve.h"
+#include "lm_tags.h"
 #include "lm_xex.h"
 
 int luaopen_socket_core(lua_State *L);
@@ -151,6 +152,38 @@ static void push_game(lua_State *L, const lm_game *game)
 	}
 	lua_pushboolean(L, game->favorite);
 	lua_setfield(L, -2, "favorite");
+}
+
+/* tags(path): a music file's tags, { title, artist, album, album_artist, track, disc, picture }, each there when the file
+ * says it (picture true when it holds one); nil when it has none. */
+static int c_tags(lua_State *L)
+{
+	lm_tags tags;
+	if (lm_tags_read(luaL_checkstring(L, 1), &tags) != 0)
+		return 0;
+	lua_createtable(L, 0, 7);
+	const struct {
+		const char *key;
+		const char *value;
+	} texts[] = { { "title", tags.title }, { "artist", tags.artist }, { "album", tags.album },
+		{ "album_artist", tags.album_artist } };
+	for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
+		if (texts[i].value[0]) {
+			lua_pushstring(L, texts[i].value);
+			lua_setfield(L, -2, texts[i].key);
+		}
+	}
+	if (tags.track) {
+		lua_pushinteger(L, tags.track);
+		lua_setfield(L, -2, "track");
+	}
+	if (tags.disc) {
+		lua_pushinteger(L, tags.disc);
+		lua_setfield(L, -2, "disc");
+	}
+	lua_pushboolean(L, tags.picture_bytes > 0);
+	lua_setfield(L, -2, "picture");
+	return 1;
 }
 
 static int c_games(lua_State *L)
@@ -857,6 +890,7 @@ static const luaL_Reg primitives[] = {
 	{ "launch", c_launch },
 	{ "address", c_address },
 	{ "games", c_games },
+	{ "tags", c_tags },
 	{ "network", c_network },
 	{ "title", c_title },
 	{ "set_title", c_set_title },

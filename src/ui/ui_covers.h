@@ -1,11 +1,14 @@
 #pragma once
 // The cover cache: each cover image, as found in a game's folder or covers/, made once into a 256x352 DXT1 texture
-// and kept as a file of its own in cache/covers/ beside lumen.xex, holding the image's path, size and date so it's
-// made again when the image changes. A thread of its own does all the reading and writing: it looks for each cover's
-// image, reads its texture back (45 KB, with nothing to decode) or makes it (reading, decoding, resizing and
-// compressing), and hands it over in memory, so the caller only uploads it. Read on the caller's thread, a cover took
-// it 10 to 50 ms on the console while the scan used the drive. cache/covers only holds what can be made again:
-// deleting it is safe. Once the covers asked for at start are done, the textures whose images are gone are removed.
+// and kept as a file of its own in cache/covers/ beside lumen.xex. A second, the picture cache, does the same for the
+// pictures beside a page (an album's art, a plugin's images) into cache/pictures/: each fitted into 400x400, its shape
+// and transparency kept, as premultiplied RGBA (ui_system.h's UI_RGBA_MAGIC). Each texture's file holds the image's
+// path, size and date, so it's made again when the image changes. A thread of its own does all the reading and
+// writing: it looks for each image, reads its texture back (45 KB for a cover, with nothing to decode) or makes it
+// (reading, decoding, resizing and compressing), and hands it over in memory, so the caller only uploads it. Read on
+// the caller's thread, a cover took it 10 to 50 ms on the console while the scan used the drive. The caches only hold
+// what can be made again: deleting them is safe. Once the images asked for at start are done, the textures whose
+// images are gone are removed.
 
 #include <condition_variable>
 #include <cstdint>
@@ -20,13 +23,16 @@ namespace lumen {
 
 class CoverCache {
 public:
-	static constexpr int WIDTH = 256;
-	static constexpr int HEIGHT = 352;
 	// The textures kept in memory, the least recently used let go past it (and read again on the thread if wanted).
 	static constexpr size_t KEEP = 96;
 
 	enum class State { Ready, Pending, Failed };
+	// How an image becomes a texture: stretched to width by height as DXT1 (covers), or fitted within it, never made
+	// bigger, as RGBA (pictures).
+	enum class Shape { Stretch, Fit };
 
+	// prefix is what its textures' paths start with ("lumen:cover/").
+	CoverCache(int width = 256, int height = 352, Shape shape = Shape::Stretch, std::string prefix = "lumen:cover/");
 	~CoverCache();
 	// Makes folder (ending in a separator) when it isn't there; base is what relative sources are under, and old a
 	// file an older Lumen kept covers in, removed. False (logged) when the folder can't be made: then every Find
@@ -43,7 +49,8 @@ public:
 	void Forget();
 	// Takes what the thread has found, read and made since the last call; true when any of it finished.
 	bool Pump();
-	// The bytes of a "lumen:cover/<name>" texture, as UI_DXT1_MAGIC's container (ui_system.h); false when it isn't one.
+	// The bytes of a "<prefix><name>" texture, as UI_DXT1_MAGIC's or UI_RGBA_MAGIC's container (ui_system.h); false
+	// when it isn't one.
 	bool Read(const std::string& path, std::vector<unsigned char>& data);
 
 private:
@@ -104,6 +111,10 @@ private:
 	std::string FileOf(const std::string& source) const;
 	std::string CacheFile(const std::string& source) const;
 
+	const int width;
+	const int height;
+	const Shape shape;
+	const std::string prefix;
 	std::string folder;
 	std::string base;
 	std::string old;

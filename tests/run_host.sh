@@ -446,11 +446,11 @@ check "B goes up, the folder it came from selected" bash -c "grep -qE '^\|> more
 check "then to the drives, Lumen's folder selected" bash -c "grep -qE '^\|> $FOLD +\$' '$WORK/out' || grep -qE '^\|> $FOLD\$' '$WORK/out'"
 check "and at the drives B closes the browser" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'System > Game folders\$'"
 runfold start down down a up a a down a a up a
-check "a folder scanned already isn't added again" has "notify: Those folders are scanned already"
+check "a folder scanned already isn't added again" has "notify: Those folders are looked in already"
 # Removing: A on a folder asks, Keep it selected; up and A removes it.
 runfold start down down a up a down down down a screen up a screen
-check "removing a folder asks first" bash -c "grep -qF 'Stop scanning $FOLD/more/two' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
-check "and removes it, saved" bash -c "grep -qF 'notify: No longer scanning $FOLD/more/two' '$WORK/out' && ! grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
+check "removing a folder asks first" bash -c "grep -qF 'Stop looking in $FOLD/more/two' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
+check "and removes it, saved" bash -c "grep -qF 'notify: No longer looking in $FOLD/more/two' '$WORK/out' && ! grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
 runfold start down down a up a down a up a a up a screen
 check "with every folder removed, lumen.ini says so" bash -c "grep -qxF 'scan =' '$FOLD/lumen.ini' && ! grep -q '^scan = ' '$FOLD/lumen.ini'"
 runfold start down down a screen
@@ -1213,6 +1213,39 @@ PY
 	runmu --lua "lumen.after(1500, function() lumen.log('launch', lumen.launch('$MU/games/Game/default.xex')) end)" back down a a real:2000
 	check "the music stops as a game starts" bash -c "grep -qF 'music: stopped, as a game starts' '$WORK/out' && grep -qF 'launched: $MU/games/Game/default.xex' '$WORK/out'"
 
+	# Tags and pictures: albums named by their tracks' tags, tracks titled and put in order by them, a compilation's
+	# artists; an album's picture from its folder, or out of its tracks' tags, beside its row and its page.
+	MT="$WORK/tagged"
+	mkdir -p "$MT/music/Tagged Folder" "$MT/music/Pics" "$MT/music/Folder Art" "$MT/plugins"
+	cp -r "$DIST/lib" "$DIST/ui" "$MT/"
+	tone 440 -metadata title="Zebra" -metadata artist="Guest" -metadata album="Real Album Name" \
+		-metadata album_artist="Main Artist" -metadata track=2 "$MT/music/Tagged Folder/a.mp3"
+	tone 550 -metadata title="Aardvark" -metadata artist="Main Artist" -metadata album="Real Album Name" \
+		-metadata album_artist="Main Artist" -metadata track=1 "$MT/music/Tagged Folder/b.mp3"
+	tone 660 -metadata title="Pictured" -metadata ARTIST="Pic Artist" -metadata ALBUM="With Art" "$MT/plain.flac"
+	ffmpeg -loglevel error -i "$MT/plain.flac" -i "$(dirname "$0")/cover.png" -map 0 -map 1 -c copy \
+		-disposition:v attached_pic "$MT/music/Pics/c.flac"
+	rm "$MT/plain.flac"
+	tone 330 "$MT/music/Folder Art/only.wav"
+	cp "$(dirname "$0")/cover.png" "$MT/music/Folder Art/cover.png"
+	runmt() { rm -f "$MT/out.raw"; LUMEN_AUDIO_OUT="$MT/out.raw" HOST_BASE="$MT" runlib_base "$@"; }
+	runmt back real:800 pixel:1016,156 screen
+	check "an album is named, and its artist, by its tracks' tags" bash -c "grep -qE '^\|  Real Album Name +Main Artist · 2 tracks' '$WORK/out' && grep -qE '^\|  With Art +Pic Artist · 1 track' '$WORK/out'"
+	check "a picture in an album's folder shows beside its row" bash -c "grep -qE '^\|> Folder Art' '$WORK/out' && ! grep -qF 'pixel 1016,156 = FF0E1420' '$WORK/out'"
+	runmt back down a real:300 screen
+	check "its tracks are titled by their tags, in their tags' order" bash -c "grep -qF \"music: Real Album Name's 2 tracks' tags read\" '$WORK/out' && grep -A3 '^|  Shuffle' '$WORK/out' | head -2 | grep -qE '^\|  Aardvark +1$'"
+	check "a track by another artist than the album's says so" bash -c "grep -qE '^\|  Zebra +Guest · 2$' '$WORK/out'"
+	runmt back down a a real:800 screen
+	check "Now Playing gives a track's title from its tags" bash -c "grep -qE '^\|> Aardvark +0:0' '$WORK/out' && grep -qE '^\|  Main Artist +Real Album Name' '$WORK/out'"
+	runmt back down down a real:800 pixel:1016,156
+	check "an album's page copies out the picture in its tracks' tags" bash -c "grep -qF \"music: With Art's picture, from c.flac's tags\" '$WORK/out' && ls '$MT/cache/music/'*.png >/dev/null"
+	check "and shows it" bash -c "! grep -qF 'pixel 1016,156 = FF0E1420' '$WORK/out'"
+	runmt back down down real:800 pixel:1016,156
+	check "beside its row ever after" bash -c "! grep -qF 'pixel 1016,156 = FF0E1420' '$WORK/out'"
+	check "with no RmlUi warnings" lacks "rml: warning"
+	runmt --lua "local t = lumen.tags(lumen.join(lumen.base, 'music', 'Tagged Folder', 'a.mp3')) lumen.log('tags', t.title, t.artist, t.album, t.album_artist, t.track, tostring(t.picture))"
+	check "lumen.tags gives plugins a file's tags" has "lua: tags Zebra Guest Real Album Name Main Artist 2 false"
+
 	# The visualizer: paused, its sound is silence, so Tunnel's ring is round, a quarter of its height across, in a
 	# colour with one channel full; black within it.
 	runmu back down a a real:800 a real:300 pixel:806,371 pixel:640,368 down screen up up screen b pixel:806,371
@@ -1267,7 +1300,13 @@ PY
 
 	printf 'music = %s\n' "$MU/music/Empty" >"$MU/lumen.ini"
 	runmu back screen
-	check "no albums says where they go" has "No albums: folders of MP3, FLAC, OGG or WAV files go in $MU/music/Empty"
+	check "no albums says where they're looked for" bash -c "grep -qE '^\|> No albums yet +folders of MP3, FLAC, OGG or WAV files' '$WORK/out' && grep -qE 'Music folders +$MU/music/Empty' '$WORK/out'"
+	rm -f "$MU/lumen.ini"
+	# Music folders, last on the Music page: the folders albums are looked in, removed and added as Game folders are.
+	runmu back up a screen down a screen up a real:300 screen a down a up a real:300 screen
+	check "Music folders lists where albums are looked for, with their albums" bash -c "grep -qF 'Music > Music folders' '$WORK/out' && grep -qE '^\|  $MU/music +2 albums' '$WORK/out'"
+	check "a folder removed is saved, and the albums looked for again" bash -c "grep -qF 'notify: No longer looking in $MU/music' '$WORK/out' && grep -qF 'music: 0 albums in 0 folders' '$WORK/out'"
+	check "a folder added through the browser is saved, its albums found" bash -c "grep -qF 'notify: Added 1 folder' '$WORK/out' && grep -qxF 'music = $MU' '$MU/lumen.ini' && grep -qE '^\|  $MU +2 albums' '$WORK/out'"
 	rm -f "$MU/lumen.ini"
 else
 	echo "SKIP: music's tests need ffmpeg, with libvorbis, to make their tracks"
@@ -1365,11 +1404,12 @@ lumen.menu("Pictures", function()
 end)
 lumen.menu("Plain", function() lumen.page({ title = "Plain", items = { "x" } }) end)
 EOF
-HOST_BASE="$PIC" runlib_base start a wait:300 pixel:1016,170 down wait:300 pixel:1016,170 down a wait:300 pixel:1016,170 b down a wait:300 pixel:1016,170
+HOST_BASE="$PIC" runlib_base start a real:800 pixel:1016,170 down real:800 pixel:1016,170 down a real:500 pixel:1016,170 b down a real:500 pixel:1016,170 real:300 screen
 check "a page's picture shows beside its list" has "pixel 1016,170 = FF0000FF"
 check "the selected item's own picture in its place" has "pixel 1016,170 = FFFF0000"
 check "page:set_image(nil) takes the page's away, and a page without shows none" bash -c "[ \$(grep -c 'pixel 1016,170 = FF0E1420' '$WORK/out') = 2 ]"
 check "without RmlUi's complaints" lacks "rml: warning"
+check "each made once, on the picture cache's thread" bash -c "[ \$(ls '$PIC/cache/pictures' | grep -c '\.lmc\$') = 2 ]"
 
 # The walkthrough's plugin (examples/plugins/random_game, docs/PLUGINS.md), as a user would install it: it picks a
 # game, A on "Start it" starts it, and the kind it was limited to lasts across starts.

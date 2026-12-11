@@ -3,12 +3,14 @@
 
 #include "lm_app.h"
 
-/* The scan folders on screen: the Game folders page (System > Game folders), a folder browser that adds to them, any
- * number at once, and lumen.ini rewritten with them, then the games scanned again. Games is the one category of
- * folders for now; others, such as emulators, can each have folders of their own the same way later. */
+/* Folders on screen: the Game folders page (System > Game folders) and the Music folders page (Music > Music folders),
+ * a folder browser that adds to them, any number at once, and lumen.ini rewritten with them, then the games, or the
+ * albums, looked for again. Other kinds, such as emulators' folders, can each have folders of their own the same way. */
 
 /* The Game folders page. */
 void lm_folders_open(lm_app *app);
+/* The Music folders page. */
+void lm_folders_open_music(lm_app *app);
 /* An item of these pages chosen: 1 when it was one of theirs. */
 int lm_folders_activate(lm_app *app, lm_page *page, const lm_item *item);
 /* X in the browser: marks or unmarks the selected folder. */

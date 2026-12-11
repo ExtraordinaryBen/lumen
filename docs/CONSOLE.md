@@ -68,7 +68,7 @@ anyone on the LAN with the token can replace Lumen: remove `dev.txt` when you're
 Lumen writes `lumen.log` beside `lumen.xex`. Send it back after a run, and `lumen.db` too if the library looks wrong.
 Each step below gives what the log or the screen should show. Run 1 to 10 on the first start, then 11 and 12.
 
-1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.3.3 on xbox360, from game:\`,
+1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.3.4 on xbox360, from game:\`,
    `lua: Lua 5.4.7 ready`, the two `rml: font ui/fonts/LatoLatin-...` lines and `ui: RmlUi 6.3, 1280x720`.
    From the second start on, the games come from `lumen.db` at once (`library: <n> games from lumen.db`), and with Scan
    for games at start on, or the game folders changed, are scanned again in the background
@@ -201,6 +201,10 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     stays in Lumen. Send the `net disc:` lines, and how fast the game loaded.
 16. **Music.** Copy an album or two to `hdd:\Music` (a folder of MP3, FLAC or OGG files each; docs/MUSIC.md), and
     press Back on the games (or choose Music in Settings): the albums are listed, and the log says `music: <n> albums in <m> folders, in <t> ms`.
+    Tagged albums show their tags' names, and their art beside them (a `cover.jpg` in the folder, or the picture in
+    the tracks' tags once the album's page has opened: `music: <album>'s picture, from <file>'s tags`); an album's
+    page logs `music: <album>'s <n> tracks' tags read in <t> ms`, which says what reading tags costs on the console.
+    Music folders, last on the Music page, should list `hdd:\Music` and add a folder through the browser.
     Play one: it should be heard from the front speakers within a moment, and Now Playing's time counts up. Try A
     (pause, and again), RB and LB, Right and Left, X and Y, then B back to the games while it plays: it should play
     on without stutters while Lumen draws. Start a game while it plays: the log says `music: stopped, as a game
