@@ -47,7 +47,7 @@ docs/THEMES.md has the classes the shell sets, the palette, and changing the loo
 | `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |
 | `cover-title`, `cover-count` | the selected game's name, and "6 of 16" |
 | `hints` | `span.button.<a|b|x|y|bumper|start>` and what each does on this page; the first also has `first` |
-| `version` | "Lumen 0.3.8" |
+| `version` | "Lumen 0.3.9" |
 | `toasts` | a `div.toast` per notification showing, oldest first |
 
 The cover row's overflow must stay hidden: the shell scrolls it itself, easing the selected cover to the middle.
@@ -140,7 +140,7 @@ Start on the games opens the Menu, an area a row, then Exit to the Xbox dashboar
 | Game Share | on or off; while it's on, the gameshare plugin's pages, this console's name and where it downloads to (docs/GAMESHARE.md) |
 | Files | the file manager (below) |
 | Plugins | the plugins' own entries (`lumen.menu`), then Manage plugins: each plugin, how it loaded, its settings, Reload plugins |
-| Settings | Theme and Clock: the look, and what isn't one of the areas' |
+| Settings | Theme, Clock and the FTP server (docs/FTP.md): on or off, and while it's on, its address, user and password; the look, and what isn't one of the areas' |
 | System | what the console is, has and has in its drive (below), and plugins' entries for it (netcheck's Network check) |
 
 Each setting is on one page, Games, Game Share or Settings. A on one moves it on to its next value, saved to

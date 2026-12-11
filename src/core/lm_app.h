@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "lm_cd.h"
+#include "lm_ftp.h"
 #include "lm_gameshare.h"
 #include "lm_library.h"
 #include "lm_music.h"
@@ -16,7 +17,7 @@
  * and those it leads to); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
  * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
-#define LM_VERSION "0.3.8"
+#define LM_VERSION "0.3.9"
 
 enum {
 	LM_LABEL_BYTES = 128,
@@ -131,6 +132,9 @@ typedef enum lm_action {
 	LM_ACT_GAMESHARE_NAME,
 	LM_ACT_GAMESHARE_FOLDERS,
 	LM_ACT_GAMESHARE_FOLDER,
+	/* The FTP server's login on the Settings page (lm_settings.c): its user and its password, each typed. */
+	LM_ACT_FTP_USER,
+	LM_ACT_FTP_PASSWORD,
 	/* A game on the network, arg its index in the app's net, which opens its page; downloading it. */
 	LM_ACT_NETGAME,
 	LM_ACT_NETGAME_GET,
@@ -297,6 +301,12 @@ typedef struct lm_app {
 	size_t music_root_count;
 	int music_set;
 	struct lm_music *music;
+	/* The FTP server while it runs (the FTP server setting), and lumen.ini's ftp_* lines; what Settings last showed of
+	 * it, to show it again when it changes, and how many logins it had. */
+	struct lm_ftp *ftp;
+	lm_ftp_config ftp_config;
+	char ftp_shown[128];
+	uint32_t ftp_logins;
 	/* Game Share's node while it runs (the Game Share setting), and lumen.ini's gameshare_* lines. */
 	struct lm_gameshare *gameshare;
 	lm_gameshare_config gameshare_config;
@@ -406,6 +416,11 @@ void lm_app_exit(lm_app *app);
 void lm_app_set_cd_info(lm_app *app, const lm_cd_info *info);
 /* Game Share's node started or stopped, as its setting says. */
 void lm_app_gameshare_apply(lm_app *app);
+/* The FTP server started or stopped, as its setting says; or started again, after its login changed. */
+void lm_app_ftp_apply(lm_app *app);
+void lm_app_ftp_restart(lm_app *app);
+/* The FTP server stopped, when it runs: as a game starts, or Lumen ends. */
+void lm_app_ftp_stop(lm_app *app);
 /* Game Share's node started again, when it runs, to share the game folders and its settings as they are now. A
  * download running stops and carries on, from where it got to, once it's started. */
 void lm_app_gameshare_restart(lm_app *app);

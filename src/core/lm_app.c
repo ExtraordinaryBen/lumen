@@ -405,7 +405,7 @@ static void read_config(lm_app *app)
 			app->scan_set = 1;
 			if (*value && lm_library_add_root(&app->library, value) != 0)
 				lm_log("config: too many scan folders, %s left out", value);
-		} else if (!lm_gameshare_read(&app->gameshare_config, key, value) &&
+		} else if (!lm_gameshare_read(&app->gameshare_config, key, value) && !lm_ftp_read(&app->ftp_config, key, value) &&
 			!lm_settings_read(app->settings, key, value) && !lm_theme_read(&app->theme, key, value)) {
 			lm_log("config: unknown setting %s", key);
 		}
@@ -437,6 +437,7 @@ int lm_app_init(lm_app *app, const char *base)
 	lm_settings_init(app->settings);
 	lm_theme_init(&app->theme);
 	lm_gameshare_config_init(&app->gameshare_config);
+	lm_ftp_config_init(&app->ftp_config);
 	read_config(app);
 	app->dev = lm_dev_start(app->base);
 	app->covers = app->settings[LM_SET_GAMES_VIEW] == 1;
@@ -453,6 +454,7 @@ int lm_app_init(lm_app *app, const char *base)
 	lm_games_start(app, 0);
 	app->disc = lm_disc_open(lm_disc_root());
 	lm_app_gameshare_apply(app);
+	lm_app_ftp_apply(app);
 	lm_plugins_start(app);
 	lm_games_fill(app, games);
 	return 0;
@@ -477,6 +479,14 @@ int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes
 		lm_log("launch: %s waits, as a download is running", path);
 		return -1;
 	}
+	if (lm_ftp_busy(app->ftp) &&
+		(strcmp(app->confirm_launch, path) != 0 || app->now_ms >= app->confirm_until_ms)) {
+		snprintf(app->confirm_launch, sizeof app->confirm_launch, "%s", path);
+		app->confirm_until_ms = app->now_ms + CONFIRM_LAUNCH_MS;
+		snprintf(error, error_bytes, "a file is being copied over FTP. Start it again to stop the copy");
+		lm_log("launch: %s waits, as an FTP transfer is running", path);
+		return -1;
+	}
 	app->confirm_launch[0] = '\0';
 	lm_log("launch: %s", path);
 	/* Before it starts, as Lumen ends with it: the main screen starts on it next time. */
@@ -488,6 +498,7 @@ int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes
 	lm_music_stop(app);
 	/* Nothing is shared while a game runs. */
 	lm_app_gameshare_stop(app);
+	lm_app_ftp_stop(app);
 	/* A package isn't a .xex: what it holds is started from inside it. */
 	lm_stfs_info package;
 	char why[LM_LABEL_BYTES];
@@ -498,6 +509,7 @@ int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes
 		lm_launch_package(path, content_type == LM_CONTENT_XBOX ? "default.xbe" : "default.xex", error, error_bytes) :
 		lm_launch(path, error, error_bytes);
 	lm_app_gameshare_apply(app);
+	lm_app_ftp_apply(app);
 	return result;
 }
 
@@ -510,6 +522,7 @@ void lm_app_exit(lm_app *app)
 	}
 	lm_log("exit: to the Xbox dashboard");
 	lm_app_gameshare_stop(app);
+	lm_app_ftp_stop(app);
 	lm_exit();
 }
 
@@ -547,6 +560,37 @@ void lm_app_gameshare_stop(lm_app *app)
 	if (changed)
 		lm_netgames_keep_downloads(app, downloads, count);
 	free(downloads);
+}
+
+void lm_app_ftp_apply(lm_app *app)
+{
+	const int on = app->settings[LM_SET_FTP] == 1;
+	if (on && app->ftp == NULL) {
+		/* A PC shows Lumen's own folder; the console its drives. */
+		if (strcmp(lm_platform_name, "xbox360") != 0)
+			snprintf(app->ftp_config.root, sizeof app->ftp_config.root, "%s", app->base);
+		app->ftp = lm_ftp_start(&app->ftp_config);
+		if (app->ftp == NULL)
+			lm_log("ftp: it didn't start");
+	} else if (!on && app->ftp) {
+		lm_app_ftp_stop(app);
+	}
+}
+
+void lm_app_ftp_stop(lm_app *app)
+{
+	if (app->ftp == NULL)
+		return;
+	lm_ftp_stop(app->ftp);
+	app->ftp = NULL;
+}
+
+void lm_app_ftp_restart(lm_app *app)
+{
+	if (app->ftp == NULL)
+		return;
+	lm_app_ftp_stop(app);
+	lm_app_ftp_apply(app);
 }
 
 void lm_app_gameshare_restart(lm_app *app)
@@ -655,6 +699,7 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 	lm_games_poll(app);
 	took[1] = lm_now_ms() - mark, mark += took[1];
 	lm_netgames_poll(app);
+	lm_settings_poll(app);
 	if (lm_dev_restart_wanted(app->dev))
 		dev_restart(app);
 	if (lm_dev_reload_wanted(app->dev))
@@ -683,6 +728,7 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 void lm_app_free(lm_app *app)
 {
 	lm_app_gameshare_stop(app);
+	lm_app_ftp_stop(app);
 	free(app->shared_ids);
 	app->shared_ids = NULL;
 	free(app->queue);

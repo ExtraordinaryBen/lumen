@@ -1146,6 +1146,65 @@ fi
 
 fi
 
+if part ftp; then
+
+# The FTP server (docs/FTP.md): off until the setting turns it on; then a client (tests/ftp_client.py, with ftplib) does what
+# FTP clients do against Lumen's folder, as a PC's root; a login shows as a notification; the server stops before a game
+# starts, and asks first while a transfer runs; and Menu > Settings has its address and login.
+FT="$WORK/ftp"
+mkdir -p "$FT/games/Game"
+cp -r "$DIST/lib" "$DIST/ui" "$FT/"
+touch "$FT/games/Game/default.xex"
+printf 'scan = %s/games\n' "$FT" >"$FT/lumen.ini"
+runft() { HOST_BASE="$FT" runlib_base "$@"; }
+runft real:800
+check "the FTP server is off until it's turned on" lacks "ftp: listening"
+
+printf 'ftp = on\nftp_port = 49940\nftp_user = lumen\nftp_password = secret\n' >>"$FT/lumen.ini"
+"$HOST" --base "$FT" real:26000 >"$WORK/ftp_server.out" 2>&1 &
+FTP_PID=$!
+sleep 2
+python3 "$(dirname "$0")/ftp_client.py" 49940 "$FT" lumen secret >"$WORK/ftp_client.out" 2>&1
+FTP_STATUS=$?
+kill $FTP_PID 2>/dev/null
+wait $FTP_PID 2>/dev/null
+cat "$WORK/ftp_client.out"
+check "the FTP client's checks all pass" test "$FTP_STATUS" = 0
+check "the server says where it listens" bash -c "grep -qE 'ftp: listening on ftp://[0-9.]+:49940' '$WORK/ftp_server.out'"
+check "a login is told, and wrong ones logged" bash -c "grep -qF 'ftp: 127.0.0.1 logged in' '$WORK/ftp_server.out' && grep -qF 'ftp: 127.0.0.1 gave a wrong login' '$WORK/ftp_server.out' && grep -qF 'notify: FTP: 127.0.0.1 logged in' '$WORK/ftp_server.out'"
+check "each transfer is logged with its size" bash -c "grep -qE 'ftp: 127.0.0.1 (sent|received) /up load/big file.bin \\(3145851 bytes' '$WORK/ftp_server.out'"
+check "no sanitizer complaints" bash -c "! grep -qE 'runtime error:|AddressSanitizer|LeakSanitizer' '$WORK/ftp_server.out'"
+
+# A game started: the server stops first, as Game Share does.
+runft --lua "lumen.after(1500, function() lumen.log('launch', lumen.launch('$FT/games/Game/default.xex')) end)" real:3000
+check "starting a game stops the FTP server first" bash -c "grep -qE 'ftp: stopped in [0-9]+ ms' '$WORK/out' && grep -n 'ftp: stopped\|launched:' '$WORK/out' | head -1 | grep -q 'ftp: stopped'"
+
+# A game started during a transfer asks first, and then ends it.
+(sleep 1.5; python3 "$(dirname "$0")/ftp_slow.py" 49940 lumen secret 6 >"$WORK/ftp_slow.out" 2>&1) &
+SLOW_PID=$!
+runft --lua "lumen.after(2500, function() lumen.log('first', lumen.launch('$FT/games/Game/default.xex')) end)
+lumen.after(3000, function() lumen.log('second', lumen.launch('$FT/games/Game/default.xex')) end)" real:5000
+wait $SLOW_PID 2>/dev/null
+check "a game started during a transfer asks to be started again" has "first nil a file is being copied over FTP. Start it again to stop the copy"
+check "and is, the server stopped first" bash -c "grep -qF 'second true' '$WORK/out' && grep -n 'ftp: stopped\|launched:' '$WORK/out' | head -1 | grep -q 'ftp: stopped'"
+check "which cuts the transfer" bash -c "grep -qx cut '$WORK/ftp_slow.out'"
+
+# Menu > Settings: the setting, its address and login, kept in lumen.ini. (Port 21 is only for the superuser on a PC.)
+printf 'scan = %s/games\nftp_port = 49941\n' "$FT" >"$FT/lumen.ini"
+runft start pick:Settings screen
+check "Settings has the FTP server, off" bash -c "grep -qE 'FTP server +Off' '$WORK/out' && ! grep -qF 'FTP address' '$WORK/out'"
+runft start pick:Settings pick:"FTP server" real:800 screen pick:"FTP user" type:newuser real:300 pick:"FTP password" type:newpass real:800 screen
+check "turning it on saves it, and starts the server" bash -c "grep -qx 'ftp = on' '$FT/lumen.ini' && grep -qE 'ftp: listening on ftp://[0-9.]+:49941' '$WORK/out'"
+check "its address and login show on Settings" bash -c "grep -qE 'FTP server +On' '$WORK/out' && grep -qE 'FTP address +ftp://[0-9.]+:49941' '$WORK/out' && grep -qE 'FTP user +xbox' '$WORK/out' && grep -qE 'FTP password +xbox' '$WORK/out'"
+check "a user and password typed are saved and shown" bash -c "grep -qx 'ftp_user = newuser' '$FT/lumen.ini' && grep -qx 'ftp_password = newpass' '$FT/lumen.ini' && grep -qE 'FTP user +newuser' '$WORK/out' && grep -qE 'FTP password +newpass' '$WORK/out'"
+check "and the server starts again for them" bash -c "[ \$(grep -c 'ftp: listening' '$WORK/out') -ge 3 ]"
+runft real:1500
+check "the next start has it on, with the login" bash -c "grep -qE 'ftp: listening' '$WORK/out'"
+runft start pick:Settings pick:"FTP user" type:"has space" screen
+check "a login with a space is refused" has "notify: A login is 1 to 32 characters, with no spaces"
+
+fi
+
 if part music; then
 
 # Music: albums from the music folder, each format decoded and played through lumen_host's sound, which goes to the

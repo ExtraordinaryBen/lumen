@@ -108,7 +108,7 @@ set_target_properties(gameshare PROPERTIES C_STANDARD 11)
 target_compile_options(gameshare PRIVATE -Wall -Wextra -Werror)
 
 set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/core/lm_disc.c src/core/lm_editor.c
-	src/core/lm_cd.c src/core/lm_decoder.c src/core/lm_tags.c src/core/lm_dev.c src/core/lm_gameshare.c src/core/lm_music.c
+	src/core/lm_cd.c src/core/lm_decoder.c src/core/lm_ftp.c src/core/lm_tags.c src/core/lm_dev.c src/core/lm_gameshare.c src/core/lm_music.c
 	src/core/lm_native.c src/core/lm_player.c src/core/lm_visual.c src/core/lm_fileops.c src/core/lm_files.c
 	src/core/lm_folders.c src/core/lm_games.c src/core/lm_http.c src/core/lm_library.c src/core/lm_lua.c
 	src/core/lm_netgames.c src/core/lm_plugins.c src/core/lm_resolve.c src/core/lm_settings.c src/core/lm_stfs.c
@@ -132,7 +132,7 @@ if(XSDK)
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
 	# Writes lumen_shaders.h, with rml_vert and rml_frag, which render_xsdk.cpp includes.
 	xsdk_add_shaders(lumen src/xbox/rml.vert src/xbox/rml.frag src/xbox/rml_gradient.frag)
-	xsdk_add_xex(lumen TITLE_ID 0x4C4D0001 NAME "Lumen" VERSION 0.3.8.0)
+	xsdk_add_xex(lumen TITLE_ID 0x4C4D0001 NAME "Lumen" VERSION 0.3.9.0)
 	set(DIST ${CMAKE_BINARY_DIR}/dist/Lumen)
 	set(MAIN_BINARY $<TARGET_FILE_DIR:lumen>/lumen.xex)
 	set(MAIN_TARGET lumen)
@@ -218,7 +218,7 @@ if(NOT XSDK)
 	add_test(NAME gameshare_queue COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/queue.sh $<TARGET_FILE:agsd>)
 	set_tests_properties(gameshare_queue PROPERTIES SKIP_RETURN_CODE 77)
 	# In parts that run side by side (ctest -j), those waiting on real time apart from the rest.
-	foreach(part main discs network music)
+	foreach(part main discs network music ftp)
 		add_test(NAME host_${part} COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST}
 			${CMAKE_BINARY_DIR}/native $<TARGET_FILE:agsd>)
 		set_tests_properties(host_${part} PROPERTIES ENVIRONMENT LUMEN_HOST_PART=${part})

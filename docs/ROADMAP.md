@@ -59,6 +59,8 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
    - Done on a PC, console run pending: system information on the System page: the kernel's version, memory free,
      and each drive's free space. Temperatures (and the console's model) need the SMC, through `HalSendSMCMessage`,
      which xsdk doesn't import yet.
+   - Done on a PC, console run pending: an FTP server (docs/FTP.md): the console's drives to an FTP client on the LAN,
+     for copying games, covers and music, on or off in Menu > Settings with its address, user and password.
    - Later: categories of folders, such as emulators, each with folders of its own, as `[<category>]` sections of
      `lumen.ini`; original Xbox games as folders with a `default.xbe`.
 4. **Plugin system, part 2.** Native plugins: `.xex` DLLs loaded with `XexLoadImage`, exporting one versioned table of
@@ -118,7 +120,7 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
    - Later: CD-Text.
 7. **Development.** Done, on a console: builds sent over the network by `tools/deploy.py` to the development server
    (`dev.txt`), the log over UDP (`net_log.txt`), slow frames logged with where their time went.
-8. **Later.** An FTP server; themes as RCSS stylesheets and RML layouts, chosen on screen (the palette is already RCSS
+8. **Later.** Themes as RCSS stylesheets and RML layouts, chosen on screen (the palette is already RCSS
    variables, changed on screen in Menu > Settings > Theme with presets and a colour picker, and docs/THEMES.md has what a
    theme can change and what it still needs from the code); title updates; a web interface; a plugin catalogue. DVD
    playback, researched and paused: docs/research.md, "DVD playback".

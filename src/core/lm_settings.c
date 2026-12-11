@@ -33,6 +33,8 @@ static const setting_def SETTINGS[LM_SETTING_COUNT] = {
 		{ "Favorites", "All games", "Games on Demand", "Arcade", "Original Xbox", "Folder games" }, 6,
 		"What the main screen starts on: favorites (all games while there are none), all, or all of one kind: god,\n"
 		"# arcade, xbox or folder." },
+	[LM_SET_FTP] = { "ftp", "FTP server", { "off", "on" }, { "Off", "On" }, 2,
+		"The FTP server, for copying files to and from the console's drives while Lumen runs: off or on." },
 };
 
 const char *lm_settings_value(const int settings[LM_SETTING_COUNT], const char *key)
@@ -254,11 +256,20 @@ static void fill_plugins(lm_app *app, lm_page *page)
 	lm_page_add(page, "Manage plugins", text, LM_ACT_PLUGINS, 0);
 }
 
-/* Settings: the look and the rest that isn't an area's. */
+/* Settings: the look and the rest that isn't an area's: Theme, the clock, and the FTP server, with where to find it
+ * and how to log in while it's on. */
 static void fill_look(lm_app *app, lm_page *page)
 {
 	lm_page_add(page, "Theme", lm_theme_preset_name(&app->theme), LM_ACT_THEME, 0);
 	add_setting(app, page, LM_SET_CLOCK);
+	add_setting(app, page, LM_SET_FTP);
+	if (app->settings[LM_SET_FTP] != 1)
+		return;
+	lm_ftp_status status;
+	lm_ftp_status_get(app->ftp, &status);
+	lm_page_add(page, "FTP address", status.running ? status.address : status.state, LM_ACT_NONE, 0);
+	lm_page_add(page, "FTP user", app->ftp_config.user, LM_ACT_FTP_USER, 0);
+	lm_page_add(page, "FTP password", app->ftp_config.password, LM_ACT_FTP_PASSWORD, 0);
 }
 
 static void fill_page(lm_app *app, lm_page *page, int which)
@@ -327,7 +338,55 @@ static void cycle(lm_app *app, int id)
 		lm_app_gameshare_apply(app);
 	else if (id == LM_SET_MAIN_SCREEN)
 		lm_games_start(app, 1);
+	else if (id == LM_SET_FTP)
+		lm_app_ftp_apply(app);
 	lm_settings_refresh(app);
+}
+
+/* The FTP server's user or password typed (arg 0 the user, 1 the password): saved to lumen.ini, and the server started
+ * again so the new login holds. */
+static void ftp_typed(lm_app *app, const char *text, int arg, const char *path)
+{
+	(void)path;
+	if (text == NULL)
+		return;
+	char *field = arg ? app->ftp_config.password : app->ftp_config.user;
+	const size_t bytes = arg ? sizeof app->ftp_config.password : sizeof app->ftp_config.user;
+	if (text[0] == '\0' || strlen(text) >= bytes || strchr(text, ' ')) {
+		lm_app_notify(app, "A login is 1 to 32 characters, with no spaces");
+		return;
+	}
+	snprintf(field, bytes, "%s", text);
+	static const char COMMENT_USER[] = "The FTP server's user: xbox unless set.";
+	static const char COMMENT_PASSWORD[] = "The FTP server's password: xbox unless set. Plain text, for a home network you trust.";
+	const char *key = arg ? "ftp_password" : "ftp_user";
+	if (lm_config_write(app->base, key, &text, 1, arg ? COMMENT_PASSWORD : COMMENT_USER) == 0)
+		lm_log("config: %s saved", key);
+	else
+		lm_app_notify(app, "Couldn't save lumen.ini");
+	lm_app_ftp_restart(app);
+	lm_settings_refresh(app);
+}
+
+void lm_settings_poll(lm_app *app)
+{
+	/* The FTP server's page row when it changes (it listens once the network's up), and a toast for each login. */
+	lm_ftp_status status;
+	lm_ftp_status_get(app->ftp, &status);
+	char shown[sizeof app->ftp_shown];
+	snprintf(shown, sizeof shown, "%d|%s|%s", status.running, status.state, status.address);
+	if (strcmp(shown, app->ftp_shown) != 0) {
+		snprintf(app->ftp_shown, sizeof app->ftp_shown, "%s", shown);
+		lm_settings_refresh(app);
+	}
+	char peer[24] = "";
+	const uint32_t logins = lm_ftp_logins(app->ftp, peer, sizeof peer);
+	if (logins > app->ftp_logins) {
+		char text[64];
+		snprintf(text, sizeof text, "FTP: %s logged in", peer);
+		lm_app_notify(app, text);
+	}
+	app->ftp_logins = logins;
 }
 
 int lm_settings_activate(lm_app *app, lm_page *page, const lm_item *item)
@@ -341,6 +400,13 @@ int lm_settings_activate(lm_app *app, lm_page *page, const lm_item *item)
 		return 1;
 	case LM_ACT_AREA:
 		open_page(app, item->arg);
+		return 1;
+	case LM_ACT_FTP_USER:
+		lm_app_ask_text(app, "FTP user", app->ftp_config.user, sizeof app->ftp_config.user, ftp_typed, 0, NULL);
+		return 1;
+	case LM_ACT_FTP_PASSWORD:
+		lm_app_ask_text(app, "FTP password", app->ftp_config.password, sizeof app->ftp_config.password, ftp_typed, 1,
+			NULL);
 		return 1;
 	case LM_ACT_GAMESHARE_NAME:
 		lm_app_ask_text(app, "Game Share name: how the other consoles see this one", app->gameshare_config.name,

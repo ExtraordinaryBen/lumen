@@ -68,7 +68,7 @@ anyone on the LAN with the token can replace Lumen: remove `dev.txt` when you're
 Lumen writes `lumen.log` beside `lumen.xex`. Send it back after a run, and `lumen.db` too if the library looks wrong.
 Each step below gives what the log or the screen should show. Run 1 to 10 on the first start, then 11 and 12.
 
-1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.3.8 on xbox360, from game:\`,
+1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.3.9 on xbox360, from game:\`,
    `lua: Lua 5.4.7 ready`, the two `rml: font ui/fonts/LatoLatin-...` lines and `ui: RmlUi 6.3, 1280x720`.
    From the second start on, the games come from `lumen.db` at once (`library: <n> games from lumen.db`), and with Scan
    for games at start on, or the game folders changed, are scanned again in the background
@@ -225,6 +225,19 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     With the network up, the CD's album and artist should replace "Music CD" within a few seconds, its cover the
     picture of a CD, and its tracks be named (the cdinfo plugin, from MusicBrainz). Then take the CD out while it
     plays: the music stops. Send the `cd:`, `disc:`, `music:` and `[cdinfo]` lines.
+18. **FTP.** (docs/FTP.md) Menu > Settings > FTP server, On: the log says `ftp: listening on ftp://<address>:21`, and
+    Settings shows the address and the login (xbox, xbox). From a PC on the LAN, `ftp <address>` or FileZilla: a
+    notification says `FTP: <PC's address> logged in`, and `/hdd`, `/usb0` and the other drives that are there list.
+    - Copy a few MB up to `/hdd/Games/ftptest` and back, and compare: the log has `ftp: ... received ...` with the
+      speed (the 100 Mbit port allows about 10 MB/s); then a game of a few GB, which should hold that speed to the end.
+    - Rename it, delete it, make and remove a folder. A name over 42 characters, or with a `?`, is refused (FATX).
+    - Copy a USB drive's file, and a file onto `/usb0` if one's there.
+    - Start a game during a copy: Lumen asks first, and on the second time the copy is cut and the log has
+      `ftp: stopped` before the launch.
+    - Change the user and password on Settings: the next login needs them. Try a wrong one: the log says
+      `gave a wrong login`.
+    - If a client connects but listings hang: active-mode clients need `getpeername`, and passive ones a port the
+      system gives; send the `ftp:` lines and the client's own log.
 
 ## Known gaps
 

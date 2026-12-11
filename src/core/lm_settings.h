@@ -20,6 +20,8 @@ typedef enum lm_setting_id {
 	/* What the main screen starts on: "favorites" (every game while there are none), "all", or every game of one kind
 	 * on this console: "god", "arcade", "xbox" or "folder". */
 	LM_SET_MAIN_SCREEN,
+	/* The FTP server (docs/FTP.md), for copying files to and from the console's drives over the LAN: "off" or "on". */
+	LM_SET_FTP,
 	LM_SETTING_COUNT,
 } lm_setting_id;
 
@@ -41,6 +43,8 @@ void lm_settings_open(struct lm_app *app);
 void lm_settings_refresh(struct lm_app *app);
 /* The plugins' menu entries for an area (an lm_area), added to page; how many. */
 size_t lm_settings_add_entries(struct lm_app *app, struct lm_page *page, int area);
+/* Once a frame: the FTP server's row on the Settings page brought up to date, and a notification for each login. */
+void lm_settings_poll(struct lm_app *app);
 /* An item of these pages chosen: 1 when it was one of theirs. */
 int lm_settings_activate(struct lm_app *app, struct lm_page *page, const struct lm_item *item);
 

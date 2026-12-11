@@ -44,3 +44,10 @@ scan = hdd:\Content\0000000000000000
 # Net Disc: the game folders' ISOs served to consoles' virtual disc drives (NetISO's protocol) while Game Share runs.
 # gameshare_netdisc = yes
 # gameshare_netdisc_port = 4323
+
+# The FTP server (docs/FTP.md), for copying files to and from the console's drives: on or off, set on Menu > Settings.
+# Its port, and the login, which Menu > Settings changes too (plain text: for a home network you trust).
+# ftp = off
+# ftp_port = 21
+# ftp_user = xbox
+# ftp_password = xbox
