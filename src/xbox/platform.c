@@ -20,8 +20,6 @@
 
 enum {
 	STICK_DEADZONE = 16000,
-	/* A trigger counts as pressed past this, of its 0 to 255. */
-	TRIGGER_THRESHOLD = 100,
 	CONTROLLERS = 4,
 };
 
@@ -456,6 +454,20 @@ int lm_text_answer(char *text, size_t text_bytes)
 
 /* Controllers: every one connected counts, the d-pad and the left stick both move. */
 
+void xbox_read_triggers(int *left, int *right)
+{
+	*left = *right = 0;
+	for (uint32_t user = 0; user < CONTROLLERS; user++) {
+		INPUT_STATE input = { 0 };
+		if (XamInputGetState(user, 0, &input) != ERROR_SUCCESS)
+			continue;
+		if (input.gamepad.left_trigger > *left)
+			*left = input.gamepad.left_trigger;
+		if (input.gamepad.right_trigger > *right)
+			*right = input.gamepad.right_trigger;
+	}
+}
+
 uint32_t xbox_read_buttons(void)
 {
 	static const struct {
@@ -483,10 +495,6 @@ uint32_t xbox_read_buttons(void)
 		for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
 			if (input.gamepad.buttons & map[i].pad)
 				buttons |= map[i].bit;
-		if (input.gamepad.left_trigger > TRIGGER_THRESHOLD)
-			buttons |= LM_IN_LT;
-		if (input.gamepad.right_trigger > TRIGGER_THRESHOLD)
-			buttons |= LM_IN_RT;
 		if (input.gamepad.thumb_ly > STICK_DEADZONE)
 			buttons |= LM_IN_UP;
 		if (input.gamepad.thumb_ly < -STICK_DEADZONE)

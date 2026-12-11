@@ -359,6 +359,9 @@ int main()
 	for (;;) {
 		const uint64_t start = now_us();
 		const uint64_t now_ms = lm_now_ms();
+		int left_trigger, right_trigger;
+		xbox_read_triggers(&left_trigger, &right_trigger);
+		lm_app_set_triggers(&app, left_trigger, right_trigger);
 		lm_app_frame(&app, now_ms, xbox_read_buttons());
 		shell.Update(now_ms);
 		const uint64_t updated = now_us();

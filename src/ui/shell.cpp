@@ -326,7 +326,7 @@ struct Shell::State {
 		const bool lists = page.kind == LM_PAGE_GAMES || page.kind == LM_PAGE_LIST || page.kind == LM_PAGE_BROWSE ||
 			page.kind == LM_PAGE_FILES;
 		if (lists && page.count >= LM_FAST_MIN_ITEMS)
-			hint("bumper", "LT RT", "fast");
+			hint("bumper", "LT RT", "scroll");
 		SetText("hints", rml);
 	}
 

@@ -11,6 +11,8 @@ extern "C" {
 
 /* Every connected controller's buttons as lm_input bits; the d-pad and the left stick both move. */
 uint32_t xbox_read_buttons(void);
+/* How far down the triggers are, each 0 to 255, the most of any controller's. */
+void xbox_read_triggers(int *left, int *right);
 
 #ifdef __cplusplus
 }

@@ -31,8 +31,7 @@ enum {
 	SLOW_FRAME_MS = 100,
 };
 
-static const uint32_t REPEATING =
-	LM_IN_UP | LM_IN_DOWN | LM_IN_LB | LM_IN_RB | LM_IN_LEFT | LM_IN_RIGHT | LM_IN_LT | LM_IN_RT;
+static const uint32_t REPEATING = LM_IN_UP | LM_IN_DOWN | LM_IN_LB | LM_IN_RB | LM_IN_LEFT | LM_IN_RIGHT;
 
 /* Pages */
 
@@ -255,6 +254,66 @@ static void move(lm_page *page, long by)
 	page->selected = (size_t)selected;
 }
 
+/* The triggers: LT scrolls up and RT down, by how far down they are. A touch past TRIGGER_PRESS moves one item, at
+ * once; held past TRIGGER_HOLD_MS it goes on, from TRIGGER_MIN_RATE items a second at the lightest to TRIGGER_MAX_RATE
+ * all the way down, the rate growing with the square of the depth, so the light range has fine control and the far end
+ * is fast. Let go below TRIGGER_RELEASE (lower than the press, so a trigger resting there doesn't flutter). Stops at the
+ * ends of the page, not round them as the d-pad does. */
+enum {
+	TRIGGER_PRESS = 30,
+	TRIGGER_RELEASE = 18,
+	TRIGGER_HOLD_MS = 350,
+	TRIGGER_MIN_RATE = 4,
+	TRIGGER_MAX_RATE = 90,
+};
+
+static void scroll_by(lm_page *page, long by)
+{
+	if (page->count == 0)
+		return;
+	long selected = (long)page->selected + by;
+	selected = selected < 0 ? 0 : selected >= (long)page->count ? (long)page->count - 1 : selected;
+	page->selected = (size_t)selected;
+}
+
+static void trigger_scroll(lm_app *app, uint64_t now_ms)
+{
+	/* The deeper trigger, as down if both are; the direction it had counts as pressed until it's let go. */
+	const int dir = app->trigger[1] > app->trigger[0] ? 1 : -1;
+	const int depth = app->trigger[dir == 1 ? 1 : 0];
+	const int limit = app->scroll_dir == dir ? TRIGGER_RELEASE : TRIGGER_PRESS;
+	lm_page *page = lm_app_top(app);
+	if (depth < limit || page == NULL) {
+		app->scroll_dir = 0;
+		return;
+	}
+	if (app->scroll_dir != dir) {
+		app->scroll_dir = dir;
+		app->scroll_since_ms = app->scroll_last_ms = now_ms;
+		app->scroll_owed = 0;
+		scroll_by(page, dir);
+		return;
+	}
+	const uint64_t since = now_ms - app->scroll_last_ms;
+	app->scroll_last_ms = now_ms;
+	if (now_ms - app->scroll_since_ms < TRIGGER_HOLD_MS)
+		return;
+	/* Items a second, in thousandths, from how far down: 0 at the press, 1000 all the way. */
+	const uint64_t t = depth <= TRIGGER_PRESS ? 0 : (uint64_t)(depth - TRIGGER_PRESS) * 1000 / (255 - TRIGGER_PRESS);
+	const uint64_t rate = (uint64_t)TRIGGER_MIN_RATE * 1000 + (uint64_t)(TRIGGER_MAX_RATE - TRIGGER_MIN_RATE) * t * t / 1000;
+	app->scroll_owed += (uint32_t)(rate * since / 1000);
+	const long steps = (long)(app->scroll_owed / 1000);
+	app->scroll_owed %= 1000;
+	if (steps)
+		scroll_by(page, dir * steps);
+}
+
+void lm_app_set_triggers(lm_app *app, int left, int right)
+{
+	app->trigger[0] = left < 0 ? 0 : left > 255 ? 255 : left;
+	app->trigger[1] = right < 0 ? 0 : right > 255 ? 255 : right;
+}
+
 static void handle(lm_app *app, uint32_t pressed)
 {
 	lm_page *page = lm_app_top(app);
@@ -278,11 +337,6 @@ static void handle(lm_app *app, uint32_t pressed)
 		move(page, -LM_PAGE_STEP);
 	if (pressed & LM_IN_RB)
 		move(page, LM_PAGE_STEP);
-	/* The triggers scroll fast, a few screens at a time, held to keep going. */
-	if (pressed & LM_IN_LT)
-		move(page, row ? -LM_FAST_COVERS : -LM_FAST_STEP);
-	if (pressed & LM_IN_RT)
-		move(page, row ? LM_FAST_COVERS : LM_FAST_STEP);
 	if (pressed & LM_IN_A)
 		activate(app, page);
 	else if (pressed & LM_IN_B) {
@@ -579,6 +633,7 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 	/* While text is asked for, the platform's keyboard has the controller; buttons held then don't press after. */
 	if (poll_ask(app)) {
 		app->held = buttons;
+		app->scroll_dir = 0;
 		if (app->lua)
 			lm_lua_tick(app->lua);
 		return;
@@ -594,6 +649,7 @@ void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons)
 	app->held = buttons;
 	/* Each part's time, for a frame slow enough to log. */
 	uint64_t mark = lm_now_ms(), took[6];
+	trigger_scroll(app, now_ms);
 	handle(app, pressed);
 	took[0] = lm_now_ms() - mark, mark += took[0];
 	lm_games_poll(app);

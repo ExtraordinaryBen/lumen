@@ -68,7 +68,7 @@ anyone on the LAN with the token can replace Lumen: remove `dev.txt` when you're
 Lumen writes `lumen.log` beside `lumen.xex`. Send it back after a run, and `lumen.db` too if the library looks wrong.
 Each step below gives what the log or the screen should show. Run 1 to 10 on the first start, then 11 and 12.
 
-1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.3.6 on xbox360, from game:\`,
+1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.3.7 on xbox360, from game:\`,
    `lua: Lua 5.4.7 ready`, the two `rml: font ui/fonts/LatoLatin-...` lines and `ui: RmlUi 6.3, 1280x720`.
    From the second start on, the games come from `lumen.db` at once (`library: <n> games from lumen.db`), and with Scan
    for games at start on, or the game folders changed, are scanned again in the background
@@ -116,8 +116,9 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
      `config: <key> = <value>` for each; on the next start the games show as you set it.
 5. **Covers.** Set Games show as to Covers in Menu > Games: the games show as covers, left and right moving along them.
    X makes a game a favorite; LB and RB go through the favorites, every game and each kind. Y on a game opens its
-   page: Start, Favorite, Open its folder, and what it is. LT and RT scroll fast, ten covers at a time (thirty rows
-   in a list), and keep going while held; try them in a long list such as Files on the hard drive.
+   page: Start, Favorite, Open its folder, and what it is. LT and RT scroll by how far down you press: a light tap
+   is one item, held a moment it goes on slowly, and the further down, the faster (about 90 items a second all the way);
+   try them in a long list such as Files on the hard drive, and say if the pace feels wrong at either end.
    A game with `cover.png` in its folder, or `covers\<title ID>.png` in Lumen's folder, shows it; the others show a
    card with their name (and their icon, for homebrew whose `.xex` has one). The log has a `ui: <folder>: ...` line
    per game saying where its cover came from. Scrolling through a long list should stay smooth.

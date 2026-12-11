@@ -16,7 +16,7 @@
  * and those it leads to); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
  * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
-#define LM_VERSION "0.3.6"
+#define LM_VERSION "0.3.7"
 
 enum {
 	LM_LABEL_BYTES = 128,
@@ -27,9 +27,7 @@ enum {
 	LM_TOAST_MS = 4000,
 	/* How far LB and RB move, and left and right in a list. */
 	LM_PAGE_STEP = 8,
-	/* How far the triggers move: in a list, and along the covers; the lists LM_FAST_MIN_ITEMS long or more show the hint. */
-	LM_FAST_STEP = 30,
-	LM_FAST_COVERS = 10,
+	/* The lists this long or longer show the triggers' hint. */
 	LM_FAST_MIN_ITEMS = 20,
 	/* The games' categories besides the kinds of game: the games on the network (Game Share), after the kinds; and the
 	 * favorites, before every game. */
@@ -50,9 +48,6 @@ typedef enum lm_input {
 	LM_IN_BACK = 1 << 9,
 	LM_IN_LB = 1 << 10,
 	LM_IN_RB = 1 << 11,
-	/* The triggers, down past their threshold: fast scrolling through lists. */
-	LM_IN_LT = 1 << 12,
-	LM_IN_RT = 1 << 13,
 } lm_input;
 
 typedef enum lm_action {
@@ -348,6 +343,13 @@ typedef struct lm_app {
 	/* A game asked for during a download, which stops it: started if it's asked for again before then. */
 	char confirm_launch[LM_PATH_BYTES];
 	uint64_t confirm_until_ms;
+	/* The triggers' depths (lm_app_set_triggers), and their scrolling: which way (-1 up, 1 down, 0 none), when it began
+	 * and was last stepped, and the fraction of an item owed, in thousandths. */
+	int trigger[2];
+	int scroll_dir;
+	uint64_t scroll_since_ms;
+	uint64_t scroll_last_ms;
+	uint32_t scroll_owed;
 	/* Text being asked for: until it's given, the buttons do nothing. */
 	struct {
 		int active;
@@ -362,6 +364,9 @@ typedef struct lm_app {
 int lm_app_init(lm_app *app, const char *base);
 /* One frame: buttons is the lm_input bits held now; the app works out presses and repeats itself. */
 void lm_app_frame(lm_app *app, uint64_t now_ms, uint32_t buttons);
+/* How far down the triggers are, each 0 to 255, for the frame to come: they scroll the page, a light touch one item and
+ * the further down, the faster (lm_app.c, "The triggers"). Called before lm_app_frame; not calling it leaves them up. */
+void lm_app_set_triggers(lm_app *app, int left, int right);
 void lm_app_free(lm_app *app);
 
 /* For lm_lua.c and tests. */

@@ -1380,7 +1380,8 @@ runpd start pick:Plugins pick:"Manage plugins" pick:"Reload plugins" screen
 check "Reload plugins loads them again from their files, and says so" bash -c "grep -qF 'plugins: reloading' '$WORK/out' && grep -qF '[e_store] loads 7' '$WORK/out' && grep -qF 'notify: Plugins reloaded: 2' '$WORK/out'"
 check "the Plugins page is filled again after, without RmlUi's complaints" bash -c "grep -qE '^\|> Reload plugins +2 plugins' '$WORK/out' && ! grep -qE 'rml: (warning|error)' '$WORK/out'"
 
-# The triggers scroll fast: LT and RT move 30 rows of a list (10 covers), stopping at the ends; held, they repeat.
+# The triggers scroll by how far down they are (lt:<n> and rt:<n>, of 255, held until said otherwise): a light tap is one
+# item, held a little longer goes on, slowly when it's light and quickly when it's far down.
 TR="$WORK/triggers"
 mkdir -p "$TR/plugins/long"
 cp -r "$DIST/lib" "$DIST/ui" "$TR/"
@@ -1393,11 +1394,29 @@ lumen.menu("Long", function()
 	lumen.page({ title = "Long", items = items })
 end)
 EOF
-HOST_BASE="$TR" runlib_base start pick:Plugins pick:Long rt screen rt screen lt screen
-check "RT moves down 30 rows, and again" bash -c "grep -qE '^\\|> Item 31 *\$' '$WORK/out' && grep -qE '^\\|> Item 61 *\$' '$WORK/out'"
-check "LT moves back up 30" bash -c "[ \$(grep -cE '^\\|> Item 31 *\$' '$WORK/out') = 2 ]"
-HOST_BASE="$TR" runlib_base start pick:Plugins pick:Long rt rt rt rt screen lt lt lt lt lt screen
-check "they stop at the ends of the list" bash -c "grep -qE '^\\|> Item 100 *\$' '$WORK/out' && grep -qE '^\\|> Item 1 *\$' '$WORK/out'"
+runtr() { HOST_BASE="$TR" runlib_base start pick:Plugins pick:Long "$@"; }
+# The item selected when the last screen was printed.
+item_at() { grep -oE '^\|> Item [0-9]+' "$WORK/out" | tail -1 | grep -oE '[0-9]+$'; }
+item_between() { local n; n=$(item_at); [ -n "$n" ] && [ "$n" -ge "$1" ] && [ "$n" -le "$2" ]; }
+runtr rt:60 wait:100 rt:0 wait:100 screen
+check "a light tap on RT moves one item" bash -c "grep -qE '^\\|> Item 2 *\$' '$WORK/out'"
+runtr rt:20 wait:500 rt:0 screen
+check "a trigger barely touched does nothing" bash -c "grep -qE '^\\|> Item 1 *\$' '$WORK/out'"
+runtr rt:60 wait:300 rt:0 screen
+check "and held under a third of a second, it's still one item" bash -c "grep -qE '^\\|> Item 2 *\$' '$WORK/out'"
+runtr rt:60 wait:1350 rt:0 screen
+check "held lightly for a second it goes on slowly" item_between 4 12
+runtr rt:140 wait:1350 rt:0 screen
+check "halfway down it goes faster" item_between 18 34
+runtr rt:255 wait:1350 rt:0 screen
+check "all the way down it goes fastest" item_between 70 100
+runtr rt:255 wait:3000 rt:0 screen lt:60 wait:100 lt:0 screen
+check "it stops at the end of the list, and doesn't go round" bash -c "grep -qE '^\\|> Item 100 *\$' '$WORK/out'"
+check "LT then moves up one for a tap" bash -c "[ \$(grep -cE '^\\|> Item 99 *\$' '$WORK/out') = 1 ]"
+runtr rt:255 wait:3000 rt:0 lt:255 wait:3500 lt:0 screen
+check "LT held all the way down goes back to the first item and stops" bash -c "grep -qE '^\\|> Item 1 *\$' '$WORK/out'"
+runtr rt:200 wait:400 rt:100 wait:200 rt:0 screen
+check "easing off a trigger slows it, without letting go" bash -c "grep -qE '^\\|> Item [0-9]+ *\$' '$WORK/out'"
 
 # Pictures on a plugin's page: beside the list, the selected item's image, else the page's; none on a page without.
 PIC="$WORK/pictures"

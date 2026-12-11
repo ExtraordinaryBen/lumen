@@ -47,7 +47,7 @@ docs/THEMES.md has the classes the shell sets, the palette, and changing the loo
 | `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |
 | `cover-title`, `cover-count` | the selected game's name, and "6 of 16" |
 | `hints` | `span.button.<a|b|x|y|bumper|start>` and what each does on this page; the first also has `first` |
-| `version` | "Lumen 0.3.6" |
+| `version` | "Lumen 0.3.7" |
 | `toasts` | a `div.toast` per notification showing, oldest first |
 
 The cover row's overflow must stay hidden: the shell scrolls it itself, easing the selected cover to the middle.
@@ -62,7 +62,7 @@ back from a game finds it where it was; `lumen.db` keeps which it was.
 | Button | |
 | --- | --- |
 | Left, right | along the covers (in a list: up and down, and left and right eight at a time) |
-| LT, RT | fast: ten covers along, or thirty rows of a list, up or down; held, they repeat (a trigger counts past about 40% down) |
+| LT, RT | scroll up or down by how far down the trigger is: a light touch moves one item, and held a moment longer it goes on, slowly when it's light and faster the further down, up to about 90 items a second all the way (the speed grows with the square of the depth, so there's fine control at the light end). Easing off slows it. Stops at the ends |
 | A | start the game |
 | X | make it a favorite, or no longer one; favorites are kept in `lumen.db` |
 | Y | the game's page: Start, Favorite, Open its folder, plugins' actions for it, and what it is |
@@ -86,7 +86,7 @@ too, on every page, beside the clock. When it's done, the row is the game.
 | --- | --- |
 | D-pad or left stick | move; left and right go eight rows |
 | LB, RB | eight up or down |
-| LT, RT | thirty up or down, to the first or last row at the ends; held, they repeat. Lists of twenty rows or more show "LT RT fast" with the button hints |
+| LT, RT | scroll by how far down they are (above); lists of twenty rows or more show "LT RT scroll" with the button hints |
 | A | choose |
 | B | back |
 | X | adding folders and in Files: mark; in the text editor: save |

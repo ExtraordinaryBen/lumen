@@ -31,8 +31,8 @@ constexpr int WIDTH = 1280;
 constexpr int HEIGHT = 720;
 // How far a stick goes before it counts as the D-pad, of 32767.
 constexpr int STICK = 16000;
-// A trigger counts as pressed past this, of its 0 to 32767.
-constexpr int TRIGGER = 12000;
+// The keyboard's Z and C, as triggers, are this far down, of 0 to 255: a medium pace.
+constexpr int KEY_TRIGGER = 128;
 
 uint64_t now_us()
 {
@@ -58,7 +58,7 @@ uint32_t read_keyboard()
 		{ SDL_SCANCODE_X, LM_IN_X }, { SDL_SCANCODE_V, LM_IN_Y }, { SDL_SCANCODE_TAB, LM_IN_START },
 		{ SDL_SCANCODE_M, LM_IN_BACK },
 		{ SDL_SCANCODE_Q, LM_IN_LB }, { SDL_SCANCODE_PAGEUP, LM_IN_LB }, { SDL_SCANCODE_E, LM_IN_RB },
-		{ SDL_SCANCODE_PAGEDOWN, LM_IN_RB }, { SDL_SCANCODE_Z, LM_IN_LT }, { SDL_SCANCODE_C, LM_IN_RT },
+		{ SDL_SCANCODE_PAGEDOWN, LM_IN_RB },
 	};
 	const bool* state = SDL_GetKeyboardState(nullptr);
 	uint32_t buttons = 0;
@@ -87,10 +87,6 @@ uint32_t read_gamepad(SDL_Gamepad* pad)
 	for (const auto& entry : buttons_map)
 		if (SDL_GetGamepadButton(pad, entry.button))
 			buttons |= entry.bit;
-	if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > TRIGGER)
-		buttons |= LM_IN_LT;
-	if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > TRIGGER)
-		buttons |= LM_IN_RT;
 	const int x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
 	const int y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
 	if (x < -STICK)
@@ -286,6 +282,14 @@ int main(int argc, char** argv)
 					keys_quiet = keys != 0;
 					keys = 0;
 				}
+				// Triggers: a gamepad's, from 0 to 32767, or the keyboard's Z (up) and C (down).
+				int left = pad ? SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) / 129 : 0;
+				int right = pad ? SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) / 129 : 0;
+				if (!typing && SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_Z])
+					left = KEY_TRIGGER;
+				if (!typing && SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_C])
+					right = KEY_TRIGGER;
+				lm_app_set_triggers(&app, left, right);
 				lm_app_frame(&app, host_now_ms, keys | read_gamepad(pad));
 				shell.Update(host_now_ms);
 				const uint64_t updated = now_us();

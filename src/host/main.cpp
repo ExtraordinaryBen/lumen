@@ -1,10 +1,11 @@
 // lumen_host: Lumen's core on a PC without a window, for tests and for writing plugins. It runs a script of button
 // presses and waits against a simulated clock:
 //   lumen_host --base <folder> [--lua <code>] <step>...
-// Steps: up, down, left, right, a, b, x, y, lb, rb, lt, rt, start, back (a press, then a frame); wait:<ms> (frames of 16 ms
+// Steps: up, down, left, right, a, b, x, y, lb, rb, start, back (a press, then a frame); wait:<ms> (frames of 16 ms
 // until that much time has passed); real:<ms> (frames for that long by the PC's clock, a frame each 16 ms of it, for
 // what waits on the network); type:<text> and type-cancel (answer the question Lumen is asking for text, as the
-// console's keyboard would); pick:<label> and select:<label> (the top page's item with that label, else the first whose
+// console's keyboard would); lt:<n> and rt:<n> (a trigger held n of 255 down until the next such step; 0 lets go);
+// pick:<label> and select:<label> (the top page's item with that label, else the first whose
 // label starts with it, selected, and with pick: chosen, as A does; no such item ends the script); guide-open and
 // guide-close (as if the Guide opened or closed); screen (prints the top page as text: the open pages' titles, its rows
 // with '>' at the selected one, and the notifications showing); shot:<file.png> (the UI drawn in software, saved); and
@@ -53,9 +54,13 @@ struct Ui {
 };
 std::unique_ptr<Ui> ui;
 
+// How far down the triggers are held, 0 to 255, by the steps lt:<n> and rt:<n>, until they say otherwise.
+int held_triggers[2];
+
 void frame(uint32_t buttons)
 {
 	host_now_ms += FRAME_MS;
+	lm_app_set_triggers(&app, held_triggers[0], held_triggers[1]);
 	lm_app_frame(&app, host_now_ms, buttons);
 	if (ui) {
 		ui->shell.Update(host_now_ms);
@@ -90,7 +95,7 @@ uint32_t button_of(const char* name)
 	} buttons[] = {
 		{ "up", LM_IN_UP }, { "down", LM_IN_DOWN }, { "left", LM_IN_LEFT }, { "right", LM_IN_RIGHT },
 		{ "a", LM_IN_A }, { "b", LM_IN_B }, { "x", LM_IN_X }, { "y", LM_IN_Y }, { "lb", LM_IN_LB },
-		{ "rb", LM_IN_RB }, { "lt", LM_IN_LT }, { "rt", LM_IN_RT }, { "start", LM_IN_START }, { "back", LM_IN_BACK },
+		{ "rb", LM_IN_RB }, { "start", LM_IN_START }, { "back", LM_IN_BACK },
 	};
 	for (const auto& entry : buttons)
 		if (strcmp(name, entry.name) == 0)
@@ -182,6 +187,10 @@ int main(int argc, char** argv)
 				continue;
 			ui->Draw();
 			printf("pixel %d,%d = %08X\n", x, y, ui->render.Pixel(x, y));
+		} else if (strncmp(step, "lt:", 3) == 0 || strncmp(step, "rt:", 3) == 0) {
+			// The trigger held that far down (0 to 255; 0 lets go) for the frames after.
+			held_triggers[step[0] == 'r'] = atoi(step + 3);
+			frame(0);
 		} else if (strncmp(step, "pick:", 5) == 0 || strncmp(step, "select:", 7) == 0) {
 			// The top page's item labelled so (else the first whose label starts so) selected, and with pick: chosen,
 			// so the tests name what they go to rather than count rows to it.
