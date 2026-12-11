@@ -93,8 +93,9 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
      starting again), the downloads still to do kept in `lumen.db`; a queue of downloads (Download next, listed on the
      Download page, `/api/queue`); the name and download folder set in Settings; On the network saying when no other
      console can be seen.
-   - Later: Net Disc's other half, Lumen's own virtual disc drive (an xsdk plugin taking over `\Device\Cdrom0`);
-     extracted folders served as discs.
+   - Paused (2026-12-10): Net Disc's other half, Lumen's own virtual disc drive (an xsdk plugin taking over
+     `\Device\Cdrom0`), Lumen's "Play over the network", and extracted folders served as discs. What's done, what's
+     needed and the first step: docs/research.md, "Where it stands".
 6. **Music**: a music player for albums ripped to the hard drive or USB and for music CDs, with a visualizer of
    Lumen's own (docs/MUSIC.md). Done on a PC, console run pending:
    - albums from the music folders (MP3, FLAC, OGG, WAV), played on a thread of their own, Now Playing with pause,

@@ -206,6 +206,34 @@ What follows: the console needs a **system DLL** that stays loaded through the g
   (`plugins/exfat/kernel_seam.md`) has mapped the kernel's devices, drivers and requests already; the rest may be an
   xsdk milestone, drafted as plugins' exports was.
 
+### Where it stands (2026-12-10): paused
+
+**Done: the server half.** Game Share's node serves the ISOs in every shared game folder (and folders in them, three
+deep) over ISVR on TCP 4323: a console while it sits in Lumen, and `agsd` on a PC or NAS all the time (`--share`,
+`--netdisc-port 0` to turn it off). As the protocol is NetISO's, NetISO.xex and NetDisc360 play from it today, given
+the server's address. `tests/gameshare/netdisc.sh` speaks it as a drive does, and a host test has Lumen serving an
+ISO. Not yet tried on a console: the log should say `gameshare: net disc: serving 1 ISO(s) on tcp 4323`, and
+NetDisc360 on another console play from it.
+
+**Still needed, in order:**
+
+1. **Lumen's own virtual disc drive**, the console's half, and most of the work: a system DLL (an xsdk plugin,
+   DashLaunch-loaded) that stays loaded through the game. It takes over `\Device\Cdrom0` while a network disc is in
+   and passes the drive's own through otherwise; keeps several reads in flight with read-ahead (NetISO's one 4 KB read
+   at a time gets ~7 MB/s, NetDisc360's ~12 MB/s on the built-in port); fakes the tray (`HalSendSMCMessage`),
+   answers `XeKeysGetMediaID` from the image's security sector, handles disc swaps; makes a control device for Lumen
+   to ask for a disc by name; and never unloads itself (NetISO's `XamAppUnloadSelf` leaves the Guide dead). Unproven
+   with xsdk: taking over `Cdrom0`'s dispatch from a plugin, the import and export redirects, starting a game from it;
+   probably an xsdk milestone first, drafted as plugins' exports was (docs/xsdk-plugin-exports.md), building on the
+   exFAT work's map of the kernel's devices (`plugins/exfat/kernel_seam.md`).
+2. **Lumen's side**, once the drive exists: "Play over the network" on a network game's page beside "Download to this
+   console"; Lumen asks the drive for the disc, then starts `dvd:\default.xex`.
+3. **More than ISOs**: extracted folders as a disc built on the fly, then Games on Demand packages (NetDisc360 does
+   both; its docs/how-it-works.md is the guide).
+
+**First step when it's taken up again:** a small proof on the console, an xsdk plugin that takes over
+`\Device\Cdrom0` and answers its reads from memory. Until then, NetDisc360 is the drive and Lumen or `agsd` the server.
+
 ### A console playing and serving at once: no
 
 Two consoles running Lumen, Halo: Combat Evolved on the first only, both to play it over system link: could the
