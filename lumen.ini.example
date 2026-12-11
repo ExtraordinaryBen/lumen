@@ -3,7 +3,7 @@
 # Folders to look for games in, one per line. In each, a folder holding a default.xex is a game, and so is a Games on
 # Demand, arcade or original Xbox package laid out as <title ID>\<type>\<file>, there or in a folder in it. With no
 # scan lines, Lumen looks in hdd:\Games, hdd:\Apps, hdd:\Content\0000000000000000, usb0:\Games and usb1:\Games;
-# "scan =" alone means none. System > Game folders changes these lines on screen, leaving the rest of the file.
+# "scan =" alone means none. Menu > Games > Game folders changes these lines on screen, leaving the rest of the file.
 scan = hdd:\Games
 scan = hdd:\Apps
 scan = hdd:\Content\0000000000000000
@@ -14,7 +14,7 @@ scan = hdd:\Content\0000000000000000
 # hdd:\Music, usb0:\Music and usb1:\Music; "music =" alone means none. Music > Music folders changes them.
 # music = hdd:\Music
 
-# The Settings page changes these, and adds them when they aren't here.
+# The Menu's pages change these (Games, Game Share, Settings), and add them when they aren't here.
 # How the games page starts: list or covers (Y switches).
 # games_view = list
 # The clock: 24h or 12h.
@@ -28,13 +28,13 @@ scan = hdd:\Content\0000000000000000
 # What the main screen starts on: favorites (all games while there are none), all, or all of one kind of game on this
 # console: god, arcade, xbox or folder.
 # main_screen = favorites
-# The theme (Settings > Theme): a colour changed from the look's, one line each, as the variable and #rrggbbaa
+# The theme (Menu > Settings > Theme): a colour changed from the look's, one line each, as the variable and #rrggbbaa
 # (docs/THEMES.md); "theme =" alone for none.
 # theme = accent #ff7a45ff
 
 # Game Share's other lines. How the other consoles see this one ("Xbox 360 (<the last number of its address>)" when
 # unset) and where downloaded folder games go (the first game folder that's there when unset; every game folder is
-# shared, and content packages download into hdd:\Content\0000000000000000), both also set in Settings while Game
+# shared, and content packages download into hdd:\Content\0000000000000000), both also set on Menu > Game Share while Game
 # Share is on; and, which only lumen.ini sets, the ports (discovery on it, transfers on the next, the control API on the one after, loopback
 # only), and consoles to announce to directly, for a LAN that drops broadcasts, as an address and its port.
 # gameshare_name = Living room

@@ -1,4 +1,4 @@
--- netcheck: LuaSocket and lumen.http on the console. "Network check" in Settings runs each check in a task, showing
+-- netcheck: LuaSocket and lumen.http on the console. "Network check" in Menu > System runs each check in a task, showing
 -- the results as they come and logging PASS or FAIL lines, so the log alone says what works. Nothing runs at
 -- start-up: the checks block for up to a few seconds each (the HTTPS one most), which held up Lumen's first frames.
 
@@ -161,7 +161,7 @@ function run_all()
 	refresh()
 end
 
-lumen.about({ description = "Checks that sockets, DNS and HTTPS work on this console, from Settings > Network check", version = lumen.version, author = "Lumen" })
+lumen.about({ description = "Checks that sockets, DNS and HTTPS work on this console, from Menu > System > Network check", version = lumen.version, author = "Lumen" })
 
 -- Opened the first time, the checks run; after that the page shows the last results, with a line to run them again.
 lumen.menu("Network check", function()
@@ -170,4 +170,4 @@ lumen.menu("Network check", function()
 	if not running and #results == 0 then
 		lumen.spawn(run_all)
 	end
-end)
+end, { area = "system" })

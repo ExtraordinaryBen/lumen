@@ -366,7 +366,7 @@ static void download_finished(lm_app *app, const lm_gameshare_download *d)
 			if (strlen(name) == 8 && strncmp(name, "000", 3) == 0 && lm_path_parent(up, folder, sizeof folder, NULL, 0) != 0)
 				snprintf(folder, sizeof folder, "%s", up);
 		}
-		snprintf(text, sizeof text, "%s downloaded: add %s in System > Game folders to see it", title, folder);
+		snprintf(text, sizeof text, "%s downloaded: add %s in Menu > Games > Game folders to see it", title, folder);
 	}
 	lm_log("gameshare: %s, %s", text, listed ? "on the games" : "not in a game folder");
 	lm_app_notify(app, text);

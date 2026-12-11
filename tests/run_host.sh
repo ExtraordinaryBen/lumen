@@ -125,9 +125,9 @@ EOF
 
 if part main; then
 
-# The main screen is the games: every one, as there are no favorites yet, as a list. Start opens Settings: Test page,
-# Sticky, Broken, Loop (the plugins' entries), Files, Plugins, System, Scan for games, Game folders, Games show as,
-# Clock, Scan for games at start, Exit.
+# The main screen is the games: every one, as there are no favorites yet, as a list. Start opens the Menu: Games,
+# Music, Game Share, Files, Plugins (the plugins' entries: Test page, Sticky, Broken, Loop; then Manage plugins),
+# Settings, System, Exit. The runs go to things by their labels (pick:), not by counting rows.
 
 run screen
 check "games found, a folder without default.xex left out" has "library: $WORK/base/games: 2 games"
@@ -137,9 +137,10 @@ check "lumen.sleep outside a task fails clearly" has "sleep outside a task: fals
 check "lumen.join uses the platform separator" has "join a/b/c"
 check "a plugin's globals stay in its own environment" has "env nil"
 check "games are sorted ignoring case" bash -c "[ \$(grep -n 'alpha' '$WORK/out' | head -1 | cut -d: -f1) -lt \$(grep -n 'Zeta' '$WORK/out' | head -1 | cut -d: -f1) ]"
-run start screen
-check "Start opens Settings, the plugins' entries first" bash -c "grep -qx '|All games > Settings' '$WORK/out' && grep -qE '^\|> Test page' '$WORK/out' && grep -q 'Sticky' '$WORK/out' && grep -q 'Broken' '$WORK/out'"
-check "and Files, Plugins, System, the settings and Exit with them" bash -c "grep -qE '^\|  Files' '$WORK/out' && grep -qE '^\|  Plugins +4' '$WORK/out' && grep -qE '^\|  Scan for games +2 games' '$WORK/out' && grep -qF 'Exit to the Xbox dashboard' '$WORK/out'"
+run start screen pick:Games screen b pick:Plugins screen
+check "Start opens the Menu, an area a row, then Exit" bash -c "grep -qx '|All games > Menu' '$WORK/out' && grep -qE '^\|> Games +2 games' '$WORK/out' && grep -qE '^\|  Music' '$WORK/out' && grep -qE '^\|  Game Share +Off' '$WORK/out' && grep -qE '^\|  Files' '$WORK/out' && grep -qE '^\|  Plugins +4' '$WORK/out' && grep -qE '^\|  Settings' '$WORK/out' && grep -qE '^\|  System' '$WORK/out' && grep -qF 'Exit to the Xbox dashboard' '$WORK/out'"
+check "Games has scanning, the folders and the games' settings" bash -c "grep -qx '|All games > Menu > Games' '$WORK/out' && grep -qE '^\|> Scan for games +2 games' '$WORK/out' && grep -qE 'Game folders +1 folder' '$WORK/out' && grep -qE 'Main screen shows +Favorites' '$WORK/out'"
+check "Plugins has the plugins' entries, then Manage plugins" bash -c "grep -qx '|All games > Menu > Plugins' '$WORK/out' && grep -qE '^\|> Test page' '$WORK/out' && grep -q 'Sticky' '$WORK/out' && grep -q 'Broken' '$WORK/out' && grep -qE 'Manage plugins +4 plugins' '$WORK/out'"
 run down a
 check "A on a game launches its default.xex" has "launched: $WORK/base/games/Zeta/default.xex"
 run screen
@@ -177,32 +178,32 @@ check "showing the game's files" last_screen_has default.xex
 run y a
 check "Start starts it" has "launched: $WORK/base/games/alpha/default.xex"
 
-run start a screen a wait:10 screen
+run start pick:Plugins pick:"Test page" screen a wait:10 screen
 check "a plugin page opens with its items" bash -c "grep -q 'Test 1' '$WORK/out' && grep -q 'First' '$WORK/out' && grep -q 'one' '$WORK/out'"
 check "an item's action runs" has "chose First"
-run start a down down down a screen
+run start pick:Plugins pick:"Test page" pick:Rename screen
 check "set_title renames the open page" last_screen_has "Renamed"
-run start a down down a screen
-check "page:close() takes the page off" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -qx '|All games > Settings'"
-run start a b screen
+run start pick:Plugins pick:"Test page" pick:"Close me" screen
+check "page:close() takes the page off" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -qx '|All games > Menu > Plugins'"
+run start pick:Plugins pick:"Test page" b screen
 check "on_back runs" has "back pressed"
-check "B closes the page" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -qx '|All games > Settings'"
-run start down a b screen
+check "B closes the page" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -qx '|All games > Menu > Plugins'"
+run start pick:Plugins pick:Sticky b screen
 check "on_back returning true keeps the page" bash -c "grep -q 'staying' '$WORK/out'"
 check "the kept page is still on top" last_screen_has "Sticky"
-run start a down down down down a wait:400
+run start pick:Plugins pick:"Test page" pick:Later wait:400
 check "lumen.after waits" lacks "later fired"
-run start a down down down down a wait:600
+run start pick:Plugins pick:"Test page" pick:Later wait:600
 check "lumen.after fires" has "later fired"
 run wait:200
 check "a task sleeps, wakes, and finishes" bash -c "grep -q 'task woke' '$WORK/out' && grep -q 'task done' '$WORK/out'"
 
-run start down down a screen
+run start pick:Plugins pick:Broken screen
 check "an error in a menu action is reported with the plugin's name" has "plugin b_broken: error:"
 check "the error shows on screen" last_screen_has "boom from the menu"
-run start down down down a screen
+run start pick:Plugins pick:Loop screen
 check "a menu action stuck in a loop is stopped" has "plugin c_loop: error:"
-check "the dashboard keeps running after the loop is stopped" last_screen_has "Settings"
+check "the dashboard keeps running after the loop is stopped" last_screen_has "Manage plugins"
 mkdir -p "$WORK/loop/plugins/e_task"
 cp -r "$DIST/lib" "$WORK/loop/"
 cat >"$WORK/loop/plugins/e_task/main.lua" <<'EOF'
@@ -211,13 +212,13 @@ EOF
 "$HOST" --base "$WORK/loop" wait:500 >"$WORK/out" 2>&1
 check "a task stuck in a loop is stopped" bash -c "grep -q 'ran too long' '$WORK/out'"
 
-# Games show as Covers (Settings): left and right move along the row, up and down don't; it's set back to List after.
-run start down down down down down down down down down a b screen right screen down screen start down down down down down down down down down a
+# Games show as Covers (Menu > Games): left and right move along the row, up and down don't; it's set back to List after.
+run start pick:Games pick:"Games show as" b b screen right screen down screen start pick:Games pick:"Games show as"
 check "Games show as Covers shows the main screen as covers" has "|All games [covers]"
 check "right moves along the covers" bash -c "grep -E '^\|> Zeta' '$WORK/out' | head -1 | grep -q Zeta"
 check "down doesn't move in the covers" bash -c "[ \$(grep -cE '^\|> Zeta' '$WORK/out') -eq 2 ]"
-run start down down down down down down down a b screen
-check "Scan for games, in Settings, scans them again" bash -c "grep -qF 'notify: 2 games found' '$WORK/out'"
+run start pick:Games pick:"Scan for games" b screen
+check "Scan for games, in Menu > Games, scans them again" bash -c "grep -qF 'notify: 2 games found' '$WORK/out'"
 
 # The UI, drawn in software: it starts, draws the selected row in the accent, shows covers, and leaves nothing.
 run wait:300 pixel:600,140 pixel:5,5 pixel:70,64 shot:"$WORK/home.png"
@@ -259,10 +260,10 @@ run real:600 pixel:1,1
 check "a cover whose image is gone is removed from the cache" bash -c "grep -qE 'covers.: 1 cover whose image is gone removed' '$WORK/out'"
 mv "$WORK/alpha-cover.png" "$WORK/base/games/alpha/cover.png"
 rm "$WORK/base/lumen.ini"
-run start a a wait:300 shot:"$WORK/plugin.png"
+run start pick:Plugins pick:"Test page" a wait:300 shot:"$WORK/plugin.png"
 check "a plugin page with a notification draws without errors" bash -c "test -s '$WORK/plugin.png' && ! grep -qE 'rml: (error|warning)' '$WORK/out'"
 
-run start down down down down down a screen
+run start pick:Plugins pick:"Manage plugins" screen
 check "the plugins page shows each plugin's state" bash -c "grep -q 'd_syntax' '$WORK/out' && grep -q 'loaded' '$WORK/out'"
 
 
@@ -300,10 +301,10 @@ $MAKE_XEX "$LIB/games/added/default.xex" 4D530001 "Added Later"
 runlib screen
 check "the next start reads lumen.db rather than scanning" has "library: 4 games from lumen.db"
 check "so a game added since isn't listed yet" lacks "Added Later"
-runlib start down down down a b screen
+runlib start pick:Games pick:"Scan for games" b b screen
 check "Scan for games finds it" last_screen_has "Added Later"
-check "the System page counts the titles known" bash -c "'$HOST' --base '$LIB' start down down a screen 2>/dev/null | grep -qE 'Database +lumen.db, 3 titles known'"
-"$HOST" --base "$LIB" start down down a screen >"$WORK/out" 2>&1
+check "the System page counts the titles known" bash -c "'$HOST' --base '$LIB' start pick:System screen 2>/dev/null | grep -qE 'Database +lumen.db, 3 titles known'"
+"$HOST" --base "$LIB" start pick:System screen >"$WORK/out" 2>&1
 check "System shows the kernel" bash -c "grep -qE '^\|  Kernel +Linux ' '$WORK/out'"
 check "and memory free of the machine's" bash -c "grep -qE '^\|  Memory +[0-9.]+ [MG]B free of [0-9.]+ [MG]B' '$WORK/out'"
 check "and says when temperatures can't be read" bash -c "grep -qE '^\|  Temperatures +not available' '$WORK/out'"
@@ -312,7 +313,7 @@ check "and each drive's free space" bash -c "grep -qE '^\|  Drives: / +[0-9.]+ [
 # A changed .xex is read again on the next scan; one unchanged isn't.
 sleep 1
 $MAKE_XEX "$LIB/games/plain/default.xex" 4D5307E6 "Plain Game Deluxe"
-runlib start down down down a b screen
+runlib start pick:Games pick:"Scan for games" b b screen
 check "a changed .xex is read again" last_screen_has "Plain Game Deluxe"
 
 # Plugins name titles; a name from a .xex doesn't replace a plugin's, and names stay after a restart.
@@ -324,7 +325,7 @@ check "a malformed title ID is refused" has "bad false"
 runlib --lua 'lumen.set_title("4D5307E6", "Plain (plugin)")' screen
 sleep 1
 $MAKE_XEX "$LIB/games/plain/default.xex" 4D5307E6 "Plain Game Again"
-runlib start down down down a b screen
+runlib start pick:Games pick:"Scan for games" b b screen
 check "a .xex's name doesn't replace a plugin's" bash -c "grep -q 'Plain (plugin)' '$WORK/out' && ! grep -q 'Plain Game Again' '$WORK/out'"
 check "names stay after a restart" last_screen_has "Locked Game"
 
@@ -418,56 +419,54 @@ check "a schema 1 lumen.db is scanned again" has "library: 1 games scanned"
 check "and keeps a plugin's name over the package's" last_screen_has "Named by a Plugin"
 check "and its titles from .xex files, as from a file" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); r=dict(c.execute('select title_id,source from titles')); sys.exit(not (r[0x4D530777]=='file' and r[0x58410001]=='plugin'))\" '$UP/lumen.db'"
 
-# System > Game folders: the scan folders on screen, a browser that adds several at once, and lumen.ini rewritten.
-# Start, then "down down a", opens System, and "up a" its last item, Game folders.
+# Menu > Games > Game folders: the scan folders on screen, a browser that adds several at once, and lumen.ini rewritten.
 FOLD="$WORK/folders"
 mkdir -p "$FOLD/games/alpha" "$FOLD/more/one/g1" "$FOLD/more/two/g2"
 cp -r "$DIST/lib" "$FOLD/"
 touch "$FOLD/games/alpha/default.xex" "$FOLD/more/one/g1/default.xex" "$FOLD/more/two/g2/default.xex"
 printf '# my settings\nscan = %s/games\n# scan = usb0:\\Games\n' "$FOLD" >"$FOLD/lumen.ini"
 runfold() { HOST_BASE="$FOLD" runlib_base "$@"; }
-runfold start down down a screen up a screen
-check "System shows how many game folders there are" has "Game folders                             1 folder"
+runfold start pick:Games screen pick:"Game folders" screen
+check "Games shows how many game folders there are" has "Game folders                             1 folder"
 check "Game folders lists each, with its games" bash -c "grep -qF 'Add folders...' '$WORK/out' && grep -qE '$FOLD/games +1 game' '$WORK/out'"
 # The browser: the drives (/ and Lumen's folder on a PC), then Lumen's folder, then more/, where X marks one and two.
-runfold start down down a up a a screen down a screen down down a x down x screen lb a screen b screen
+runfold start pick:Games pick:"Game folders" a screen down a screen down down a x down x screen lb a screen b screen
 check "the browser starts at the drives" bash -c "grep -qE '^\|> /\$' '$WORK/out' || grep -qE '^\|> / +\$' '$WORK/out'"
 check "a folder lists its folders, with Add this folder first" bash -c "grep -qE 'Add this folder +$FOLD\$' '$WORK/out' && grep -qE '^\|> games' '$WORK/out'"
 check "X marks folders, and an item adds those marked" bash -c "grep -qE '^\|  one +marked' '$WORK/out' && grep -qE '^\|> two +marked' '$WORK/out' && grep -qF 'Add 2 marked folders' '$WORK/out'"
 check "they're added and the games scanned" bash -c "grep -qF 'notify: Added 2 folders' '$WORK/out' && grep -qF 'library: 3 games scanned' '$WORK/out'"
 check "Game folders shows them" bash -c "grep -qE '$FOLD/more/one +1 game' '$WORK/out' && grep -qE '$FOLD/more/two +1 game' '$WORK/out'"
-check "and System's count follows" has "Game folders                             3 folders"
+check "and Games' count follows" has "Game folders                             3 folders"
 check "lumen.ini gets the scan lines, the rest as it was" bash -c "[ \"\$(grep -c '^scan = ' '$FOLD/lumen.ini')\" = 3 ] && grep -qF '# my settings' '$FOLD/lumen.ini' && grep -qF '# scan = usb0:' '$FOLD/lumen.ini' && grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
 runfold screen
 check "the next start has the folders' games" has "library: 3 games from lumen.db"
 # B goes up a folder, selecting the one it came from, then to the drives, then closes the browser.
-runfold start down down a up a a down a down down a b screen b screen b screen
+runfold start pick:Games pick:"Game folders" a down a down down a b screen b screen b screen
 check "B goes up, the folder it came from selected" bash -c "grep -qE '^\|> more' '$WORK/out'"
 check "then to the drives, Lumen's folder selected" bash -c "grep -qE '^\|> $FOLD +\$' '$WORK/out' || grep -qE '^\|> $FOLD\$' '$WORK/out'"
-check "and at the drives B closes the browser" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'System > Game folders\$'"
-runfold start down down a up a a down a a up a
+check "and at the drives B closes the browser" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'Games > Game folders\$'"
+runfold start pick:Games pick:"Game folders" a down a a up a
 check "a folder scanned already isn't added again" has "notify: Those folders are looked in already"
 # Removing: A on a folder asks, Keep it selected; up and A removes it.
-runfold start down down a up a down down down a screen up a screen
+runfold start pick:Games pick:"Game folders" down down down a screen up a screen
 check "removing a folder asks first" bash -c "grep -qF 'Stop looking in $FOLD/more/two' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
 check "and removes it, saved" bash -c "grep -qF 'notify: No longer looking in $FOLD/more/two' '$WORK/out' && ! grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
-runfold start down down a up a down a up a a up a screen
+runfold start pick:Games pick:"Game folders" down a up a a up a screen
 check "with every folder removed, lumen.ini says so" bash -c "grep -qxF 'scan =' '$FOLD/lumen.ini' && ! grep -q '^scan = ' '$FOLD/lumen.ini'"
-runfold start down down a screen
+runfold start pick:Games screen
 check "and the defaults don't come back at the next start" bash -c "grep -qF 'Game folders                             0 folders' '$WORK/out' && ! grep -qF 'library: $FOLD/games:' '$WORK/out'"
 
-# Settings: each a choice A moves on, saved to lumen.ini at once, and in effect then or at the next start. Start opens
-# Settings, where Games show as, Clock and Scan for games at start follow Files, Plugins, System, Scan for games and
-# Game folders.
+# Settings: each a choice A moves on, saved to lumen.ini at once, and in effect then or at the next start. The games'
+# are on Menu > Games, the clock's on Menu > Settings.
 SET="$WORK/settings"
 mkdir -p "$SET/games/alpha"
 cp -r "$DIST/lib" "$SET/"
 touch "$SET/games/alpha/default.xex"
 printf '# mine\nscan = %s/games\n' "$SET" >"$SET/lumen.ini"
 runset() { HOST_BASE="$SET" runlib_base "$@"; }
-runset start screen
-check "Settings lists each setting with its value" bash -c "grep -qE 'Games show as +List' '$WORK/out' && grep -qE 'Clock +24-hour' '$WORK/out' && grep -qE 'Scan for games at start +No' '$WORK/out' && grep -qE 'Game folders +1 folder' '$WORK/out'"
-runset start down down down down down a down a down a screen
+runset start pick:Games screen b pick:Settings screen
+check "the Menu's pages list each setting with its value" bash -c "grep -qE 'Games show as +List' '$WORK/out' && grep -qE 'Clock +24-hour' '$WORK/out' && grep -qE 'Scan for games at start +No' '$WORK/out' && grep -qE 'Game folders +1 folder' '$WORK/out'"
+runset start pick:Games pick:"Games show as" pick:"Scan for games at start" screen b pick:Settings pick:Clock screen
 check "A moves a setting on" bash -c "grep -qE 'Games show as +Covers' '$WORK/out' && grep -qE 'Clock +12-hour' '$WORK/out' && grep -qE 'Scan for games at start +Yes' '$WORK/out'"
 check "and saves it to lumen.ini, the rest as it was" bash -c "grep -qx 'games_view = covers' '$SET/lumen.ini' && grep -qx 'clock = 12h' '$SET/lumen.ini' && grep -qx 'scan_at_start = yes' '$SET/lumen.ini' && grep -qx '# mine' '$SET/lumen.ini' && grep -q '^scan = ' '$SET/lumen.ini'"
 touch "$SET/games/beta/default.xex" 2>/dev/null || { mkdir -p "$SET/games/beta"; touch "$SET/games/beta/default.xex"; }
@@ -486,20 +485,20 @@ sed -i 's/^main_screen = .*/main_screen = network/' "$SET/lumen.ini"
 runset screen
 check "On the network isn't one of its values: the favorites are used" bash -c "grep -qF 'config: main_screen = network isn'\''t one of its values; using favorites' '$WORK/out' && grep -qF '|All games [covers]' '$WORK/out'"
 sed -i 's/^main_screen = .*/main_screen = all/' "$SET/lumen.ini"
-runset start screen up up up up screen a b screen
-check "Settings shows Main screen shows with its value" bash -c "grep -qE 'Main screen shows +All games' '$WORK/out'"
+runset start pick:Games select:"Main screen shows" screen a b b screen
+check "Games shows Main screen shows with its value" bash -c "grep -qE 'Main screen shows +All games' '$WORK/out'"
 check "A moves it on, saved" bash -c "grep -qx 'main_screen = god' '$SET/lumen.ini'"
 sed -i '/^main_screen = /d' "$SET/lumen.ini"
 rm -rf "$SET/games/beta"
-runset start down down down down down a screen
+runset start pick:Games pick:"Games show as" screen
 check "a setting changed back is written in place" bash -c "grep -qx 'games_view = list' '$SET/lumen.ini' && [ \"\$(grep -c '^games_view' '$SET/lumen.ini')\" = 1 ]"
 runset start wait:100 pixel:1,1
 check "the 12-hour clock draws without errors" lacks "rml: warning"
 check "a background scan that finds the same games saves and shows nothing again" bash -c "grep -qF 'library: 1 games scanned in' '$WORK/out' && grep -qF 'in the background; none changed' '$WORK/out' && ! grep -qF 'games found' '$WORK/out'"
-runset start down down down down a screen
-check "Game folders opens from Settings too" last_screen_has "Settings > Game folders"
+runset start pick:Games pick:"Game folders" screen
+check "Game folders opens from Menu > Games" last_screen_has "Games > Game folders"
 printf 'clock = sundial\n' >>"$SET/lumen.ini"
-runset start screen
+runset start pick:Settings screen
 check "a value it doesn't know is logged, and the default used" bash -c "grep -qF 'config: clock = sundial' '$WORK/out' && grep -qE 'Clock +24-hour' '$WORK/out'"
 
 # The development server (src/core/lm_dev.h): on with dev.txt, every request carrying its token; files written only in
@@ -527,7 +526,7 @@ check "a new lumen.xex goes in beside the running one" bash -c "[ \"\$(cat '$DEV
 check "a reload loads the plugins again, one sent since included, without a restart" bash -c "grep -qx 'POST /reload 200' '$WORK/dev_ok' && grep -qF '[added] here after a reload' '$WORK/out' && [ \$(grep -n 'here after a reload' '$WORK/out' | cut -d: -f1) -lt \$(grep -n '^launched:' '$WORK/out' | cut -d: -f1) ]"
 check "and a restart starts it" bash -c "grep -qx 'POST /restart 200' '$WORK/dev_ok' && grep -qF 'launched: $DEV/lumen-update.xex' '$WORK/out'"
 
-# The theme editor: Settings > Theme, third from the bottom of Settings ("start up up up"). Its own folder, with the
+# The theme editor: Menu > Settings > Theme. Its own folder, with the
 # UI, so what's set can be seen drawn.
 TH="$WORK/theme"
 mkdir -p "$TH/games/alpha"
@@ -539,37 +538,37 @@ printf 'theme = accent #ff7a45ff\n' >>"$TH/lumen.ini"
 runth wait:300 pixel:70,64
 check "the logo follows the theme's accent" has "pixel 70,64 = FFFFBA9E"
 sed -i '/^theme = accent #ff7a45ff$/d' "$TH/lumen.ini"
-runth start up up up screen a screen
-check "Settings has Theme, its preset beside it" bash -c "grep -qE '^\|> Theme +Lumen' '$WORK/out'"
+runth start pick:Settings screen pick:Theme screen
+check "Menu > Settings has Theme, its preset beside it" bash -c "grep -qE '^\|> Theme +Lumen' '$WORK/out'"
 check "Theme lists the presets and each colour, from the stylesheet" bash -c "grep -qF 'Settings > Theme' '$WORK/out' && grep -qE 'Presets +Lumen' '$WORK/out' && grep -qE 'Background, bottom +#0e1420' '$WORK/out' && grep -qE 'Accent +#4fc3b0' '$WORK/out' && grep -qE 'Notifications +#1b2638f0' '$WORK/out'"
 # A gradient background: Background, bottom set apart from Background, the page fades from one to the other.
 printf 'theme = background-end #3a1a4aff\n' >>"$TH/lumen.ini"
 runth wait:300 pixel:5,5 pixel:5,360 pixel:5,714
 check "Background, bottom fades the background into it" bash -c "grep -qF 'pixel 5,5 = FF0E1420' '$WORK/out' && grep -qF 'pixel 5,360 = FF241735' '$WORK/out' && grep -qF 'pixel 5,714 = FF3A1A4A' '$WORK/out'"
 sed -i '/^theme = background-end /d' "$TH/lumen.ini"
-runth start up up up a down down down down down down down a right right screen b screen
+runth start pick:Settings pick:Theme down down down down down down down a right right screen b screen
 check "the picker's hue moves with left and right" bash -c "grep -qF 'Settings > Theme > Accent' '$WORK/out' && grep -qF '‹ 180° ›' '$WORK/out' && grep -qE 'Type a colour code +#50c3c3' '$WORK/out'"
 check "B saves the colour, the scrollbar following the accent" bash -c "grep -qx 'theme = accent #50c3c3ff' '$TH/lumen.ini' && grep -qx 'theme = accent-soft #50c3c3a0' '$TH/lumen.ini' && grep -qx '# mine' '$TH/lumen.ini'"
 check "and Theme shows it, as no preset's" bash -c "grep -qE '^\|> Accent +#50c3c3' '$WORK/out' && grep -qE 'Presets +Custom' '$WORK/out'"
-runth start up up up a down down down down down down down a down down down a type:nope a type:#c2562c b screen
+runth start pick:Settings pick:Theme down down down down down down down a down down down a type:nope a type:#c2562c b screen
 check "a code that isn't a colour is said so" has "notify: Not a colour code: nope"
 check "a typed code sets the colour" bash -c "grep -qE '^\|> Accent +#c2562c' '$WORK/out' && grep -qx 'theme = accent #c2562cff' '$TH/lumen.ini'"
-runth start up up up a down down down down down down down a down down down down a b screen
+runth start pick:Settings pick:Theme down down down down down down down a down down down down a b screen
 check "the picker's default puts a colour back" bash -c "grep -qE '^\|> Accent +#4fc3b0' '$WORK/out' && ! grep -q '^theme = accent ' '$TH/lumen.ini'"
-runth start up up up a a down down down down down down down a screen
+runth start pick:Settings pick:Theme a down down down down down down down a screen
 check "a preset sets the whole palette" bash -c "grep -qE '^\|> Daylight +In use' '$WORK/out' && grep -qx 'theme = background #eef1f5ff' '$TH/lumen.ini' && grep -qF 'notify: Theme: Daylight'  '$WORK/out'"
-runth start wait:100 pixel:600,140 pixel:5,5 up up up screen
+runth start wait:100 pixel:600,140 pixel:5,5 pick:Settings screen
 check "the next start draws it" bash -c "grep -qF 'pixel 600,140 = FF2A7DE1' '$WORK/out' && grep -qF 'pixel 5,5 = FFEEF1F5' '$WORK/out' && grep -qE '^\|> Theme +Daylight' '$WORK/out'"
 check "a theme draws without RmlUi's warnings" bash -c "! grep -qF 'rml: warning' '$WORK/out' && ! grep -qF 'rml: error' '$WORK/out'"
-runth start up up up a a a
+runth start pick:Settings pick:Theme a a
 check "Lumen's preset clears the theme lines" bash -c "grep -qx 'theme =' '$TH/lumen.ini' && [ \"\$(grep -c '^theme' '$TH/lumen.ini')\" = 1 ]"
 runth start wait:100 pixel:600,140
 check "and the look is the stylesheet's again" has "pixel 600,140 = FF4FC3B0"
 printf 'theme = nonsense #ffffff\ntheme = text purple\n' >>"$TH/lumen.ini"
-runth start up up up a screen
+runth start pick:Settings pick:Theme screen
 check "theme lines it can't use are logged, and the look's colours kept" bash -c "grep -qF 'config: theme = nonsense #ffffff isn'\''t a colour' '$WORK/out' && grep -qF 'config: theme = text purple: not a colour' '$WORK/out' && grep -qE 'Text +#dfe6ee' '$WORK/out'"
 
-# Files: the file manager and the text editor. Each group starts from a fresh folder. Start, then A, opens Files, and
+# Files: the file manager and the text editor. Each group starts from a fresh folder. Menu > Files opens it, and
 # "down a" Lumen's folder, where games is selected and below it come stuff,
 # tool, big.txt, data.bin, empty.txt, lumen.db, notes.txt and plain.txt. Text is typed with type: steps.
 FM="$WORK/files"
@@ -587,55 +586,55 @@ mkfm() {
 }
 runfm() { HOST_BASE="$FM" runlib_base "$@"; }
 mkfm
-runfm start a screen down a screen
+runfm start pick:Files screen down a screen
 check "Files starts at the drives" bash -c "grep -qE '^\|> / +folder' '$WORK/out'"
 check "a folder lists its folders, then its files with their sizes" bash -c "grep -qE '^\|> games +folder' '$WORK/out' && grep -qE '^\|  notes.txt +30 bytes' '$WORK/out' && grep -qE '^\|  big.txt +293 KB' '$WORK/out' && grep -qF 'New folder' '$WORK/out'"
-runfm start a down a down down down down a screen
+runfm start pick:Files down a down down down down a screen
 check "a file that isn't text isn't offered as text" bash -c "grep -qE '^\|> Copy' '$WORK/out' && ! grep -qF 'Open as text' '$WORK/out'"
-runfm start a down a down down down a screen
+runfm start pick:Files down a down down down a screen
 check "nor is one too big to edit" lacks "Open as text"
 # The editor: plain.txt's first line edited and saved, then its second deleted and saved.
-runfm start a down a down down down down down down down down a screen a screen a type:uno x down y down down a x screen
+runfm start pick:Files down a down down down down down down down down a screen a screen a type:uno x down y down down a x screen
 check "a text file opens as its lines" bash -c "grep -qE '^\|> one +1' '$WORK/out' && grep -qE '^\|  two +2' '$WORK/out'"
 check "A edits a line through the keyboard" has "asked: Line 1 [one]"
 check "X saves, keeping the file's endings" bash -c "[ \"\$(cat '$FM/plain.txt')\" = uno ] && ! grep -q \$'\r' '$FM/plain.txt'"
 check "Y deletes a line" bash -c "[ \"\$(wc -l <'$FM/plain.txt')\" = 0 ]"
-runfm start a down a down down down down down down down a a a type:changed x
+runfm start pick:Files down a down down down down down down down a a a type:changed x
 printf 'changed\r\n\tindented\r\nthird\r\n' >"$WORK/expected"
 check "a CRLF file stays CRLF, its last newline kept" cmp -s "$FM/notes.txt" "$WORK/expected"
 mkfm
-runfm start a down a down down down down down down down a a a type:changed b screen down a
+runfm start pick:Files down a down down down down down down down a a a type:changed b screen down a
 check "B with changes asks first" bash -c "grep -qF 'Unsaved changes' '$WORK/out' && grep -qF 'Close without saving' '$WORK/out'"
 check "closing without saving leaves the file" bash -c "head -1 '$FM/notes.txt' | grep -q '^first line'"
-runfm start a down a down down down down down a a y a type:hello x
+runfm start pick:Files down a down down down down down a a y a type:hello x
 check "Y adds a line to an empty file" bash -c "[ \"\$(cat '$FM/empty.txt')\" = hello ]"
 # Rename, cancelled then done; a new folder.
-runfm start a down a down down down down down down down a down down down a type-cancel a down down down a type:renamed.txt screen
+runfm start pick:Files down a down down down down down down down a down down down a type-cancel a down down down a type:renamed.txt screen
 check "a cancelled rename changes nothing, a done one renames" bash -c "grep -qE '^\|> renamed.txt' '$WORK/out' && test -f '$FM/renamed.txt' && ! test -e '$FM/notes.txt'"
-runfm start a down a up a type:made screen
+runfm start pick:Files down a up a type:made screen
 check "New folder makes one and selects it" bash -c "grep -qE '^\|> made +folder' '$WORK/out' && test -d '$FM/made'"
 # Copy into the same folder: a name taken gets " (2)"; then that moved into games; then tool deleted.
 mkfm
-runfm start a down a down x y a lb a real:800 screen
+runfm start pick:Files down a down x y a lb a real:800 screen
 check "X marks, Y offers its actions, Copy and Paste here copy it" bash -c "grep -qF 'notify: Copied 2 files' '$WORK/out' && cmp -s '$FM/stuff/b.txt' '$FM/stuff (2)/b.txt' && test -f '$FM/stuff (2)/sub/a.txt'"
 check "a name that's taken gets (2)" bash -c "grep -qE '^\|  stuff \(2\) +folder' '$WORK/out'"
-runfm start a down a down down x y down a up up a lb a real:800
+runfm start pick:Files down a down down x y down a up up a lb a real:800
 check "Move and Paste here move it" bash -c "grep -qF 'notify: Moved 2 files' '$WORK/out' && test -f '$FM/games/stuff (2)/b.txt' && ! test -e '$FM/stuff (2)'"
-runfm start a down a down down y down down down down a screen up a real:800
+runfm start pick:Files down a down down y down down down down a screen up a real:800
 check "deleting asks first, Keep it selected" bash -c "grep -qF 'it can'\''t be undone' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
 check "and then deletes" bash -c "grep -qF 'notify: Deleted 1 file' '$WORK/out' && ! test -e '$FM/tool'"
 mkfm
-runfm start a down a down x y a a lb a real:800
+runfm start pick:Files down a down x y a a lb a real:800
 check "a folder can't be copied into itself" has "notify: Stopped: can't put $FM/stuff inside itself"
-runfm start a down a down down a a down a
+runfm start pick:Files down a down down a a down a
 check "a .xex can be started from its actions" has "launched: $FM/tool/default.xex"
 # On a PC, deleting a link to a folder deletes the link, never what it points to. It lists after games, as a folder.
 ln -s "$FM/stuff" "$FM/linkdir"
-runfm start a down a down y down down down down a up a real:800
+runfm start pick:Files down a down y down down down down a up a real:800
 check "deleting a link to a folder leaves the folder" bash -c "! test -e '$FM/linkdir' && test -f '$FM/stuff/b.txt'"
 rm -f "$FM/linkdir"
-runfm start a down a down a b screen b screen b screen
-check "B goes up, the folder it came from selected, then to the drives, then closes" bash -c "grep -qE '^\|> stuff +folder' '$WORK/out' && last_screen() { awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out'; }; last_screen | grep -qx '|All games > Settings' "
+runfm start pick:Files down a down a b screen b screen b screen
+check "B goes up, the folder it came from selected, then to the drives, then closes" bash -c "grep -qE '^\|> stuff +folder' '$WORK/out' && last_screen() { awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out'; }; last_screen | grep -qx '|All games > Menu' "
 
 # The Guide: ending Lumen under it hangs the console, so a launch or an exit waits for it to close. guide-open and
 # guide-close stand in for it; a plugin's lumen.launch, from a timer, is held the same way.
@@ -668,7 +667,7 @@ check "it can't be a favorite" has "notify: A disc can't be a favorite"
 check "and shows with the favorites too" bash -c "awk '/^\|Favorites/,/^\+\$/' '$WORK/out' | grep -q 'Disc Game'"
 rundisc real:2500 a
 check "A starts the disc's game" has "launched: $DISC/default.xex"
-rundisc real:2500 start down down a screen
+rundisc real:2500 start pick:System screen
 check "System says what's in the drive" bash -c "grep -qE 'Disc drive +an Xbox 360 game, 4D53DD01' '$WORK/out'"
 check "the disc isn't kept in the cache" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(c.execute('select count(*) from games where kind = ?', ('disc',)).fetchone()[0] != 0)\" '$DISCB/lumen.db'"
 rundisc real:2500 wait:100 pixel:600,140
@@ -692,7 +691,7 @@ name = "Halo Test".encode("utf-16-le")
 xbe[0x20C:0x20C + len(name)] = name
 open(sys.argv[1], "wb").write(xbe)
 ' "$DISC/default.xbe"
-rundisc real:2500 screen start down down a screen
+rundisc real:2500 screen start pick:System screen
 check "an original Xbox disc gives its name" bash -c "grep -qF 'notify: Disc: Halo Test' '$WORK/out' && grep -qE '^\|> Halo Test +Disc · 4D530064' '$WORK/out'"
 check "and System says so" bash -c "grep -qE 'Disc drive +an original Xbox game, 4D530064' '$WORK/out'"
 
@@ -857,7 +856,7 @@ end)' real:1500
 	cp "$DIST/plugins/covers/main.lua" "$PKG/plugins/covers/"
 	echo "$H/dump/" >"$PKG/plugins/covers/source.txt"
 	cp "$(dirname "$0")/cover.png" "$PKG/covers/4D5309F3.png"
-	runpkg start a real:3000 screen
+	runpkg start pick:Games pick:"Fetch covers" real:3000 screen
 	check "Fetch covers takes the official cover" bash -c "grep -qF '[covers] 58410001 Alpha Demand fetched cover 76' '$WORK/out' && test -s '$PKG/covers/58410001.png'"
 	check "and names the file after what the image is" bash -c "head -c 4 '$PKG/covers/58410001.png' | grep -q PNG"
 	check "a title with no covers is said so" has "[covers] 4C410099 Original Box not fetched no covers"
@@ -941,10 +940,10 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	}
 
 	gs_ini "$GS/elsewhere" >"$GS/lumen.ini"
-	rungs start a real:800 screen
-	check "Game Share is off until it's turned on" last_screen_has "Game Share is off: turn it on in Settings"
+	rungs start pick:"Game Share" real:800 screen
+	check "Game Share is off until it's turned on, its page saying what it is" bash -c "grep -qE '^\\|> Game Share +Off' '$WORK/out' && grep -qF 'Shares games with the other consoles on your network' '$WORK/out' && ! grep -qF 'Games on the network' '$WORK/out'"
 	check "and no node runs" lacks "gameshare: sharing"
-	rungs start down down down down down down down down down a real:800 screen
+	rungs start pick:"Game Share" pick:"Game Share" real:800 screen
 	check "the Game Share setting turns it on, saved to lumen.ini" bash -c "grep -qF 'config: gameshare = on' '$WORK/out' && grep -qx 'gameshare = on' '$GS/lumen.ini'"
 	check "which starts the node, sharing the game folders, downloading to the folder lumen.ini names" has "gameshare: sharing 1 game folder(s) as beside; downloads to $GS/share"
 	check "it's shown as on" bash -c "grep -qE 'Game Share +On' '$WORK/out'"
@@ -988,19 +987,20 @@ gameshare_netdisc = no
 		--peer 127.0.0.1:49895 --broadcast 127.0.0.1 --throttle-ms 30 >"$GS/seed.log" 2>&1 &
 	AGS_PIDS="$!"
 
-	rungs start a real:1500 screen a real:800 screen
-	check "Game Share's page names this console and counts the consoles found" bash -c "grep -qF 'Game Share · beside' '$WORK/out' && grep -qE 'Consoles on the network +1$' '$WORK/out'"
+	rungs start pick:"Game Share" real:1500 screen pick:"Consoles on the network" real:800 screen b pick:"Games on the network" real:800 screen
+	check "Game Share's page has the plugin's pages and this console's name" bash -c "grep -qE '^\\|  Games on the network' '$WORK/out' && grep -qE '^\\|  My shared games' '$WORK/out' && grep -qE '^\\|  Name +beside' '$WORK/out'"
+	check "Consoles on the network lists the other console" bash -c "grep -qE '^\\|> seed +127.0.0.1 · 2 games' '$WORK/out'"
 	check "the network's games, by title, with their sizes and consoles" bash -c "grep -qE 'Big Game +22.9 MB · 1 console' '$WORK/out' && grep -qE 'Small Game +2.9 MB · 1 console' '$WORK/out'"
 	check "the other console sees this one, and sees it go" bash -c "grep -qF 'peer beside' '$GS/seed.log' && grep -qF 'peer beside left' '$GS/seed.log'"
 
-	rungs start a real:1500 a real:800 a a real:1200 screen down down down down a real:800 screen
+	rungs start pick:"Game Share" real:1500 pick:"Games on the network" real:800 a a real:1200 screen down down down down a real:800 screen
 	check "a download shows its progress" bash -c "grep -qE 'Downloading: [0-9]+% +[0-9.]+ [KM]B of 22.9 MB' '$WORK/out' && grep -qE 'Consoles sending +1$' '$WORK/out'"
 	check "Stop download stops it" has "notify: Download stopped"
 	check "and deletes what had come" bash -c "! ls -A '$GS/share' | grep -q ."
 
 	# The download on the main screen: its row on the games, with its progress, which A opens as the Download page,
 	# where Stop download stops it.
-	rungs start a real:1500 a real:800 a a real:1500 b b b b real:1000 screen a real:600 screen down down down down down a real:800 screen
+	rungs start pick:"Game Share" real:1500 pick:"Games on the network" real:800 a a real:1500 b b b b real:1000 screen a real:600 screen down down down down down a real:800 screen
 	check "a download is on the games while it runs, with its progress" bash -c "grep -qE '^\|> Big Game +([0-9]+% · [0-9.]+ [KMG]?B of [0-9.]+ [MG]B|Looking for consoles)' '$WORK/out'"
 	check "A on it opens the Download page" bash -c "grep -qF 'All games > Download' '$WORK/out' && grep -qE 'Consoles sending +[0-9]' '$WORK/out' && grep -qF 'Stop download' '$WORK/out'"
 	check "where Stop download stops it, deleting what had come" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && grep -qF 'gameshare: download cancelled' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
@@ -1033,7 +1033,7 @@ gameshare_netdisc = no
 	check "and Stop download stops the download" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
 	# The same through the gameshare plugin's pages: Download next, and the Download page listing it, where A takes it
 	# out of the queue.
-	rungs start a real:1500 a real:800 a a real:1200 b real:300 down a real:300 screen a real:800 screen up a real:1200 screen down down down down down a real:1300 screen a real:800
+	rungs start pick:"Game Share" real:1500 pick:"Games on the network" real:800 a a real:1200 b real:300 down a real:300 screen a real:800 screen up a real:1200 screen down down down down down a real:1300 screen a real:800
 	check "the plugin offers a game to download next during a download" bash -c "grep -qE '^\|> Download next +after the download running' '$WORK/out' && grep -qF 'notify: Small Game waits its turn: 1 ahead of it' '$WORK/out'"
 	check "its Games on the network says it's waiting" bash -c "grep -qE 'Small Game +2.9 MB · waiting to download' '$WORK/out'"
 	check "and its Download page lists it next, where A takes it out" bash -c "grep -qE 'Next: Small Game +2.9 MB · A takes it out' '$WORK/out' && grep -qF 'notify: Small Game taken out of the queue' '$WORK/out'"
@@ -1047,12 +1047,12 @@ gameshare_netdisc = no
 	check "the next start carries on with it" bash -c "grep -qF 'gameshare: carrying on with 1 download' '$WORK/out' && grep -qE 'gameshare: carrying on: [1-9][0-9]* of 92 chunks had come before' '$WORK/out'"
 	check "on the games at once" bash -c "grep -qE '^\|> Big Game +([0-9]+% · |Looking for consoles)' '$WORK/out'"
 	check "and stopped, it's gone from lumen.db and its folder with its note" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && ! ls -A '$GS/share' | grep -q . && [ \$(python3 -c \"import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from downloads').fetchone()[0])\" '$GS/lumen.db') -eq 0 ]"
-	# Game Share's name and where its downloads go, set in Settings while it's on.
-	rungs start real:300 screen down down down down down down down down down down a type:"Den 360" real:1500 screen
-	check "Settings has Game Share's name and where it downloads to, while it's on" bash -c "grep -qE 'Game Share name +beside' '$WORK/out' && grep -qF 'Game Share downloads to' '$WORK/out'"
-	check "a name typed is saved and shared at once" bash -c "grep -qx 'gameshare_name = Den 360' '$GS/lumen.ini' && grep -qF 'notify: Game Share'\''s name: Den 360' '$WORK/out' && grep -qF 'gameshare: sharing 1 game folder(s) as Den 360' '$WORK/out' && grep -qE 'Game Share name +Den 360' '$WORK/out'"
-	rungs start down down down down down down down down down down down a real:300 screen a real:1500
-	check "the download folder's page offers the game folders, saying which is chosen" bash -c "grep -qF 'Settings > Game Share downloads to' '$WORK/out' && grep -qE 'The first game folder' '$WORK/out' && grep -qF '$GS/elsewhere' '$WORK/out' && grep -qE '$GS/share +chosen; not a game folder' '$WORK/out'"
+	# Game Share's name and where its downloads go, set on its page while it's on.
+	rungs start pick:"Game Share" real:300 screen pick:Name type:"Den 360" real:1500 screen
+	check "Game Share's page has its name and where it downloads to, while it's on" bash -c "grep -qE 'Name +beside' '$WORK/out' && grep -qE 'Downloads to +$GS/share' '$WORK/out'"
+	check "a name typed is saved and shared at once" bash -c "grep -qx 'gameshare_name = Den 360' '$GS/lumen.ini' && grep -qF 'notify: Game Share'\''s name: Den 360' '$WORK/out' && grep -qF 'gameshare: sharing 1 game folder(s) as Den 360' '$WORK/out' && grep -qE '^\\|> Name +Den 360' '$WORK/out'"
+	rungs start pick:"Game Share" pick:"Downloads to" real:300 screen a real:1500
+	check "the download folder's page offers the game folders, saying which is chosen" bash -c "grep -qF 'Game Share > Downloads to' '$WORK/out' && grep -qE 'The first game folder' '$WORK/out' && grep -qF '$GS/elsewhere' '$WORK/out' && grep -qE '$GS/share +chosen; not a game folder' '$WORK/out'"
 	check "choosing one saves it and shares from it at once" bash -c "grep -qx 'gameshare_folder =' '$GS/lumen.ini' && grep -qF 'notify: Game Share downloads to the first game folder' '$WORK/out' && grep -qF 'gameshare: sharing 1 game folder(s) as Den 360; downloads to $GS/elsewhere' '$WORK/out'"
 	gs_ini "$GS/elsewhere" on >"$GS/lumen.ini"
 	gs_seed 30
@@ -1066,24 +1066,24 @@ gameshare_netdisc = no
 	rm -rf "$GS/share/Small Game"
 	gs_ini "$GS/elsewhere" on >"$GS/lumen.ini"
 
-	rungs start a real:1500 a real:800 a a real:7000
+	rungs start pick:"Game Share" real:1500 pick:"Games on the network" real:800 a a real:7000
 	check "a finished download is told, with where to add its folder when Lumen doesn't scan it" \
-		has "notify: Big Game downloaded: add $GS/share in System > Game folders to see it"
+		has "notify: Big Game downloaded: add $GS/share in Menu > Games > Game folders to see it"
 	check "and is the seed's game, byte for byte" cmp -s "$GS/seed/Big Game/default.xex" "$GS/share/Big Game/default.xex"
 
 	gs_ini "$GS/share" on >"$GS/lumen.ini"
-	rungs start a real:1500 screen a real:800 screen a a real:3000 b b b b screen
+	rungs start pick:"Game Share" real:1500 screen pick:"Games on the network" real:800 screen a a real:3000 b b b b screen
 	check "games this console has aren't offered" bash -c "! grep -qE 'Big Game +22.9 MB' '$WORK/out'"
 	check "a download into a game folder is in the library at once" bash -c "grep -qF 'notify: Small Game downloaded' '$WORK/out' && grep -qF 'library: rescanned after a download' '$WORK/out'"
 	check "and on the games" last_screen_has "Small Game"
 	check "every file of it" bash -c "diff -r '$GS/seed/Small Game' '$GS/share/Small Game' >/dev/null"
 
-	rungs start a real:1500 down down a real:800 screen
+	rungs start pick:"Game Share" real:1500 pick:"My shared games" real:800 screen
 	check "My shared games lists what this console shares" bash -c "grep -qE 'Small Game +2.9 MB · 2 files' '$WORK/out'"
 
 	# Every game folder is shared as the library finds it: the packages' folder too, each package by its header's name.
 	gs_ini "$G" on >"$GS/lumen.ini"
-	rungs start a real:1500 down down a real:800 screen
+	rungs start pick:"Game Share" real:1500 pick:"My shared games" real:800 screen
 	check "every game folder is shared, each game by its name in the games list" bash -c "grep -qF 'gameshare: sharing 7 game(s) from 2 folder(s)' '$WORK/out' && grep -qE '^\|.*Alpha Demand ' '$WORK/out' && grep -qE '^\|.*Original Box ' '$WORK/out' && grep -qE '^\|.*Café Arcade ' '$WORK/out' && grep -qE '^\|.*Plain Xex ' '$WORK/out' && grep -qE '^\|.*Small Game ' '$WORK/out'"
 	check "a two-disc game is one, both discs in its folder" bash -c "[ \$(grep -cE '^\|.*Two Discs ' '$WORK/out') = 1 ]"
 	gs_ini "$GS/share" on >"$GS/lumen.ini"
@@ -1295,7 +1295,7 @@ PY
 	runcd real:2500 wait:500 shot:"$WORK/cd_covers.png"
 	check "as covers, it shows as a CD" has "ui: cover ui/images/music-cd.png: made from 300x420"
 	rm -f "$MU/lumen.ini"
-	runcd real:2500 start down down a screen
+	runcd real:2500 start pick:System screen
 	check "System says a music CD is in the drive" bash -c "grep -qE 'Disc drive +a music CD, 2 tracks' '$WORK/out'"
 
 	printf 'music = %s\n' "$MU/music/Empty" >"$MU/lumen.ini"
@@ -1360,23 +1360,23 @@ check "lumen.store.set says why for a value JSON can't hold" has "[e_store] bad 
 check "a plugin doesn't see another's saved values" has "[f_other] other none"
 check "json.encode writes JSON, keys sorted" has '[e_store] json {"a":"q\"","b":[1,2]}'
 check "format gives sizes, counts and durations" has "[e_store] format 2.0 KB 2 games 2m 5s"
-runpd start down down a screen down a screen
+runpd start pick:Plugins pick:"Manage plugins" screen pick:e_store screen
 check "they last across starts" has "[e_store] loads 2"
 check "the Plugins page has Reload plugins, then each plugin with its version" bash -c "grep -qE '^\|> Reload plugins +2 plugins' '$WORK/out' && grep -qE '^\|  e_store +2.0 · loaded' '$WORK/out'"
-check "A on a plugin shows what lumen.about says of it" bash -c "grep -qF '|All games > Settings > Plugins > e_store' '$WORK/out' && grep -qF 'Tests the store' '$WORK/out' && grep -qE 'By +The tests' '$WORK/out' && grep -qE 'Version +2.0' '$WORK/out'"
+check "A on a plugin shows what lumen.about says of it" bash -c "grep -qF '|All games > Menu > Plugins > Manage plugins > e_store' '$WORK/out' && grep -qF 'Tests the store' '$WORK/out' && grep -qE 'By +The tests' '$WORK/out' && grep -qE 'Version +2.0' '$WORK/out'"
 # Settings a plugin declares: a page Lumen makes, from the plugin's page, each kept with lumen.store.
 check "lumen.settings gives each setting's default until one is chosen" has "[e_store] settings Metric true []"
 check "a setting without choices, a switch or text is refused" has "[e_store] bad settings false isn't)"
-runpd start down down a down a screen a screen a down a down a type:example.org real:300 screen
+runpd start pick:Plugins pick:"Manage plugins" pick:e_store screen a screen a down a down a type:example.org real:300 screen
 check "a plugin with settings has Settings on its page" bash -c "grep -qE '^\|> Settings' '$WORK/out'"
-check "which opens its settings, with their values" bash -c "grep -qF 'Plugins > e_store > Settings' '$WORK/out' && grep -qE '^\|> Units +Metric' '$WORK/out' && grep -qE 'Show the clock +On' '$WORK/out' && grep -qE 'Server +not set' '$WORK/out'"
+check "which opens its settings, with their values" bash -c "grep -qF 'e_store > Settings' '$WORK/out' && grep -qE '^\|> Units +Metric' '$WORK/out' && grep -qE 'Show the clock +On' '$WORK/out' && grep -qE 'Server +not set' '$WORK/out'"
 check "A goes through choices, turns switches over and asks for text, telling the plugin" bash -c "grep -qF '[e_store] changed units Imperial' '$WORK/out' && grep -qF '[e_store] changed clock false' '$WORK/out' && grep -qF '[e_store] changed server example.org' '$WORK/out'"
 check "and the page shows them" bash -c "grep -qE 'Units +Imperial' '$WORK/out' && grep -qE 'Show the clock +Off' '$WORK/out' && grep -qE '^\|> Server +example.org' '$WORK/out'"
 runpd screen
 check "they last across starts" has "[e_store] settings Imperial false [example.org]"
-runpd start down down a down down a screen
-check "a plugin without settings has none on its page" bash -c "grep -qF 'Plugins > f_other' '$WORK/out' && ! grep -qE '^\|. Settings' '$WORK/out'"
-runpd start down down a a screen
+runpd start pick:Plugins pick:"Manage plugins" pick:f_other screen
+check "a plugin without settings has none on its page" bash -c "grep -qF 'Manage plugins > f_other' '$WORK/out' && ! grep -qE '^\|. Settings' '$WORK/out'"
+runpd start pick:Plugins pick:"Manage plugins" pick:"Reload plugins" screen
 check "Reload plugins loads them again from their files, and says so" bash -c "grep -qF 'plugins: reloading' '$WORK/out' && grep -qF '[e_store] loads 7' '$WORK/out' && grep -qF 'notify: Plugins reloaded: 2' '$WORK/out'"
 check "the Plugins page is filled again after, without RmlUi's complaints" bash -c "grep -qE '^\|> Reload plugins +2 plugins' '$WORK/out' && ! grep -qE 'rml: (warning|error)' '$WORK/out'"
 
@@ -1404,7 +1404,7 @@ lumen.menu("Pictures", function()
 end)
 lumen.menu("Plain", function() lumen.page({ title = "Plain", items = { "x" } }) end)
 EOF
-HOST_BASE="$PIC" runlib_base start a real:800 pixel:1016,170 down real:800 pixel:1016,170 down a real:500 pixel:1016,170 b down a real:500 pixel:1016,170 real:300 screen
+HOST_BASE="$PIC" runlib_base start pick:Plugins pick:Pictures real:800 pixel:1016,170 down real:800 pixel:1016,170 down a real:500 pixel:1016,170 b down a real:500 pixel:1016,170 real:300 screen
 check "a page's picture shows beside its list" has "pixel 1016,170 = FF0000FF"
 check "the selected item's own picture in its place" has "pixel 1016,170 = FFFF0000"
 check "page:set_image(nil) takes the page's away, and a page without shows none" bash -c "[ \$(grep -c 'pixel 1016,170 = FF0E1420' '$WORK/out') = 2 ]"
@@ -1419,26 +1419,26 @@ touch "$RG/games/alpha/default.xex" "$RG/games/beta/default.xex" "$RG/games/gamm
 cp -r "$DIST/lib" "$RG/"
 cp -r "$(dirname "$0")/../examples/plugins/random_game" "$RG/plugins/"
 printf 'scan = %s/games\n' "$RG" >"$RG/lumen.ini"
-# lumen.ask: a line of text from the keyboard, in a task; a plugin after random_game, so its entry comes second.
+# lumen.ask: a line of text from the keyboard, in a task, from a plugin of its own beside random_game.
 mkdir -p "$RG/plugins/z_ask"
 printf '%s\n' 'lumen.menu("Ask me", function()' '  lumen.spawn(function()' \
 	'    local text, err = lumen.ask("Your name?", "Ben")' '    lumen.notify("answer " .. tostring(text))' \
 	'  end)' 'end)' >"$RG/plugins/z_ask/main.lua"
 runrg() { HOST_BASE="$RG" runlib_base "$@"; }
-runrg start down a type:Lumen screen
+runrg start pick:Plugins pick:"Ask me" type:Lumen screen
 check "lumen.ask gives the text typed" has "notify: answer Lumen"
-runrg start down a type-cancel screen
+runrg start pick:Plugins pick:"Ask me" type-cancel screen
 check "and nil when it's cancelled" has "notify: answer nil"
-runrg start a screen
-check "the example plugin loads and opens its page" bash -c "grep -qF 'plugin random_game: loaded' '$WORK/out' && grep -qF '|All games > Settings > Random game' '$WORK/out' && grep -qE 'Pick another +3 games' '$WORK/out' && grep -qE 'Kind +Any kind' '$WORK/out'"
+runrg start pick:Plugins pick:"Random game" screen
+check "the example plugin loads and opens its page" bash -c "grep -qF 'plugin random_game: loaded' '$WORK/out' && grep -qF '|All games > Menu > Plugins > Random game' '$WORK/out' && grep -qE 'Pick another +3 games' '$WORK/out' && grep -qE 'Kind +Any kind' '$WORK/out'"
 check "it picks one of the games" bash -c "grep -qE '^\|> (alpha|beta|gamma) ' '$WORK/out'"
-runrg start a down down down a screen
+runrg start pick:Plugins pick:"Random game" down down down a screen
 check "A on Kind goes to the next kind, and there's no game of it" bash -c "grep -qE 'Kind +Games on Demand' '$WORK/out' && grep -qE 'Pick another +0 games' '$WORK/out'"
-runrg start a screen
+runrg start pick:Plugins pick:"Random game" screen
 check "the kind lasts across starts" has "Games on Demand"
 # From Games on Demand, A on Kind three times reaches Folder games, these games' kind: the pick and "Start it" come
 # back, the selection on "Start it".
-runrg start a down a a a a
+runrg start pick:Plugins pick:"Random game" down a a a a
 check "Start it starts the game picked" bash -c "grep -qE 'launched: $RG/games/(alpha|beta|gamma)/default.xex' '$WORK/out'"
 runrg y down down down a screen
 check "its action on a game's page picks another game of that kind" bash -c "grep -qE '^\|All games > (alpha|beta|gamma) > Like (alpha|beta|gamma)' '$WORK/out' && grep -qE '^\|  Start it' '$WORK/out'"
@@ -1465,14 +1465,14 @@ printf 'online = no\n' >"$CB/lumen.ini"
 HOST_BASE="$CB" runlib_base wait:100
 check "every recipe in the cookbook loads as a plugin" bash -c "[ \$(grep -c 'plugin r[0-9]*: loaded' '$WORK/out') -eq \$(ls -d '$CB'/plugins/r* | wc -l) ] && ! grep -qE 'plugin r[0-9]*: error' '$WORK/out'"
 
-# LuaSocket, through the bundled netcheck plugin: nothing at start-up, its checks when Network check (after the test
-# plugins' entries in Settings) is opened.
+# LuaSocket, through the bundled netcheck plugin: nothing at start-up, its checks when Network check (on Menu > System)
+# is opened.
 mkdir -p "$WORK/base/plugins/netcheck"
 cp "$DIST/plugins/netcheck/main.lua" "$WORK/base/plugins/netcheck/"
 run wait:1000
 check "netcheck runs nothing at start-up" lacks "PASS: LuaSocket"
-run start down down down down a wait:3000 screen
-check "opening Network check runs the checks" bash -c "grep -qx '|All games > Settings > Network check' '$WORK/out'"
+run start pick:System pick:"Network check" wait:3000 screen
+check "opening Network check, on System, runs the checks" bash -c "grep -qx '|All games > Menu > System > Network check' '$WORK/out'"
 check "LuaSocket loads" has "PASS: LuaSocket"
 check "LuaSocket UDP broadcast" has "PASS: UDP broadcast send"
 check "LuaSocket TCP loopback round trip" has "PASS: TCP loopback round trip"

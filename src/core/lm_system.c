@@ -88,8 +88,8 @@ void lm_system_open(lm_app *app)
 	else
 		snprintf(text, sizeof text, "not open: games are scanned at each start");
 	lm_page_add(page, "Database", text, LM_ACT_NONE, 0);
-	snprintf(text, sizeof text, "%u folder%s", (unsigned)app->library.root_count, app->library.root_count == 1 ? "" : "s");
-	lm_page_add(page, "Game folders", text, LM_ACT_FOLDERS, 0);
+	/* The plugins' entries for it: the netcheck plugin's Network check. */
+	lm_settings_add_entries(app, page, LM_AREA_SYSTEM);
 }
 
 void lm_system_refresh(lm_app *app)

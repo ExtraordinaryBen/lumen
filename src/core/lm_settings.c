@@ -97,7 +97,7 @@ static void gameshare_folder(lm_app *app, char *out, size_t out_bytes)
 		snprintf(out, out_bytes, "the first game folder");
 }
 
-static const char FOLDERS_TITLE[] = "Game Share downloads to";
+static const char FOLDERS_TITLE[] = "Downloads to";
 static const char FOLDER_COMMENT[] =
 	"Where Game Share's downloaded folder games go: the first game folder that's there unless set. Packages go to the\n"
 	"# console's Content\\0000000000000000.";
@@ -156,59 +156,161 @@ static void fill_folders(lm_app *app, lm_page *page)
 		listed = strcmp(chosen, app->library.roots[i]) == 0;
 	if (!listed)
 		lm_page_add(page, chosen, "chosen; not a game folder", LM_ACT_NONE, 0);
-	snprintf(page->empty, sizeof page->empty, "No game folders: System > Game folders adds them.");
+	snprintf(page->empty, sizeof page->empty, "No game folders: Menu > Games > Game folders adds them.");
 }
 
-static void fill_settings(lm_app *app, lm_page *page)
+/* The Menu, which Start opens from the games, and its areas' pages. */
+
+enum {
+	PAGE_MENU,
+	PAGE_GAMES,
+	PAGE_GAMESHARE,
+	PAGE_PLUGINS,
+	PAGE_SETTINGS,
+	PAGE_COUNT,
+};
+
+static const char *const PAGE_TITLES[PAGE_COUNT] = {
+	[PAGE_MENU] = "Menu",
+	[PAGE_GAMES] = "Games",
+	[PAGE_GAMESHARE] = "Game Share",
+	[PAGE_PLUGINS] = "Plugins",
+	[PAGE_SETTINGS] = "Settings",
+};
+
+static void add_setting(lm_app *app, lm_page *page, int id)
 {
-	lm_page_clear(page);
+	lm_page_add(page, SETTINGS[id].label, SETTINGS[id].labels[app->settings[id]], LM_ACT_SETTING, id);
+}
+
+/* The plugins' entries for an area (lumen.menu's), in the order they were added; how many. */
+size_t lm_settings_add_entries(lm_app *app, lm_page *page, int area)
+{
+	size_t added = 0;
+	for (size_t i = 0; i < app->menu_count; i++) {
+		if ((int)app->menu[i].area == area) {
+			lm_page_add(page, app->menu[i].label, "", LM_ACT_MENU, (int)i);
+			added++;
+		}
+	}
+	return added;
+}
+
+/* The Menu: an area a row, then Exit. */
+static void fill_menu(lm_app *app, lm_page *page)
+{
 	char text[32];
-	for (size_t i = 0; i < app->menu_count; i++)
-		lm_page_add(page, app->menu[i].label, "", LM_ACT_MENU, (int)i);
+	snprintf(text, sizeof text, "%u game%s", (unsigned)app->library.count, app->library.count == 1 ? "" : "s");
+	lm_page_add(page, "Games", text, LM_ACT_AREA, PAGE_GAMES);
+	lm_page_add(page, "Music", "Back on the games", LM_ACT_MUSIC, 0);
+	lm_page_add(page, "Game Share", SETTINGS[LM_SET_GAMESHARE].labels[app->settings[LM_SET_GAMESHARE]], LM_ACT_AREA,
+		PAGE_GAMESHARE);
 	lm_page_add(page, "Files", "", LM_ACT_FILES, 0);
 	snprintf(text, sizeof text, "%u", (unsigned)app->plugin_count);
-	lm_page_add(page, "Plugins", text, LM_ACT_PLUGINS, 0);
+	lm_page_add(page, "Plugins", text, LM_ACT_AREA, PAGE_PLUGINS);
+	lm_page_add(page, "Settings", lm_theme_preset_name(&app->theme), LM_ACT_AREA, PAGE_SETTINGS);
 	lm_page_add(page, "System", "", LM_ACT_SYSTEM, 0);
+	lm_page_add(page, "Exit to the Xbox dashboard", "", LM_ACT_EXIT, 0);
+}
+
+/* Games: scanning and the folders, how the games show, and the plugins' entries for them. */
+static void fill_games(lm_app *app, lm_page *page)
+{
+	char text[32];
 	snprintf(text, sizeof text, "%u game%s", (unsigned)app->library.count, app->library.count == 1 ? "" : "s");
 	lm_page_add(page, "Scan for games", text, LM_ACT_SCAN, 0);
 	snprintf(text, sizeof text, "%u folder%s", (unsigned)app->library.root_count, app->library.root_count == 1 ? "" : "s");
 	lm_page_add(page, "Game folders", text, LM_ACT_FOLDERS, 0);
-	for (int i = 0; i < LM_SETTING_COUNT; i++) {
-		lm_page_add(page, SETTINGS[i].label, SETTINGS[i].labels[app->settings[i]], LM_ACT_SETTING, i);
-		/* Game Share's own, after it while it's on. */
-		if (i == LM_SET_GAMESHARE && app->settings[i] == 1) {
-			char name[64], folder[LM_PATH_BYTES];
-			gameshare_name(app, name, sizeof name);
-			gameshare_folder(app, folder, sizeof folder);
-			lm_page_add(page, "Game Share name", name, LM_ACT_GAMESHARE_NAME, 0);
-			lm_page_add(page, "Game Share downloads to", folder, LM_ACT_GAMESHARE_FOLDERS, 0);
-		}
+	add_setting(app, page, LM_SET_MAIN_SCREEN);
+	add_setting(app, page, LM_SET_GAMES_VIEW);
+	add_setting(app, page, LM_SET_SCAN_AT_START);
+	add_setting(app, page, LM_SET_ONLINE);
+	lm_settings_add_entries(app, page, LM_AREA_GAMES);
+}
+
+/* Game Share: on or off first; while it's on, the plugins' pages for it (the gameshare plugin's), its name and where it
+ * downloads to. */
+static void fill_gameshare(lm_app *app, lm_page *page)
+{
+	add_setting(app, page, LM_SET_GAMESHARE);
+	if (app->settings[LM_SET_GAMESHARE] != 1) {
+		lm_page_add(page, "Shares games with the other consoles on your network running Lumen", "", LM_ACT_NONE, 0);
+		return;
 	}
+	lm_settings_add_entries(app, page, LM_AREA_GAMESHARE);
+	char name[64], folder[LM_PATH_BYTES];
+	gameshare_name(app, name, sizeof name);
+	gameshare_folder(app, folder, sizeof folder);
+	lm_page_add(page, "Name", name, LM_ACT_GAMESHARE_NAME, 0);
+	lm_page_add(page, "Downloads to", folder, LM_ACT_GAMESHARE_FOLDERS, 0);
+}
+
+/* Plugins: the plugins' own entries, then Manage plugins. */
+static void fill_plugins(lm_app *app, lm_page *page)
+{
+	lm_settings_add_entries(app, page, LM_AREA_PLUGINS);
+	char text[32];
+	snprintf(text, sizeof text, "%u plugin%s", (unsigned)app->plugin_count, app->plugin_count == 1 ? "" : "s");
+	lm_page_add(page, "Manage plugins", text, LM_ACT_PLUGINS, 0);
+}
+
+/* Settings: the look and the rest that isn't an area's. */
+static void fill_look(lm_app *app, lm_page *page)
+{
 	lm_page_add(page, "Theme", lm_theme_preset_name(&app->theme), LM_ACT_THEME, 0);
-	lm_page_add(page, "Music", "Back on the games", LM_ACT_MUSIC, 0);
-	lm_page_add(page, "Exit to the Xbox dashboard", "", LM_ACT_EXIT, 0);
-	if (page->selected >= page->count)
-		page->selected = 0;
+	add_setting(app, page, LM_SET_CLOCK);
+}
+
+static void fill_page(lm_app *app, lm_page *page, int which)
+{
+	static void (*const FILLS[PAGE_COUNT])(lm_app *, lm_page *) = {
+		[PAGE_MENU] = fill_menu,
+		[PAGE_GAMES] = fill_games,
+		[PAGE_GAMESHARE] = fill_gameshare,
+		[PAGE_PLUGINS] = fill_plugins,
+		[PAGE_SETTINGS] = fill_look,
+	};
+	lm_page_clear(page);
+	FILLS[which](app, page);
+	lm_page_clamp(page);
+}
+
+/* Which of these pages a page is, by its title; -1 for none. */
+static int page_of(const lm_page *page)
+{
+	if (page->lua || page->kind != LM_PAGE_LIST)
+		return -1;
+	for (int i = 0; i < PAGE_COUNT; i++)
+		if (strcmp(page->title, PAGE_TITLES[i]) == 0)
+			return i;
+	return -1;
 }
 
 void lm_settings_refresh(lm_app *app)
 {
 	for (size_t i = 0; i < app->depth; i++) {
-		lm_page *page = app->stack[i];
-		if (!page->lua && page->kind == LM_PAGE_LIST && strcmp(page->title, "Settings") == 0)
-			fill_settings(app, page);
+		const int which = page_of(app->stack[i]);
+		if (which >= 0)
+			fill_page(app, app->stack[i], which);
 	}
+}
+
+static void open_page(lm_app *app, int which)
+{
+	if (which < 0 || which >= PAGE_COUNT)
+		return;
+	lm_page *page = lm_app_push_page(app, PAGE_TITLES[which], 0);
+	if (page)
+		fill_page(app, page, which);
 }
 
 void lm_settings_open(lm_app *app)
 {
-	lm_page *page = lm_app_push_page(app, "Settings", 0);
-	if (page)
-		fill_settings(app, page);
+	open_page(app, PAGE_MENU);
 }
 
 /* A setting moved on to its next value, saved, and put into effect. */
-static void cycle(lm_app *app, lm_page *page, int id)
+static void cycle(lm_app *app, int id)
 {
 	if (id < 0 || id >= LM_SETTING_COUNT)
 		return;
@@ -225,7 +327,7 @@ static void cycle(lm_app *app, lm_page *page, int id)
 		lm_app_gameshare_apply(app);
 	else if (id == LM_SET_MAIN_SCREEN)
 		lm_games_start(app, 1);
-	fill_settings(app, page);
+	lm_settings_refresh(app);
 }
 
 int lm_settings_activate(lm_app *app, lm_page *page, const lm_item *item)
@@ -235,7 +337,10 @@ int lm_settings_activate(lm_app *app, lm_page *page, const lm_item *item)
 		lm_settings_open(app);
 		return 1;
 	case LM_ACT_SETTING:
-		cycle(app, page, item->arg);
+		cycle(app, item->arg);
+		return 1;
+	case LM_ACT_AREA:
+		open_page(app, item->arg);
 		return 1;
 	case LM_ACT_GAMESHARE_NAME:
 		lm_app_ask_text(app, "Game Share name: how the other consoles see this one", app->gameshare_config.name,

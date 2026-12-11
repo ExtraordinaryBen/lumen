@@ -4,8 +4,10 @@
 // Steps: up, down, left, right, a, b, x, y, lb, rb, start, back (a press, then a frame); wait:<ms> (frames of 16 ms
 // until that much time has passed); real:<ms> (frames for that long by the PC's clock, a frame each 16 ms of it, for
 // what waits on the network); type:<text> and type-cancel (answer the question Lumen is asking for text, as the
-// console's keyboard would); guide-open and guide-close (as if the Guide opened or closed); screen (prints the top page as text: the open pages' titles, its rows with '>'
-// at the selected one, and the notifications showing); shot:<file.png> (the UI drawn in software, saved); and
+// console's keyboard would); pick:<label> and select:<label> (the top page's item with that label, else the first whose
+// label starts with it, selected, and with pick: chosen, as A does; no such item ends the script); guide-open and
+// guide-close (as if the Guide opened or closed); screen (prints the top page as text: the open pages' titles, its rows
+// with '>' at the selected one, and the notifications showing); shot:<file.png> (the UI drawn in software, saved); and
 // pixel:<x>,<y> (what the UI drew there, as AARRGGBB). The UI starts only for a script with shot: or pixel: steps.
 #include <chrono>
 #include <cstdio>
@@ -180,6 +182,28 @@ int main(int argc, char** argv)
 				continue;
 			ui->Draw();
 			printf("pixel %d,%d = %08X\n", x, y, ui->render.Pixel(x, y));
+		} else if (strncmp(step, "pick:", 5) == 0 || strncmp(step, "select:", 7) == 0) {
+			// The top page's item labelled so (else the first whose label starts so) selected, and with pick: chosen,
+			// so the tests name what they go to rather than count rows to it.
+			const char* label = strchr(step, ':') + 1;
+			lm_page* page = lm_app_top(&app);
+			size_t found = SIZE_MAX;
+			for (size_t pass = 0; page && pass < 2 && found == SIZE_MAX; pass++)
+				for (size_t j = 0; j < page->count && found == SIZE_MAX; j++)
+					if (pass == 0 ? strcmp(page->items[j].label, label) == 0
+								  : strncmp(page->items[j].label, label, strlen(label)) == 0)
+						found = j;
+			if (found == SIZE_MAX) {
+				fprintf(stderr, "lumen_host: %s: no such item on %s\n", step, page ? page->title : "no page");
+				status = 2;
+				break;
+			}
+			page->selected = found;
+			frame(0);
+			if (step[0] == 'p') {
+				frame(LM_IN_A);
+				frame(0);
+			}
 		} else if (button_of(step)) {
 			frame(button_of(step));
 			frame(0);

@@ -20,7 +20,7 @@ Tracks play in their files' name order, and show as their names without the trac
 Files that aren't music (cover art, playlists) are left out.
 
 The music folders are chosen on screen too: **Music folders**, last on the Music page, lists them with how many albums
-each has; **Add folders...** opens the folder browser (as System > Game folders does), and A on a folder removes it.
+each has; **Add folders...** opens the folder browser (as Menu > Games > Game folders does), and A on a folder removes it.
 `lumen.ini`'s `music =` lines are written again, and the albums looked for again at once.
 
 ### Tags
@@ -86,7 +86,7 @@ for the drive. The tests make one (tests/run_host.sh, "Music CDs").
 
 ## Playing
 
-**Back** on the games, or Settings > **Music**, lists the albums, by artist; an album's page has **Play**, **Shuffle**,
+**Back** on the games, or Menu > **Music**, lists the albums, by artist; an album's page has **Play**, **Shuffle**,
 and its tracks, each playing the album from there. **Now Playing** shows the visualizer, and over it the track, how far it's got, the album,
 the track number and the visualizer's preset:
 

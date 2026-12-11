@@ -460,6 +460,7 @@ static void fill_music(lm_app *app, lm_music *m, lm_page *page)
 	} else {
 		snprintf(text, sizeof text, "%u folder%s", (unsigned)app->music_root_count, app->music_root_count == 1 ? "" : "s");
 	}
+	lm_settings_add_entries(app, page, LM_AREA_MUSIC);
 	lm_page_add(page, "Music folders", text[0] ? text : "none", LM_ACT_MUSIC_FOLDERS, 0);
 	const int has_now = page->count > 0 && page->items[0].action == LM_ACT_MUSIC_NOW;
 	if (has_now && !had_now)

@@ -8,9 +8,10 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
 
 ## Using it
 
-1. Turn **Game Share** on in Settings (Start on the games). It's off until then, as the protocol is unauthenticated:
-   it's for a home network you trust.
-2. Choose **Game Share** at the top of Settings, the bundled gameshare plugin's page:
+1. Turn **Game Share** on: Start on the games opens the Menu, and **Game Share** there opens its page, whose first row
+   turns it on. It's off until then, as the protocol is unauthenticated: it's for a home network you trust.
+2. While it's on, the same page has the bundled gameshare plugin's pages, then this console's name and where it
+   downloads to:
    - **Games on the network**: the games other consoles share that this one hasn't got, with their sizes and how many
      consoles have each. Choose one, then **Download to this console**.
    - The download's page shows how far it's got, its speed, the time left and how many consoles are sending.
@@ -21,7 +22,7 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
    - While it runs, it's on the games too, after the disc, with its progress, and the header shows it on every page.
      A on it opens a Download page with the same, and **Stop download**.
    - When it's done, however it was started, the games are scanned again and a notification says so: the game is
-     there at once when where it went is one of System > Game folders; if not, the notification says which to add.
+     there at once when where it went is one of Menu > Games > Game folders; if not, the notification says which to add.
      A download that fails says why.
    - **Consoles on the network**, **My shared games**, and **Rescan my shared games** for games put in the game
      folders by hand.
@@ -42,13 +43,13 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
    Share starting again when its settings or the game folders change. Only **Stop download** deletes what had come.
    A download no console is sharing (one that's off) goes to the back of the queue after 20 seconds of looking, so
    one that a console shares goes first.
-5. **Game Share name** and **Game Share downloads to**, in Settings under Game Share while it's on, set how the other
+5. **Name** and **Downloads to**, on the Game Share page while it's on, set how the other
    consoles see this one (typed with the keyboard) and where downloaded folder games go (the first game folder, or
    one of the game folders, which are shared and on the games). Game Share starts again with them at once.
 
 ## What's shared
 
-Every game folder (System > Game folders) is shared, the games in it found as the games list finds them, and named as
+Every game folder (Menu > Games > Game folders) is shared, the games in it found as the games list finds them, and named as
 it names them: "Halo 3", not a title ID or a folder's name. A game added since the last scan is named by its package's
 header, or by its folder.
 
@@ -90,9 +91,9 @@ agsd shares and fills `--covers <folder>`: a PC that has fetched covers with `to
 
 | Line | |
 | --- | --- |
-| `gameshare = on` | Game Share on; the Settings page sets it |
-| `gameshare_name = <name>` | how the other consoles see this one: "Xbox 360 (<the last number of its address>)" unless set; Settings > Game Share name sets it |
-| `gameshare_folder = <folder>` | where downloaded folder games go, shared too: the first game folder that's there unless set (made if none is); Settings > Game Share downloads to sets it. A download running carries on into the new folder from the beginning, its partial folder left in the old one |
+| `gameshare = on` | Game Share on; Menu > Game Share sets it |
+| `gameshare_name = <name>` | how the other consoles see this one: "Xbox 360 (<the last number of its address>)" unless set; Menu > Game Share > Name sets it |
+| `gameshare_folder = <folder>` | where downloaded folder games go, shared too: the first game folder that's there unless set (made if none is); Menu > Game Share > Downloads to sets it. A download running carries on into the new folder from the beginning, its partial folder left in the old one |
 | `gameshare_port = <port>` | discovery on UDP `<port>`, transfers on TCP `<port>` + 1, the control API on `<port>` + 2, loopback only; 49700 unless set |
 | `gameshare_peer = <address>[:<port>]` | a console announced to directly as well as by broadcast, for a LAN that drops broadcasts; up to 8 |
 | `gameshare_netdisc = no` | Net Disc off (below); on with Game Share otherwise |
@@ -137,7 +138,7 @@ server makes discs of, aren't served yet: ISOs only. The protocol and its server
 | Its operating system layer, POSIX sockets and files (a PC's, and xsdk's on the console) | `src/gameshare/ags_plat_posix.c` |
 | Running it in Lumen: a thread of its own, the settings, stopping before a launch | `src/core/lm_gameshare.c` |
 | On the main screen: the download and those waiting, On the network, a game's page | `src/core/lm_netgames.c` |
-| Its name and download folder in Settings | `src/core/lm_settings.c` |
+| Its page in the Menu: on or off, its name and download folder | `src/core/lm_settings.c` |
 | The UI, a Lua plugin driving the control API | `plugins/gameshare/` ([gameshare/API.md](gameshare/API.md)) |
 | `agsd`, the node from the command line, and the tests | `tests/gameshare/` |
 

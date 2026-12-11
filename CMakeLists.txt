@@ -132,7 +132,7 @@ if(XSDK)
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
 	# Writes lumen_shaders.h, with rml_vert and rml_frag, which render_xsdk.cpp includes.
 	xsdk_add_shaders(lumen src/xbox/rml.vert src/xbox/rml.frag src/xbox/rml_gradient.frag)
-	xsdk_add_xex(lumen TITLE_ID 0x4C4D0001 NAME "Lumen" VERSION 0.3.4.0)
+	xsdk_add_xex(lumen TITLE_ID 0x4C4D0001 NAME "Lumen" VERSION 0.3.5.0)
 	set(DIST ${CMAKE_BINARY_DIR}/dist/Lumen)
 	set(MAIN_BINARY $<TARGET_FILE_DIR:lumen>/lumen.xex)
 	set(MAIN_TARGET lumen)

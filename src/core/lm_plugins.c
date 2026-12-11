@@ -8,7 +8,7 @@
 #include "lm_platform.h"
 #include "lm_settings.h"
 
-static const char PLUGINS_TITLE[] = "Plugins";
+static const char PLUGINS_TITLE[] = "Manage plugins";
 
 int lm_plugins_start(lm_app *app)
 {

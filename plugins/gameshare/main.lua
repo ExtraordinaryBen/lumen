@@ -263,40 +263,19 @@ local function local_page()
 	end)
 end
 
-local function open()
-	local page = lumen.page({ title = "Game Share", items = { "Asking Game Share..." } })
-	live(page, 2000, function()
-		local status, err = call("/api/status")
-		if not status then
-			return not_running(err)
-		end
-		page:set_title("Game Share · " .. status.name)
-		local items = {}
-		if status.download ~= "idle" then
-			local d = call("/api/download")
-			if d then
-				local label = ({ done = "Downloaded: ", failed = "Failed: " })[d.state] or "Downloading: "
-				local detail = d.state == "downloading" and ("%d%%"):format(d.percent) or d.state
-				if (status.queued or 0) > 0 then
-					detail = detail .. " · " .. status.queued .. " more waiting"
-				end
-				items[#items + 1] = { label = label .. (d.title or "?"), detail = detail, action = download_page }
-			end
-		end
-		items[#items + 1] = { label = "Games on the network", action = network_page }
-		items[#items + 1] = { label = "Consoles on the network", detail = tostring(status.peers),
-			action = consoles_page }
-		items[#items + 1] = { label = "My shared games", detail = tostring(status.games), action = local_page }
-		items[#items + 1] = { label = "Rescan my shared games", detail = status.share, action = function()
-			lumen.spawn(function()
-				local data, why = call("/api/rescan", "")
-				lumen.notify(data and "Sharing " .. count(#data.games, "game") or why)
-			end)
-		end }
-		return items
+-- The rescan: the folders looked through again for games put there by hand, and how many are shared now.
+local function rescan()
+	lumen.spawn(function()
+		local data, why = call("/api/rescan", "")
+		lumen.notify(data and "Sharing " .. count(#data.games, "game") or why)
 	end)
 end
 
 lumen.about({ description = "Game Share's pages: the games other consoles on the LAN share, downloading them, and what this console shares", version = lumen.version, author = "Lumen" })
 
-lumen.menu("Game Share", open)
+-- On Lumen's Game Share page (Menu > Game Share), which has its on/off, its name and where it downloads to; there while
+-- it's on. The download is on the main screen and in the header.
+lumen.menu("Games on the network", network_page, { area = "gameshare" })
+lumen.menu("Consoles on the network", consoles_page, { area = "gameshare" })
+lumen.menu("My shared games", local_page, { area = "gameshare" })
+lumen.menu("Rescan my shared games", rescan, { area = "gameshare" })

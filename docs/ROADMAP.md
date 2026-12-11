@@ -18,7 +18,7 @@ Seen working on a retail RGH console (December 2026):
 - The library: folder games, and Games on Demand, arcade and original Xbox packages, named from their headers.
 - Launching folder games and packages (a package through XAM's `XamContentLaunchImageFromFileInternal`).
 - Lua plugins, LuaSocket (UDP, TCP, broadcast), DNS, HTTPS with mbedTLS (the netcheck plugin's checks all pass; they
-  run from Settings > Network check, no longer at start-up, where they held up a frame).
+  run from Menu > System > Network check, no longer at start-up, where they held up a frame).
 - The game folders chosen on screen.
 - Game Share: the console and agsd on a PC see each other, games listed by their names, downloads at about 9 MB/s
   wired, finished downloads scanned into the games. Games' ids kept in `lumen.db`, so a start reads only games new or
@@ -46,8 +46,9 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
 3. **Basics.** Settings saved to `lumen.ini` and editable on screen, a file manager, system information, game discs.
    - On a console: the main screen is the games, the favorites (X makes one) as covers or a list,
      LB and RB going through the kinds of game (and since, done on a PC: the favorites as one of them, Y opening a
-     game's page); Start opens Settings, the menu for the rest. The game folders chosen
-     on screen (System > Game folders). What the main screen starts on (Main screen shows), and the game launched last
+     game's page); Start opens the Menu, an area a row (Games, Music, Game Share, Files, Plugins,
+     Settings, System), for the rest. The game folders chosen
+     on screen (Menu > Games > Game folders). What the main screen starts on (Main screen shows), and the game launched last
      selected when Lumen starts again.
    - Done on a PC, console run pending: game discs (an Xbox 360 or original Xbox game in the drive, first in the
      games and highlighted amber), and launches and exits held while the Guide is open, as ending under it hangs the
@@ -65,12 +66,12 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
    images, permissions per plugin.
    - Done on a PC, console run pending: a game's page, which Y on a game opens (Start, Favorite, Open its folder,
      what it is), with plugins' actions on it (`lumen.game_action`), the favorites now a category for LB and RB;
-     plugins' settings pages (`lumen.settings`, from the plugin's page in Settings > Plugins); a picture beside a
+     plugins' settings pages (`lumen.settings`, from the plugin's page in Menu > Plugins > Manage plugins); a picture beside a
      plugin's page, the selected item's or the page's (`image`, `page:set_image`).
    - On a console: HTTP and HTTPS for plugins, `lumen.http`, on curl-xenon and mbedtls-xenon.
    - Done on a PC, console run pending: values a plugin saves (`lumen.store`, in `lumen.db`), text from the on-screen
      keyboard (`lumen.ask`), what a plugin says of itself on the Plugins page (`lumen.about`), `json.encode`, the
-     `format` module, and reloading the plugins without starting Lumen again (Settings > Plugins, and
+     `format` module, and reloading the plugins without starting Lumen again (Menu > Plugins > Manage plugins, and
      `tools/deploy.py --reload` or `--plugin <folder>`). docs/PLUGINS.md has a walkthrough, docs/PLUGIN_COOKBOOK.md
      recipes, `examples/plugins/random_game` the walkthrough's plugin.
    - Done on a PC: native plugins, `lumen.native` and `include/lumen_native.h`, as shared libraries. On the console
@@ -91,7 +92,7 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
      from a dedicated source, never a console playing (docs/research.md, "Streaming games over the network").
    - Done on a PC, console run pending: a stopped download carried on from where it got to (after a game, or Lumen
      starting again), the downloads still to do kept in `lumen.db`; a queue of downloads (Download next, listed on the
-     Download page, `/api/queue`); the name and download folder set in Settings; On the network saying when no other
+     Download page, `/api/queue`); the name and download folder set on Menu > Game Share; On the network saying when no other
      console can be seen.
    - Paused (2026-12-10): Net Disc's other half, Lumen's own virtual disc drive (an xsdk plugin taking over
      `\Device\Cdrom0`), Lumen's "Play over the network", and extracted folders served as discs. What's done, what's
@@ -118,7 +119,7 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
 7. **Development.** Done, on a console: builds sent over the network by `tools/deploy.py` to the development server
    (`dev.txt`), the log over UDP (`net_log.txt`), slow frames logged with where their time went.
 8. **Later.** An FTP server; themes as RCSS stylesheets and RML layouts, chosen on screen (the palette is already RCSS
-   variables, changed on screen in Settings > Theme with presets and a colour picker, and docs/THEMES.md has what a
+   variables, changed on screen in Menu > Settings > Theme with presets and a colour picker, and docs/THEMES.md has what a
    theme can change and what it still needs from the code); title updates; a web interface; a plugin catalogue. DVD
    playback, researched and paused: docs/research.md, "DVD playback".
 

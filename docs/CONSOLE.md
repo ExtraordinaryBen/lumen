@@ -9,7 +9,7 @@ An RGH or JTAG Xbox 360 with DashLaunch, and a way to copy files to it (FTP or a
 1. Build `build/xbox/dist/Lumen` (docs/BUILDING.md), or take a release.
 2. Copy the whole `Lumen` folder to the console, for example to `Hdd:\Lumen\`. It holds `lumen.xex`, `lib\`, `ui\`,
    `plugins\`, `cacert.pem` and `lumen.ini.example`.
-3. Optionally choose your game folders: on screen in System > Game folders, or by copying `lumen.ini.example` to
+3. Optionally choose your game folders: on screen in Menu > Games > Game folders, or by copying `lumen.ini.example` to
    `lumen.ini` and listing them. Without either, Lumen looks in
    `hdd:\Games`, `hdd:\Apps`, `hdd:\Content\0000000000000000`, `usb0:\Games` and `usb1:\Games`. In those, a folder
    holding a `default.xex` is a game, and so is a Games on Demand, arcade or original Xbox package laid out as
@@ -68,7 +68,7 @@ anyone on the LAN with the token can replace Lumen: remove `dev.txt` when you're
 Lumen writes `lumen.log` beside `lumen.xex`. Send it back after a run, and `lumen.db` too if the library looks wrong.
 Each step below gives what the log or the screen should show. Run 1 to 10 on the first start, then 11 and 12.
 
-1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.3.4 on xbox360, from game:\`,
+1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.3.5 on xbox360, from game:\`,
    `lua: Lua 5.4.7 ready`, the two `rml: font ui/fonts/LatoLatin-...` lines and `ui: RmlUi 6.3, 1280x720`.
    From the second start on, the games come from `lumen.db` at once (`library: <n> games from lumen.db`), and with Scan
    for games at start on, or the game folders changed, are scanned again in the background
@@ -86,8 +86,8 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
      whole, or the log's `ui:` or `render:` lines say what did.
 2. **Drawing.** The main screen as on a PC (docs/UI.md): "Lumen" and its logo at the top left, "All games" beside it
    (or "Favorites" once there are some), a clock at the top right, the games as a list, and the button hints at the
-   bottom. Start opens Settings: Fetch covers, Hello, Network check, Files, Plugins, System, Scan for games, Game
-   folders, the settings, Exit. Text is smooth, not blocky, and the selected row has a teal bar behind it. Say if anything is missing,
+   bottom. Start opens the Menu: Games, Music, Game Share, Files, Plugins, Settings, System, Exit; Games has Scan for
+   games, Game folders, the games' settings and Fetch covers, System has Network check. Text is smooth, not blocky, and the selected row has a teal bar behind it. Say if anything is missing,
    misplaced, the wrong colour, or flickers, and take a photo of the screen.
    - The log should have no `rml: error` or `rml: warning` lines, and no `render:` lines.
 3. **The controller.** Up, down, left, right and A move and choose. B goes back. Holding a direction repeats. LB and
@@ -101,7 +101,7 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
      `.xex`.
    - A line `library: <path>: <reason>` for a `.xex` Lumen couldn't read: send these, with what the game is.
    - `db:` lines mean `lumen.db` couldn't be written or read; say what they say.
-   - System > Game folders lists the folders with their games. "Add folders..." should list the drives the console
+   - Menu > Games > Game folders lists the folders with their games. "Add folders..." should list the drives the console
      has (`hdd:\`, and `usb0:\` and the rest when plugged in). Open one, mark a folder or two with X, and add them:
      the log says `config: lumen.ini saved with <n> scan folders`, and the games are scanned again.
    - System: Kernel should read 2.0.17559.0 (or whatever your console's kernel is), Memory a few hundred MB
@@ -114,7 +114,7 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
      log's `files:` and `editor:` lines, and say how fast the copy went.
    - Settings: change each setting once. The clock at the top right turns to "9:05 PM" style; the log has
      `config: <key> = <value>` for each; on the next start the games show as you set it.
-5. **Covers.** Set Games show as to Covers in Settings: the games show as covers, left and right moving along them.
+5. **Covers.** Set Games show as to Covers in Menu > Games: the games show as covers, left and right moving along them.
    X makes a game a favorite; LB and RB go through the favorites, every game and each kind. Y on a game opens its
    page: Start, Favorite, Open its folder, and what it is.
    A game with `cover.png` in its folder, or `covers\<title ID>.png` in Lumen's folder, shows it; the others show a
@@ -130,9 +130,10 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    `default.xbe` for an original Xbox game) inside it; the log has `launch: package <path>, its <file>`. Handed to
    the loader as a file, as before, one went to the stock dashboard (`exit: status 0, launching launch:\4D530004`).
    If one doesn't start, send the `launch:` lines and say what the screen did; a `refused` line has XAM's code.
-7. **Plugins.** `plugin covers: loaded`, `plugin gameshare: loaded`, `plugin hello: loaded` and
-   `plugin netcheck: loaded`. Hello shows a clock that ticks each second.
-8. **Sockets.** Open "Network check" in Settings: it runs netcheck's checks, showing each and logging `PASS:`/`FAIL:`
+7. **Plugins.** `plugin cdinfo: loaded`, `plugin covers: loaded`, `plugin gameshare: loaded` and
+   `plugin netcheck: loaded`. (hello is an example now, in `examples/plugins/`: a `plugins\hello` left on the drive by
+   an older Lumen still loads, and can be deleted.)
+8. **Sockets.** Open "Network check" in Menu > System: it runs netcheck's checks, showing each and logging `PASS:`/`FAIL:`
    lines, then `checks: <n> passed, <m> failed`. These say what XAM's sockets do for a title:
    - `UDP broadcast send`: broadcasts leave the console (Game Share's discovery needs this).
    - `TCP loopback round trip`: 127.0.0.1 works inside the console, to a socket listening on every address (the 360
@@ -149,12 +150,12 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    seconds after start (a notification says how many came), and names retail games that showed their folder's name;
    the covers show on the games as they come. The log has a `[covers] <title ID> <name> fetched cover <n>` or
    `not fetched <why>` line for each, a `named` line for each game named, then `covers: <n> fetched, <m> without one`.
-   "Fetch covers" in Settings does the same on a page; with nothing left to fetch, it says so.
+   "Fetch covers" in Menu > Games does the same on a page; with nothing left to fetch, it says so.
 10. **How it runs.** Every 30 s the log has a `frames:` line: frame and update times, memory, textures and draws.
    Leave Lumen on the games as a list for a minute, then as covers for a minute, scrolling, so the log has both.
    A frame of about 16.7 ms is 60 frames a second; "draws skipped" should stay 0.
 11. **Starting again.** Start Lumen a second time. The log should say `library: <n> games from lumen.db` instead of
-    scanning, and the games should look the same as before. Then Scan for games, in Settings, scans again: the time in
+    scanning, and the games should look the same as before. Then Scan for games, in Menu > Games, scans again: the time in
     `games scanned in` should now be much shorter than the first scan's, as unchanged `.xex` files aren't read again.
 12. **Exit, and a hard power-off.** "Exit to the Xbox dashboard" ends Lumen. With DashLaunch's default set to Lumen,
     it may come straight back to Lumen; note what happens. Then, with Lumen on screen right after Scan for games
@@ -171,12 +172,12 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     disc is out". Try an original Xbox disc too, which should give its name, and a DVD or data disc ("isn't a game").
     Send the log's `disc:` and `launch:` lines, and say how long the disc took to show.
 15. **Game Share.** Needs a second console running Lumen, or a PC running `agsd` (docs/GAMESHARE.md), on the LAN.
-    Turn Game Share on in Settings: the log says `gameshare: sharing <n> game folder(s) as <name>; downloads to
+    Turn Game Share on (Menu > Game Share, its first row): the log says `gameshare: sharing <n> game folder(s) as <name>; downloads to
     <folder>, packages to hdd:\Content\0000000000000000`, then `sharing <n> game(s) from <n> folder(s); <n> id(s)
     worked out, <n> kept from before (of <n> known)` and `control API on ...`. The first time, every game's id is worked out, and a
     toast says "Game Share is starting up" until it's done; the next start keeps them all. "My shared games" should list your folder games and your Games on Demand, arcade and original
     Xbox games by name, without DLC or title updates.
-    Game Share, at the top of Settings, should name this console and count the others, and the log says
+    Its page should name this console, "Consoles on the network" list the others, and the log say
     `gameshare: peer <name> joined`; "Games on the network" lists what they share. Download a small game: the progress
     page counts up, and once it's done a notification says `<name> downloaded` and the game is in the games. Download
     a Games on Demand game too: it should land in `hdd:\Content\0000000000000000\<title ID>\00007000`, show in the
@@ -185,7 +186,7 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     at <n> of <n> chunks` and `gameshare: stopped` before the launch, and the other console's log `peer <name> left`.
     Back in Lumen the log says `gameshare: carrying on with 1 download` and `carrying on: <n> of <n> chunks had come
     before`, and the download goes on from there. Choose a second game during a download: its page offers **Download
-    next**, the Download page lists it, and it starts when the first is done. In Settings, Game Share name and Game
+    next**, the Download page lists it, and it starts when the first is done. On the Game Share page, Name and Downloads to (while it's on)
     Share downloads to (while it's on) change what the other console's Consoles on the network shows and where the next
     folder game goes. With the other console off, On the network says no other console can be seen. What to send if it
     goes wrong:
@@ -200,7 +201,7 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     console with NetISO.xex or NetDisc360 pointed at this console's address should list and play it while this one
     stays in Lumen. Send the `net disc:` lines, and how fast the game loaded.
 16. **Music.** Copy an album or two to `hdd:\Music` (a folder of MP3, FLAC or OGG files each; docs/MUSIC.md), and
-    press Back on the games (or choose Music in Settings): the albums are listed, and the log says `music: <n> albums in <m> folders, in <t> ms`.
+    press Back on the games (or choose Music in the Menu): the albums are listed, and the log says `music: <n> albums in <m> folders, in <t> ms`.
     Tagged albums show their tags' names, and their art beside them (a `cover.jpg` in the folder, or the picture in
     the tracks' tags once the album's page has opened: `music: <album>'s picture, from <file>'s tags`); an album's
     page logs `music: <album>'s <n> tracks' tags read in <t> ms`, which says what reading tags costs on the console.

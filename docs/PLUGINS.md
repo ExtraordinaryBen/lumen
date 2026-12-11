@@ -1,6 +1,6 @@
 # Plugins
 
-Lumen's plugins are Lua scripts that add to the dashboard: pages of their own in Settings, work in the background, the
+Lumen's plugins are Lua scripts that add to the dashboard: pages of their own in the Menu, work in the background, the
 internet, the LAN, the games library and the disc drive. The bundled ones are plugins too: covers and names for your
 games, music CD lookups, Game Share's pages and a network checker are all written against the same API as yours.
 
@@ -20,7 +20,7 @@ your plugin, reacting to discs, talking to a PC, and more.
 
 A plugin can:
 
-- **Add pages.** An entry in Settings that opens a list of your own, whose items do things when chosen, updating
+- **Add pages.** An entry in the Menu that opens a list of your own, whose items do things when chosen, updating
   while it's open, with a picture beside it; and ask for text with the on-screen keyboard.
 - **Act on a game.** Items on a game's page, which Y on a game opens: look it up, show its size, back up its saves.
 - **Have settings.** List them, and Lumen makes their page and keeps their values.
@@ -70,8 +70,9 @@ lumen.menu("Hello, world", function()
 end)
 ```
 
-Start Lumen, press Start for Settings, and "Hello, world" is at the top. A on it opens your page; A on "Say hello"
-shows a notification in the corner. Settings > Plugins lists it, with what `lumen.about` says of it.
+Start Lumen, press Start for the Menu, and choose Plugins: "Hello, world" is at the top. A on it opens your page; A on
+"Say hello" shows a notification in the corner. Manage plugins, on the same page, lists it, with what `lumen.about`
+says of it.
 
 That's the whole shape of a plugin: code that runs once at start-up and registers what it does (a menu entry here),
 and functions Lumen calls later (when the entry or an item is chosen).
@@ -84,7 +85,7 @@ try it, or follow along from an empty `main.lua`.
 
 ### 1. A menu entry and a page
 
-Every plugin with a page starts the same way: an entry in Settings, and a function that opens the page.
+Every plugin with a page starts the same way: an entry in the Menu, and a function that opens the page.
 
 ```lua
 lumen.about({ description = "Picks a game for you to play", version = "1.0" })
@@ -246,7 +247,7 @@ loading a plugin, an item chosen, an event, and each frame's tasks, which share 
 does a little each time it wakes never comes near it.
 
 **Errors don't take Lumen down.** An error in a plugin's code is logged with a traceback, shown as a notification,
-and listed on Settings > Plugins, where A on the plugin shows it. The plugin's other callbacks carry on.
+and listed on Menu > Plugins > Manage plugins, where A on the plugin shows it. The plugin's other callbacks carry on.
 
 **What it leaves.** Plugins' pages close and their tasks stop when the plugins are reloaded or Lumen ends. Starting
 a game ends Lumen, plugins and all; nothing of a plugin runs while a game plays.
@@ -279,13 +280,13 @@ network"), `tools/deploy.py` sends a plugin's folder and has Lumen load its plug
 python3 tools/deploy.py 192.168.1.20 --token sesame42 --plugin ~/my_plugin
 ```
 
-The folder goes in as `plugins\<its name>`. Settings > Plugins > Reload plugins does the same from the controller,
+The folder goes in as `plugins\<its name>`. Menu > Plugins > Manage plugins > Reload plugins does the same from the controller,
 for a plugin copied over by hand. With `net_log.txt` set up as well, your plugin's log lines come to the PC as they're
 written.
 
 **When something's wrong:**
 
-- **Settings > Plugins** says whether each plugin loaded, and A on one shows its error.
+- **Menu > Plugins > Manage plugins** says whether each plugin loaded, and A on one shows its error.
 - **The log** (`lumen.log` beside `lumen.xex`, or the PC's terminal) has every `lumen.log` line, marked with the
   plugin's name, and each error with its traceback.
 - **A page that doesn't change**: call `page:set_items` after changing what the items are made from.
@@ -306,8 +307,8 @@ folder), `hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib
 | Call | |
 | --- | --- |
 | `PLUGIN.name`, `PLUGIN.dir` | the plugin's folder name and path |
-| `lumen.about{ description, version, author }` | what Settings > Plugins says of it: its version beside its name, and on its own page the description and author. Each is optional |
-| `lumen.version`, `lumen.platform` | `"0.3.4"`; `"xbox360"` or `"host"` |
+| `lumen.about{ description, version, author }` | what Manage plugins says of it: its version beside its name, and on its own page the description and author. Each is optional |
+| `lumen.version`, `lumen.platform` | `"0.3.5"`; `"xbox360"` or `"host"` |
 | `lumen.base`, `lumen.sep` | Lumen's folder; the path separator (`\` on the console) |
 | `lumen.join(a, b, ...)` | paths joined with `lumen.sep` |
 
@@ -361,7 +362,7 @@ end)
 
 | Call | |
 | --- | --- |
-| `lumen.menu(label, fn)` | adds an entry to Settings (Start on the games), above Lumen's own; `fn()` runs when it's chosen |
+| `lumen.menu(label, fn, { area = })` | adds an entry to the Menu (Start on the games); `fn()` runs when it's chosen. It goes on the Plugins page unless `area` says another of the Menu's: `"games"` (Menu > Games, as the covers plugin's Fetch covers), `"music"` (the Music page, before Music folders), `"gameshare"` (Menu > Game Share, while Game Share is on, as the gameshare plugin's pages) or `"system"` (Menu > System, as netcheck's Network check) |
 
 ### Actions on a game
 
@@ -382,7 +383,7 @@ end)
 ### Settings
 
 `lumen.settings(list, on_change)` lists what the player can choose; Lumen makes their page, on the plugin's page in
-Settings > Plugins, and keeps each with `lumen.store` under its key. It returns a table to read them from:
+Menu > Plugins > Manage plugins, and keeps each with `lumen.store` under its key. It returns a table to read them from:
 `settings.<key>` is the value now (its default until one's chosen), and `settings.<key> = value` sets it.
 
 Each setting is `{ key =, label =, ... }` and one of:
@@ -603,13 +604,14 @@ Each is a working example of part of the API, worth reading when writing somethi
 
 | Plugin | What it does | Read it for |
 | --- | --- | --- |
-| **hello** | the API in one page: a ticking clock, a notification, a counting task, a count saved across starts | pages that update, timers, `lumen.store` |
-| **netcheck** | Settings > Network check: tests sockets, DNS and HTTPS on the console, `PASS`/`FAIL` for each | sockets in tasks, `lumen.wait_socket`, a page filling in as work goes on |
-| **covers** | a cover for each game without one, and a name for each title nothing else names, from the archive.org copy of XboxUnity's covers (docs/UI.md, "Covers"); "Fetch covers" in Settings shows each title as it goes | `lumen.http` downloads with `to`, `lumen.set_title`, `lumen.art_changed`, events, the `online` setting |
+| **netcheck** | Menu > System > Network check: tests sockets, DNS and HTTPS on the console, `PASS`/`FAIL` for each | sockets in tasks, `lumen.wait_socket`, a page filling in as work goes on |
+| **covers** | a cover for each game without one, and a name for each title nothing else names, from the archive.org copy of XboxUnity's covers (docs/UI.md, "Covers"); "Fetch covers" in Menu > Games shows each title as it goes | `lumen.http` downloads with `to`, `lumen.set_title`, `lumen.art_changed`, events, the `online` setting |
 | **cdinfo** | a music CD's album, artist, year and track titles from MusicBrainz as it goes in, and its cover from the Cover Art Archive (docs/MUSIC.md) | `lumen.disc`, `lumen.set_disc_info`, JSON APIs |
 | **gameshare** | Game Share's pages (docs/GAMESHARE.md): the games other consoles share, downloading one with its progress, the consoles found, this console's shared games | driving a local HTTP API, a live progress page, `format` |
 
-And [examples/plugins/random_game](../examples/plugins/random_game/main.lua), the walkthrough's plugin.
+And in `examples/plugins/`, to copy into `plugins\`: [random_game](../examples/plugins/random_game/main.lua), the walkthrough's
+plugin, and [hello](../examples/plugins/hello/main.lua), the API in one page (a ticking clock, a notification, a
+counting task, a count saved across starts).
 
 ## Sharing a plugin
 

@@ -13,7 +13,7 @@ compares the top page with what the screen has and changes only what differs:
 
 - a new page (or the games switching between list and covers) remakes the list;
 - the same page with the same number of items updates the rows whose text changed, so a page that refreshes itself,
-  like the hello plugin's clock, keeps its scroll;
+  like the netcheck plugin's results filling in, keeps its scroll;
 - a new selection moves the `selected` class and scrolls it into view.
 
 Plugin pages are core pages too, so they look like Lumen's own, and the plugin API (docs/PLUGINS.md) doesn't involve
@@ -47,7 +47,7 @@ docs/THEMES.md has the classes the shell sets, the palette, and changing the loo
 | `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |
 | `cover-title`, `cover-count` | the selected game's name, and "6 of 16" |
 | `hints` | `span.button.<a|b|x|y|bumper|start>` and what each does on this page; the first also has `first` |
-| `version` | "Lumen 0.3.4" |
+| `version` | "Lumen 0.3.5" |
 | `toasts` | a `div.toast` per notification showing, oldest first |
 
 The cover row's overflow must stay hidden: the shell scrolls it itself, easing the selected cover to the middle.
@@ -66,7 +66,7 @@ back from a game finds it where it was; `lumen.db` keeps which it was.
 | X | make it a favorite, or no longer one; favorites are kept in `lumen.db` |
 | Y | the game's page: Start, Favorite, Open its folder, plugins' actions for it, and what it is |
 | LB, RB | the categories in turn: the favorites, every game, then Games on Demand, Arcade, Xbox and folder games, those there are, then On the network while Game Share runs (docs/GAMESHARE.md) |
-| Start | Settings, the menu for everything else |
+| Start | the Menu, for everything else |
 
 A game disc in the drive comes first in every view, favorites and kinds alike, its row or cover highlighted amber
 rather than teal and its caption "Disc · 1 of N" (src/core/lm_disc.c). It's an Xbox 360 game (`default.xex`, its
@@ -99,7 +99,7 @@ units: a GB is 1024 MB.
 
 ## Files
 
-Files, in Settings, is a file manager (src/core/lm_files.c). It starts at the drives (`hdd:\` and the rest; `/`
+Files, in the Menu, is a file manager (src/core/lm_files.c). It starts at the drives (`hdd:\` and the rest; `/`
 and Lumen's folder on a PC) and lists a folder's folders, then its files with their sizes.
 
 | Button | |
@@ -127,26 +127,37 @@ CRLF, and whether it ends in one, are kept. Lines over 1000 bytes are shown but 
 On a PC, `lumen_sdl` takes the text from the PC's keyboard, shown in the window's title (Enter gives it, Escape
 cancels), and `lumen_host` from `type:<text>` and `type-cancel` steps.
 
-## Settings
+## The Menu
 
-Settings, which Start opens from the games, is the menu: the plugins' entries (`lumen.menu`), Files, Plugins, System,
-Scan for games, Game folders, Lumen's settings with their values, and Exit to the Xbox dashboard. A on a setting moves
-it on to its next value, saved to `lumen.ini` at once, its other lines left as they were (src/core/lm_settings.c):
+Start on the games opens the Menu, an area a row, then Exit to the Xbox dashboard (src/core/lm_settings.c):
+
+| Row | |
+| --- | --- |
+| Games | Scan for games, Game folders, the games' settings (below), and plugins' entries for games (the covers plugin's Fetch covers) |
+| Music | the albums, as Back on the games opens them (docs/MUSIC.md); Music folders is on it |
+| Game Share | on or off; while it's on, the gameshare plugin's pages, this console's name and where it downloads to (docs/GAMESHARE.md) |
+| Files | the file manager (below) |
+| Plugins | the plugins' own entries (`lumen.menu`), then Manage plugins: each plugin, how it loaded, its settings, Reload plugins |
+| Settings | Theme and Clock: the look, and what isn't one of the areas' |
+| System | what the console is, has and has in its drive (below), and plugins' entries for it (netcheck's Network check) |
+
+Each setting is on one page, Games, Game Share or Settings. A on one moves it on to its next value, saved to
+`lumen.ini` at once, its other lines left as they were:
 
 | Setting | `lumen.ini` | |
 | --- | --- | --- |
 | Games show as | `games_view = list` or `covers` | the main screen as a list or as covers |
 | Clock | `clock = 24h` or `12h` | "21:05", or "9:05 PM" |
-| Main screen shows | `main_screen = favorites`, `all`, `god`, `arcade`, `xbox` or `folder` | what the main screen starts on, and goes back to when it's changed: the favorites (every game while there are none), every game, or every game of one kind on this console (Games on Demand, Arcade, Original Xbox or Folder games; On the network is only ever reached with LB and RB); a kind the library hasn't shows every game. LB, RB and Y still change it until the next start |
+| Main screen shows | `main_screen = favorites`, `all`, `god`, `arcade`, `xbox` or `folder` | what the main screen starts on, and goes back to when it's changed: the favorites (every game while there are none), every game, or every game of one kind on this console (Games on Demand, Arcade, Original Xbox or Folder games; On the network is only ever reached with LB and RB); a kind the library hasn't shows every game. LB and RB still change it until the next start |
 | Scan for games at start | `scan_at_start = no` or `yes` | scan again at each start, in the background, the games showing from `lumen.db` meanwhile, rather than only when the game folders change |
 
-Theme, below them, is the theme editor: the presets and a colour picker for each of the look's colours, shown as
+Theme, on Settings, is the theme editor: the presets and a colour picker for each of the look's colours, shown as
 they're picked (docs/THEMES.md). Game folders opens the page of that name. A value `lumen.ini` has that isn't one of a setting's is logged,
 and the setting's default used.
 
 ## Game folders
 
-System > Game folders lists the folders the games are looked for in, each with how many games it has, and
+Menu > Games > Game folders lists the folders the games are looked for in, each with how many games it has, and
 "Add folders...", a browser of the drives (`hdd:\`, `usb0:\` and the rest; `/` and Lumen's folder on a PC) that shows
 only folders. A opens a folder and B goes up. "Add this folder" adds the one open; X marks folders, here or anywhere
 else, and "Add N marked folders" adds them all. A on a listed folder asks whether to stop scanning it. Each change is
@@ -199,7 +210,7 @@ python3 tools/fetch_covers.py covers --db lumen.db
 ```
 
 It saves each as `covers/<title ID>.jpg`, skipping titles that already have one. On the console, the bundled covers
-plugin does the same: "Fetch covers" in Settings, through `lumen.http`. A `source.txt` in its folder can name
+plugin does the same: "Fetch covers" in Menu > Games, through `lumen.http`. A `source.txt` in its folder can name
 another copy laid out the same way. The covers page shows what it fetched; leave Games and open it again to see them.
 
 ## On a PC

@@ -317,7 +317,7 @@ static char *trim(char *text)
 }
 
 /* lumen.ini: "scan = <folder>" lines, one per game folder, "scan =" alone for none; '#' or ';' starts a comment.
- * System > Game folders writes the scan lines (lm_folders.c). */
+ * Menu > Games > Game folders writes the scan lines (lm_folders.c). */
 static void read_config(lm_app *app)
 {
 	char path[LM_PATH_BYTES];

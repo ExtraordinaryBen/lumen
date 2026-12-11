@@ -3,9 +3,9 @@
 
 #include "lm_app.h"
 
-/* Folders on screen: the Game folders page (System > Game folders) and the Music folders page (Music > Music folders),
- * a folder browser that adds to them, any number at once, and lumen.ini rewritten with them, then the games, or the
- * albums, looked for again. Other kinds, such as emulators' folders, can each have folders of their own the same way. */
+/* Folders on screen: the Game folders page (Menu > Games > Game folders) and the Music folders page (Music > Music
+ * folders), a folder browser that adds to them, any number at once, and lumen.ini rewritten with them, then the games,
+ * or the albums, looked for again. Other kinds, such as emulators' folders, can have folders of their own the same way. */
 
 /* The Game folders page. */
 void lm_folders_open(lm_app *app);

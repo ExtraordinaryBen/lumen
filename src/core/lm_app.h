@@ -16,7 +16,7 @@
  * and those it leads to); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
  * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
-#define LM_VERSION "0.3.4"
+#define LM_VERSION "0.3.5"
 
 enum {
 	LM_LABEL_BYTES = 128,
@@ -76,9 +76,11 @@ typedef enum lm_action {
 	LM_ACT_BROWSE_ADD_MARKED,
 	/* Closes the page it's on. */
 	LM_ACT_CLOSE,
-	/* The Settings page (lm_settings.c), and a setting on it, arg its lm_setting_id, moved on to its next value. */
+	/* The Menu (lm_settings.c), which Start opens; a setting, arg its lm_setting_id, moved on to its next value; one of
+	 * the Menu's areas' pages, arg which. */
 	LM_ACT_SETTINGS,
 	LM_ACT_SETTING,
+	LM_ACT_AREA,
 	/* The file manager (lm_files.c): its page; an entry, arg its index; pasting the clipboard; a new folder; one of a
 	 * file's actions, arg its lm_file_action; deleting, once confirmed. */
 	LM_ACT_FILES,
@@ -209,8 +211,18 @@ typedef struct lm_app_netgame {
 	uint64_t gone_ms;
 } lm_app_netgame;
 
+/* Where a plugin's menu entry goes (lumen.menu's area): a page of the Menu's. */
+typedef enum lm_area {
+	LM_AREA_PLUGINS,
+	LM_AREA_GAMES,
+	LM_AREA_MUSIC,
+	LM_AREA_GAMESHARE,
+	LM_AREA_SYSTEM,
+} lm_area;
+
 typedef struct lm_menu_entry {
 	char label[LM_LABEL_BYTES];
+	lm_area area;
 } lm_menu_entry;
 
 struct lm_lua;

@@ -1157,10 +1157,20 @@ void lm_lua_read_menu(struct lm_lua *lua)
 		lua_pop(L, 1);
 		return;
 	}
+	static const char *const AREAS[] = { [LM_AREA_PLUGINS] = "plugins", [LM_AREA_GAMES] = "games",
+		[LM_AREA_MUSIC] = "music", [LM_AREA_GAMESHARE] = "gameshare", [LM_AREA_SYSTEM] = "system" };
 	for (lua_Integer i = 0; i < count; i++) {
+		/* { label, area } */
 		lua_rawgeti(L, -1, i + 1);
-		snprintf(menu[i].label, sizeof menu[i].label, "%s", lua_tostring(L, -1) ? lua_tostring(L, -1) : "");
-		lua_pop(L, 1);
+		lua_rawgeti(L, -1, 1);
+		lua_rawgeti(L, -2, 2);
+		snprintf(menu[i].label, sizeof menu[i].label, "%s", lua_tostring(L, -2) ? lua_tostring(L, -2) : "");
+		const char *area = lua_tostring(L, -1);
+		menu[i].area = LM_AREA_PLUGINS;
+		for (int a = 0; area && a < (int)(sizeof AREAS / sizeof AREAS[0]); a++)
+			if (strcmp(area, AREAS[a]) == 0)
+				menu[i].area = a;
+		lua_pop(L, 3);
 	}
 	lua_pop(L, 1);
 	free(app->menu);

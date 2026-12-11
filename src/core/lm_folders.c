@@ -24,8 +24,8 @@ typedef struct folder_kind {
 } folder_kind;
 
 static const folder_kind KINDS[KIND_COUNT] = {
-	[KIND_GAMES] = { "Game folders", "scan", "Folders to look for games in, one per line; System > Game folders changes them.",
-		"game" },
+	[KIND_GAMES] = { "Game folders", "scan",
+		"Folders to look for games in, one per line; Menu > Games > Game folders changes them.", "game" },
 	[KIND_MUSIC] = { "Music folders", "music",
 		"Folders to look for albums in, one per line; Music > Music folders changes them.", "album" },
 };
@@ -132,7 +132,7 @@ static void fill_folders(lm_app *app, lm_page *page, int kind)
 		page->selected = page->count - 1;
 }
 
-/* A kind's folders changed: lumen.ini saved, their page filled again, and the games, or the albums, looked for again. */
+/* A kind's folders changed: lumen.ini saved, their page filled again, and the games or albums looked for again. */
 static void folders_changed(lm_app *app, int kind)
 {
 	save_folders(app, kind);

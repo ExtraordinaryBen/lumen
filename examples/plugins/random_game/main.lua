@@ -1,7 +1,7 @@
 -- random_game: can't decide what to play? This picks a game for you. The plugin docs/PLUGINS.md's walkthrough builds,
 -- step by step; copy this folder to plugins\random_game\ beside lumen.xex to use it.
 --
--- It shows most of what a plugin does: an entry in Settings (lumen.menu), a page whose items do things (lumen.page),
+-- It shows most of what a plugin does: an entry in Menu > Plugins (lumen.menu), a page whose items do things (lumen.page),
 -- the library (lumen.games), starting a game (lumen.launch), values that last across starts (lumen.store), an action
 -- on every game's page (lumen.game_action), and what the Plugins page says of it (lumen.about).
 

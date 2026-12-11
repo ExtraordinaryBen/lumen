@@ -492,24 +492,31 @@ function lumen._event(name)
 	end
 end
 
--- The menu: entries plugins add to the Settings page, above Lumen's own.
+-- The menu: entries plugins add to the Menu's areas (Start on the games), Plugins unless they say another.
 
 local menu = {}
+local AREAS = { plugins = true, games = true, music = true, gameshare = true, system = true }
 
-function lumen.menu(label, fn)
-	if type(fn) ~= "function" then
-		error("lumen.menu needs a label, then the function to run when it's chosen", 2)
+function lumen.menu(label, fn, options)
+	if type(fn) ~= "function" or (options ~= nil and type(options) ~= "table") then
+		error("lumen.menu needs a label, then the function to run when it's chosen, then optionally { area = } " ..
+			"(\"plugins\", \"games\", \"music\", \"gameshare\" or \"system\")", 2)
 	end
-	menu[#menu + 1] = { label = tostring(label), fn = fn, plugin = current }
+	local area = options and options.area or "plugins"
+	if not AREAS[area] then
+		error("lumen.menu's area is \"plugins\", \"games\", \"music\", \"gameshare\" or \"system\", not " ..
+			tostring(area), 2)
+	end
+	menu[#menu + 1] = { label = tostring(label), fn = fn, plugin = current, area = area }
 	C.menu_changed()
 end
 
 function lumen._menu()
-	local labels = {}
+	local entries = {}
 	for i, entry in ipairs(menu) do
-		labels[i] = entry.label
+		entries[i] = { entry.label, entry.area }
 	end
-	return labels
+	return entries
 end
 
 function lumen._menu_select(index)

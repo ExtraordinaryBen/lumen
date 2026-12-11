@@ -182,7 +182,7 @@ which the next download of the same file replaces.
 
 ## A settings page for your plugin
 
-`lumen.settings` lists what a plugin lets the player choose, and Lumen makes the page: Settings > Plugins > your plugin
+`lumen.settings` lists what a plugin lets the player choose, and Lumen makes the page: Menu > Plugins > Manage plugins > your plugin
 > Settings, or `lumen.open_settings()` from your own menu. A on a setting goes through its choices, turns a switch over,
 or asks for text with the keyboard; each is saved with `lumen.store` under its key, and read back through the table
 `lumen.settings` returns:

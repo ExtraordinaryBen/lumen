@@ -2,7 +2,7 @@
 -- in November 2023, into covers\<title ID>.jpg (or .png) beside lumen.xex, where Lumen looks for them, and names the
 -- titles nothing else names (retail games, whose .xex is encrypted) from the same listings. It runs by itself a few
 -- seconds after Lumen starts, after the games are scanned again, and as a disc goes in, unless the "Covers and names
--- online" setting is No; "Fetch covers" in Settings runs it as well, and shows how it goes. tools/fetch_covers.py
+-- online" setting is No; "Fetch covers" in Menu > Games runs it as well, and shows how it goes. tools/fetch_covers.py
 -- fetches the covers on a PC.
 --
 -- source.txt in this folder, when it's there, names another copy laid out the same way: <title ID>.json listing a
@@ -279,7 +279,7 @@ lumen.menu("Fetch covers", function()
 	if not running then
 		lumen.spawn(run, false)
 	end
-end)
+end, { area = "games" })
 lumen.after(START_MS, auto)
 lumen.on("library", auto)
 lumen.on("disc", auto)
