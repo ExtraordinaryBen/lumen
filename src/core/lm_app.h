@@ -27,8 +27,10 @@ enum {
 	LM_TOAST_MS = 4000,
 	/* How far LB and RB move, and left and right in a list. */
 	LM_PAGE_STEP = 8,
-	/* The games' category for the games on the network (Game Share), after the kinds of game. */
+	/* The games' categories besides the kinds of game: the games on the network (Game Share), after the kinds; and the
+	 * favorites, before every game. */
 	LM_CATEGORY_NETWORK = 100,
+	LM_CATEGORY_FAVORITES = 101,
 };
 
 typedef enum lm_input {
@@ -59,6 +61,8 @@ typedef enum lm_action {
 	/* A plugin on the Plugins page: its details; and reloading them all (lm_plugins.c). */
 	LM_ACT_PLUGIN,
 	LM_ACT_PLUGINS_RELOAD,
+	/* A plugin's settings (lumen.settings), arg its index in the app's plugins. */
+	LM_ACT_PLUGIN_SETTINGS,
 	LM_ACT_SYSTEM,
 	LM_ACT_EXIT,
 	/* The scan folders (lm_folders.c): their page; one of them, arg its index, asked whether to remove it; removing
@@ -122,6 +126,11 @@ typedef enum lm_action {
 	/* A game on the network, arg its index in the app's net, which opens its page; downloading it. */
 	LM_ACT_NETGAME,
 	LM_ACT_NETGAME_GET,
+	/* A game's page (lm_games.c): a favorite or not; its folder in Files; a plugin's action, arg its index among
+	 * lumen.game_action's. */
+	LM_ACT_GAME_FAVORITE,
+	LM_ACT_GAME_FOLDER,
+	LM_ACT_GAME_ACTION,
 } lm_action;
 
 typedef struct lm_item {
@@ -132,6 +141,9 @@ typedef struct lm_item {
 	/* A colour shown before the label (the theme editor's), 0xRRGGBBAA, when has_swatch is set. */
 	uint32_t swatch;
 	int has_swatch;
+	/* A picture shown beside the list while it's selected (a plugin's item's image): 1 + its index in the page's
+	 * images, 0 for none. */
+	int image;
 } lm_item;
 
 typedef enum lm_page_kind {
@@ -165,6 +177,11 @@ typedef struct lm_page {
 	size_t selected;
 	/* Goes up whenever the title, the empty text or the items change, so the UI knows to remake the page. */
 	uint32_t version;
+	/* The pictures its items show (lm_page_add_image), and the one shown beside the list when the selected item has
+	 * none, "" for none: image files, by full path. */
+	char (*images)[LM_PATH_BYTES];
+	size_t image_count;
+	char picture[LM_PATH_BYTES];
 } lm_page;
 
 typedef struct lm_plugin {
@@ -226,10 +243,12 @@ typedef struct lm_app {
 	uint64_t repeat_at_ms;
 	/* The games show as covers rather than a list (the Games show as setting). */
 	int covers;
-	/* The main screen shows all games rather than the favorites (Y switches), and of which kind: an lm_game_kind,
-	 * or -1 for every kind (LB and RB go through those there are). */
-	int show_all;
+	/* What the main screen shows (LB and RB go through those there are): the favorites (LM_CATEGORY_FAVORITES), every
+	 * game (-1), the games of one kind (an lm_game_kind), or the games on the network (LM_CATEGORY_NETWORK). */
 	int category;
+	/* A game's page, which Y on a game opens (lm_games.c): its game, by path, as the library may change under it. */
+	char game_page_path[LM_PATH_BYTES];
+	int game_page_id;
 	/* lumen.ini has scan lines, even an empty one: then its folders are used, not the defaults. */
 	int scan_set;
 	/* Each setting's value, an index into its choices (lm_settings.c). */
@@ -333,6 +352,10 @@ lm_page *lm_app_find_page(lm_app *app, int id);
 void lm_app_close_page(lm_app *app, int id);
 lm_item *lm_page_add(lm_page *page, const char *label, const char *detail, lm_action action, int arg);
 void lm_page_clear(lm_page *page);
+/* An image file for an item to show (its image), by full path: 1 + its index, or 0 when there's no memory. */
+int lm_page_add_image(lm_page *page, const char *path);
+/* The picture shown beside the list: the selected item's image, else the page's picture; NULL for none. */
+const char *lm_page_picture(const lm_page *page);
 /* For a change made to the page's title or empty text directly. */
 void lm_page_changed(lm_page *page);
 /* The selection kept within the page's items. */

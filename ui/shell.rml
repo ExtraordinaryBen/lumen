@@ -4,7 +4,8 @@
 	<link type="text/rcss" href="shell.rcss"/>
 </head>
 <!-- Lumen's one screen. src/ui/shell.cpp fills it from the core's page stack each frame: #path with the open pages'
-     titles, #list with the top page's items (or #covers for the games as covers, and #visualizer behind Now Playing's), #hints with what the buttons do
+     titles, #list with the top page's items (or #covers for the games as covers, and #visualizer behind Now Playing's), #picture
+     beside it with the selected item's picture, a plugin's (#content.pictured while there's one), #hints with what the buttons do
      there, and #toasts with notifications. Ids and classes the code relies on are listed in docs/UI.md. -->
 <body>
 	<div id="header">
@@ -22,6 +23,7 @@
 		<visualizer id="visualizer"/>
 		<div id="list"></div>
 		<div id="empty"></div>
+		<div id="picture"></div>
 		<div id="covers">
 			<div id="cover-row"></div>
 			<div id="caption">

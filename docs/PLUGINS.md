@@ -21,7 +21,9 @@ your plugin, reacting to discs, talking to a PC, and more.
 A plugin can:
 
 - **Add pages.** An entry in Settings that opens a list of your own, whose items do things when chosen, updating
-  while it's open; and ask for text with the on-screen keyboard.
+  while it's open, with a picture beside it; and ask for text with the on-screen keyboard.
+- **Act on a game.** Items on a game's page, which Y on a game opens: look it up, show its size, back up its saves.
+- **Have settings.** List them, and Lumen makes their page and keeps their values.
 - **Run in the background.** Tasks that wait, poll and loop without holding up the dashboard; timers that fire every
   so often.
 - **Reach the internet.** HTTP and HTTPS, with certificates checked, downloads straight to a file, all off the
@@ -200,10 +202,10 @@ Each `set` writes to the disk, so save when something changes, not every frame.
 ### 5. A setting of its own
 
 The finished plugin adds a "Kind" item: A on it goes through Any kind, Games on Demand, Arcade, Original Xbox and
-Folder games, the pick limited to that kind, and the choice saved with `lumen.store` so it lasts. That's the pattern
-for a plugin's own settings: an item whose detail shows the value and whose action moves it on and saves it. See the
-finished file for it, and [PLUGIN_COOKBOOK.md](PLUGIN_COOKBOOK.md), "A settings page for your plugin", for a fuller
-version.
+Folder games, the pick limited to that kind, and the choice saved with `lumen.store` so it lasts: an item whose detail
+shows the value and whose action moves it on and saves it, right on the plugin's page. For settings kept apart, on a
+page of their own, `lumen.settings` lists them and Lumen makes the page ([Settings](#settings)). The finished plugin
+also offers "Pick another like this" on every game's page, with `lumen.game_action` ([Actions on a game](#actions-on-a-game)).
 
 ### 6. Trying it
 
@@ -318,10 +320,13 @@ folder), `hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib
 
 ### Pages
 
-`lumen.page{ title =, items =, empty =, on_back = }` opens a list on top of the current page and returns it.
+`lumen.page{ title =, items =, empty =, image =, on_back = }` opens a list on top of the current page and returns it.
 
-- **items**: a list. Each is a table, `{ label =, detail =, action = function(item, page) end }`, or a string, which
-  is a label with no action. `detail` shows on the right. A does nothing on an item without an action.
+- **items**: a list. Each is a table, `{ label =, detail =, image =, action = function(item, page) end }`, or a string,
+  which is a label with no action. `detail` shows on the right. A does nothing on an item without an action.
+- **image**: a picture shown beside the list (PNG, JPEG, TGA or BMP), as big as fits without growing it: an item's
+  while it's selected, else the page's. A path in the plugin's folder unless it says otherwise (`covers\<title ID>.jpg`
+  under `lumen.base`, a file you downloaded). Keep them a few hundred pixels across: one is read as it's first shown.
 - **empty**: the text shown when there are no items.
 - **on_back**: `function(page)`, run on B. Return `true` to keep the page open; otherwise it closes.
 
@@ -329,6 +334,7 @@ folder), `hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib
 | --- | --- |
 | `page:set_items(items)` | replaces the items, keeping the selection where it can |
 | `page:set_title(title)` | |
+| `page:set_image(path)` | the page's picture, shown when the selected item has none; nil for none |
 | `page:selected()` | the selected item and its index |
 | `page:close()` | |
 | `page:is_open()` | false once B or `close` has taken it off |
@@ -354,6 +360,50 @@ end)
 | Call | |
 | --- | --- |
 | `lumen.menu(label, fn)` | adds an entry to Settings (Start on the games), above Lumen's own; `fn()` runs when it's chosen |
+
+### Actions on a game
+
+Y on a game opens its page: Start, Favorite, Open its folder, then what plugins offer for it, then what it is.
+
+| Call | |
+| --- | --- |
+| `lumen.game_action(label, fn, when)` | adds an item to games' pages; `fn(game)` runs when it's chosen, `game` as `lumen.games()` gives them. `when(game)`, when given, says whether a game has it: true, or the text to show beside it; false or nil leaves it off |
+
+```lua
+lumen.game_action("Search online", function(game)
+	lumen.notify("Looking up " .. game.name)
+end, function(game)
+	return game.title_id ~= nil
+end)
+```
+
+### Settings
+
+`lumen.settings(list, on_change)` lists what the player can choose; Lumen makes their page, on the plugin's page in
+Settings > Plugins, and keeps each with `lumen.store` under its key. It returns a table to read them from:
+`settings.<key>` is the value now (its default until one's chosen), and `settings.<key> = value` sets it.
+
+Each setting is `{ key =, label =, ... }` and one of:
+
+- **a choice**: `choices = { ... }`, A going through them in turn; `default` is the first unless given.
+- **a switch**: `default = true` or `false`, shown as On or Off.
+- **text**: `default = "..."` (or none), asked for with the keyboard, up to `max` bytes (256).
+
+`on_change(key, value)`, when given, runs after one is changed on the page.
+
+| Call | |
+| --- | --- |
+| `lumen.settings(list, on_change)` | as above; once per plugin, a second call replacing the first |
+| `lumen.open_settings()` | opens the plugin's settings page, as from your own page or menu entry |
+
+```lua
+local settings = lumen.settings({
+	{ key = "units", label = "Units", choices = { "Celsius", "Fahrenheit" } },
+	{ key = "city", label = "City", default = "London", max = 40 },
+	{ key = "on_start", label = "Show at start", default = false },
+})
+lumen.log("weather for " .. settings.city .. " in " .. settings.units)
+```
 
 ### Tasks and timers
 
@@ -389,7 +439,7 @@ Each `set` waits for the disk: save when something changes, not every frame.
 
 | Call | |
 | --- | --- |
-| `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package, or `"disc"` for the game in the disc drive, which comes and goes; `path` is the file `lumen.launch` takes, the `default.xex` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
+| `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs, favorite }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package, or `"disc"` for the game in the disc drive, which comes and goes; `path` is the file `lumen.launch` takes, the `default.xex` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
 | `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't. While the Guide is open it waits for it to close, as ending under it hangs the console |
 | `lumen.rescan()` | scans the game folders again, as X on the games does, and returns how many games there are now |
 | `lumen.title(id)` | a title's name from Lumen's database, or nil; `id` is eight hex digits or a number |

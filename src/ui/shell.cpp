@@ -190,6 +190,8 @@ struct Shell::State {
 	std::vector<std::pair<std::string, std::string>> rows;
 	size_t selected = SIZE_MAX;
 	Rml::String path;
+	// The picture beside the list as last shown, "" for none.
+	Rml::String picture;
 	Rml::String toasts;
 	time_t minute = 0;
 	bool clock_12h = false;
@@ -275,16 +277,11 @@ struct Shell::State {
 		} else if (page.kind == LM_PAGE_GAMES && page.count > 0) {
 			hint("a", "A", "start");
 			hint("x", "X", "favorite");
+			hint("y", "Y", "more");
 		}
 		if (page.kind == LM_PAGE_GAMES) {
-			if (app->category != LM_CATEGORY_NETWORK)
-				hint("y", "Y", app->show_all ? "favorites" : "all games");
-			// LB and RB only when there's more than one kind of game to go through.
-			bool kinds = app->gameshare != nullptr;
-			for (size_t i = 1; i < app->library.count && !kinds; i++)
-				kinds = app->library.games[i].kind != app->library.games[0].kind;
-			if (kinds)
-				hint("bumper", "LB RB", "category");
+			// The favorites and every game at least.
+			hint("bumper", "LB RB", "category");
 			hint("start", "Start", "menu");
 			hint("start", "Back", "music");
 		} else if (page.kind == LM_PAGE_BROWSE) {
@@ -913,11 +910,31 @@ struct Shell::State {
 		}
 		if (remade || page.selected != selected)
 			Select(page, page.selected, remade);
+		ShowPicture(page);
 		ReleaseRetired();
 		ShowPath();
 		ShowToasts();
 		ShowClock();
 		ShowDownload(page);
+	}
+
+	// A plugin's picture beside its list: the selected item's image or the page's, set again only when it changes.
+	void ShowPicture(const lm_page& page)
+	{
+		const char* path = page.kind == LM_PAGE_LIST ? lm_page_picture(&page) : nullptr;
+		const Rml::String want = path ? path : "";
+		if (want == picture)
+			return;
+		picture = want;
+		Rml::Element* element = Get("picture");
+		Rml::Element* content = Get("content");
+		if (!element || !content)
+			return;
+		content->SetClass("pictured", !picture.empty());
+		if (picture.empty())
+			element->RemoveProperty("decorator");
+		else
+			element->SetProperty("decorator", "image(\"" + picture + "\" scale-down center top)");
 	}
 
 	// After a remake's layout: the list's scroll back where it was, or the row centred, with the selection in view.

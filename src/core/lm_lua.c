@@ -118,40 +118,47 @@ static int c_address(lua_State *L)
 	return 1;
 }
 
+/* A game as plugins see it, as lumen.games() lists them and lumen.game_action's functions are given it. */
+static void push_game(lua_State *L, const lm_game *game)
+{
+	lua_createtable(L, 0, 12);
+	lua_pushstring(L, game->name);
+	lua_setfield(L, -2, "name");
+	lua_pushstring(L, game->folder);
+	lua_setfield(L, -2, "folder");
+	lua_pushstring(L, game->dir);
+	lua_setfield(L, -2, "dir");
+	lua_pushstring(L, lm_game_kind_name(game->kind));
+	lua_setfield(L, -2, "kind");
+	lua_pushstring(L, game->path);
+	lua_setfield(L, -2, "path");
+	if (game->kind == LM_GAME_XEX) {
+		lua_pushstring(L, game->path);
+		lua_setfield(L, -2, "xex");
+	}
+	if (game->title_id) {
+		char text[32];
+		snprintf(text, sizeof text, "%08X", (unsigned)game->title_id);
+		lua_pushstring(L, text);
+		lua_setfield(L, -2, "title_id");
+		lm_xex_version_text(game->version, text, sizeof text);
+		lua_pushstring(L, text);
+		lua_setfield(L, -2, "version");
+		lua_pushinteger(L, game->disc_number);
+		lua_setfield(L, -2, "disc");
+		lua_pushinteger(L, game->disc_count);
+		lua_setfield(L, -2, "discs");
+	}
+	lua_pushboolean(L, game->favorite);
+	lua_setfield(L, -2, "favorite");
+}
+
 static int c_games(lua_State *L)
 {
 	const lm_library *library = &lua_of(L)->app->library;
 	lua_createtable(L, (int)library->count, 0);
 	for (size_t i = 0; i < library->count; i++) {
-		const lm_game *game = &library->games[i];
-		lua_createtable(L, 0, 11);
-		lua_pushstring(L, game->name);
-		lua_setfield(L, -2, "name");
-		lua_pushstring(L, game->folder);
-		lua_setfield(L, -2, "folder");
-		lua_pushstring(L, game->dir);
-		lua_setfield(L, -2, "dir");
-		lua_pushstring(L, lm_game_kind_name(game->kind));
-		lua_setfield(L, -2, "kind");
-		lua_pushstring(L, game->path);
-		lua_setfield(L, -2, "path");
-		if (game->kind == LM_GAME_XEX) {
-			lua_pushstring(L, game->path);
-			lua_setfield(L, -2, "xex");
-		}
-		if (game->title_id) {
-			char text[32];
-			snprintf(text, sizeof text, "%08X", (unsigned)game->title_id);
-			lua_pushstring(L, text);
-			lua_setfield(L, -2, "title_id");
-			lm_xex_version_text(game->version, text, sizeof text);
-			lua_pushstring(L, text);
-			lua_setfield(L, -2, "version");
-			lua_pushinteger(L, game->disc_number);
-			lua_setfield(L, -2, "disc");
-			lua_pushinteger(L, game->disc_count);
-			lua_setfield(L, -2, "discs");
-		}
+		push_game(L, &library->games[i]);
 		lua_rawseti(L, -2, (lua_Integer)i + 1);
 	}
 	return 1;
@@ -284,7 +291,7 @@ static int c_error(lua_State *L)
 	return 0;
 }
 
-/* rows: { { label, detail, actionable } ... } into page's items. */
+/* rows: { { label, detail, actionable, image } ... } into page's items; image a file's full path, or nil. */
 static void set_rows(lua_State *L, int index, lm_page *page)
 {
 	lm_page_clear(page);
@@ -294,11 +301,15 @@ static void set_rows(lua_State *L, int index, lm_page *page)
 		lua_rawgeti(L, -1, 1);
 		lua_rawgeti(L, -2, 2);
 		lua_rawgeti(L, -3, 3);
-		const char *label = lua_tostring(L, -3);
-		const char *detail = lua_tostring(L, -2);
-		const int actionable = lua_toboolean(L, -1);
-		lm_page_add(page, label, detail, actionable ? LM_ACT_LUA : LM_ACT_NONE, 0);
-		lua_pop(L, 4);
+		lua_rawgeti(L, -4, 4);
+		const char *label = lua_tostring(L, -4);
+		const char *detail = lua_tostring(L, -3);
+		const int actionable = lua_toboolean(L, -2);
+		const char *image = lua_tostring(L, -1);
+		lm_item *item = lm_page_add(page, label, detail, actionable ? LM_ACT_LUA : LM_ACT_NONE, 0);
+		if (item && image && image[0])
+			item->image = lm_page_add_image(page, image);
+		lua_pop(L, 5);
 	}
 }
 
@@ -313,9 +324,22 @@ static int c_page_push(lua_State *L)
 	set_rows(L, 2, page);
 	if (lua_isstring(L, 3))
 		snprintf(page->empty, sizeof page->empty, "%s", lua_tostring(L, 3));
+	if (lua_isstring(L, 4))
+		snprintf(page->picture, sizeof page->picture, "%s", lua_tostring(L, 4));
 	lm_page_changed(page);
 	lua_pushinteger(L, page->id);
 	return 1;
+}
+
+/* page_picture(id, path): the picture beside the page's list, a file's full path, or nil for none. */
+static int c_page_picture(lua_State *L)
+{
+	lm_page *page = lm_app_find_page(lua_of(L)->app, (int)luaL_checkinteger(L, 1));
+	if (page == NULL || !page->lua)
+		return 0;
+	snprintf(page->picture, sizeof page->picture, "%s", lua_isstring(L, 2) ? lua_tostring(L, 2) : "");
+	lm_page_changed(page);
+	return 0;
 }
 
 static int c_page_set(lua_State *L)
@@ -856,6 +880,7 @@ static const luaL_Reg primitives[] = {
 	{ "page_selected", c_page_selected },
 	{ "page_close", c_page_close },
 	{ "menu_changed", c_menu_changed },
+	{ "page_picture", c_page_picture },
 	{ "http_start", c_http_start },
 	{ "http_result", c_http_result },
 	{ "http_cancel", c_http_cancel },
@@ -1113,6 +1138,49 @@ void lm_lua_menu_select(struct lm_lua *lua, size_t index)
 {
 	lua_pushinteger(lua->L, (lua_Integer)index + 1);
 	call_lumen(lua, "_menu_select", 1, 0);
+}
+
+int lm_lua_has_settings(struct lm_lua *lua, const char *plugin)
+{
+	lua_pushstring(lua->L, plugin);
+	if (call_lumen(lua, "_has_settings", 1, 1) != 0)
+		return 0;
+	const int has = lua_toboolean(lua->L, -1);
+	lua_pop(lua->L, 1);
+	return has;
+}
+
+void lm_lua_open_settings(struct lm_lua *lua, const char *plugin)
+{
+	lua_pushstring(lua->L, plugin);
+	call_lumen(lua, "_open_settings", 1, 0);
+}
+
+void lm_lua_add_game_actions(struct lm_lua *lua, const lm_game *game, lm_page *page)
+{
+	lua_State *L = lua->L;
+	push_game(L, game);
+	if (call_lumen(lua, "_game_actions", 1, 1) != 0)
+		return;
+	/* { { index, label, detail }, ... } */
+	const lua_Integer count = luaL_len(L, -1);
+	for (lua_Integer i = 1; i <= count; i++) {
+		lua_rawgeti(L, -1, i);
+		lua_rawgeti(L, -1, 1);
+		lua_rawgeti(L, -2, 2);
+		lua_rawgeti(L, -3, 3);
+		const char *label = lua_tostring(L, -2), *detail = lua_tostring(L, -1);
+		lm_page_add(page, label ? label : "", detail ? detail : "", LM_ACT_GAME_ACTION, (int)lua_tointeger(L, -3));
+		lua_pop(L, 4);
+	}
+	lua_pop(L, 1);
+}
+
+void lm_lua_game_action(struct lm_lua *lua, int index, const lm_game *game)
+{
+	lua_pushinteger(lua->L, index);
+	push_game(lua->L, game);
+	call_lumen(lua, "_game_action", 2, 0);
 }
 
 int lm_lua_run(struct lm_lua *lua, const char *code, const char *name)

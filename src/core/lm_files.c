@@ -272,6 +272,14 @@ static void go_to(lm_app *app, lm_page *page, const char *path, const char *sele
 	fill_files(f, page, select ? select : "");
 }
 
+void lm_files_open_at(lm_app *app, const char *path)
+{
+	lm_files_open(app);
+	lm_page *page = app->files ? lm_app_find_page(app, app->files->page_id) : NULL;
+	if (page)
+		go_to(app, page, path, "");
+}
+
 /* Whether a file opens in the editor: not too big, and with no zero bytes in its first 4 KB. */
 static int looks_like_text(const char *path, uint64_t size)
 {

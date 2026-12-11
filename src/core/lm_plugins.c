@@ -57,7 +57,7 @@ void lm_plugins_open(lm_app *app)
 		fill_plugins(app, page);
 }
 
-/* A plugin's page: what lumen.about said of it, where it is, and how it loaded. */
+/* A plugin's page: what lumen.about said of it, its settings when it has some, where it is, and how it loaded. */
 static void open_plugin(lm_app *app, size_t index)
 {
 	if (index >= app->plugin_count)
@@ -68,6 +68,10 @@ static void open_plugin(lm_app *app, size_t index)
 		return;
 	if (plugin->description[0])
 		lm_page_add(page, plugin->description, "", LM_ACT_NONE, 0);
+	if (plugin->ok && app->lua && lm_lua_has_settings(app->lua, plugin->name)) {
+		lm_page_add(page, "Settings", "", LM_ACT_PLUGIN_SETTINGS, (int)index);
+		page->selected = page->count - 1;
+	}
 	lm_page_add(page, "Status", plugin->ok ? "loaded" : "not loaded", LM_ACT_NONE, 0);
 	if (!plugin->ok)
 		lm_page_add(page, plugin->message, "", LM_ACT_NONE, 0);
@@ -122,6 +126,10 @@ int lm_plugins_activate(lm_app *app, lm_page *page, const lm_item *item)
 		return 1;
 	case LM_ACT_PLUGINS_RELOAD:
 		lm_plugins_reload(app);
+		return 1;
+	case LM_ACT_PLUGIN_SETTINGS:
+		if (app->lua && item->arg >= 0 && (size_t)item->arg < app->plugin_count)
+			lm_lua_open_settings(app->lua, app->plugins[item->arg].name);
 		return 1;
 	default:
 		return 0;

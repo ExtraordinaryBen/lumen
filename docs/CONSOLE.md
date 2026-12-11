@@ -115,7 +115,8 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    - Settings: change each setting once. The clock at the top right turns to "9:05 PM" style; the log has
      `config: <key> = <value>` for each; on the next start the games show as you set it.
 5. **Covers.** Set Games show as to Covers in Settings: the games show as covers, left and right moving along them.
-   X makes a game a favorite and Y shows the favorites; with several kinds of game, LB and RB go through them.
+   X makes a game a favorite; LB and RB go through the favorites, every game and each kind. Y on a game opens its
+   page: Start, Favorite, Open its folder, and what it is.
    A game with `cover.png` in its folder, or `covers\<title ID>.png` in Lumen's folder, shows it; the others show a
    card with their name (and their icon, for homebrew whose `.xex` has one). The log has a `ui: <folder>: ...` line
    per game saying where its cover came from. Scrolling through a long list should stay smooth.

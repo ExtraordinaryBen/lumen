@@ -379,14 +379,28 @@ local pages = {}
 local Page = {}
 Page.__index = Page
 
-local function rows_of(items, what)
+-- An image's path as Lumen opens it: one relative to the plugin's folder joined to it; nil for none.
+local function image_path(plugin, path)
+	if path == nil or path == "" then
+		return nil
+	end
+	path = tostring(path)
+	if path:sub(1, 1) == "/" or path:find(":", 1, true) then
+		return path
+	end
+	local dir = plugin and plugin_dirs[plugin]
+	return dir and lumen.join(dir, path) or path
+end
+
+local function rows_of(items, what, plugin)
 	if items ~= nil and type(items) ~= "table" then
-		error(what .. " needs items as a list: { \"Text\", { label =, detail =, action = function(item, page) end } }", 3)
+		error(what .. " needs items as a list: { \"Text\", { label =, detail =, image =, action = function(item, page) end } }", 3)
 	end
 	local rows = {}
 	for i, item in ipairs(items or {}) do
 		if type(item) == "table" then
-			rows[i] = { tostring(item.label or ""), tostring(item.detail or ""), item.action ~= nil }
+			rows[i] = { tostring(item.label or ""), tostring(item.detail or ""), item.action ~= nil,
+				image_path(plugin, item.image) }
 		else
 			rows[i] = { tostring(item), "", false }
 		end
@@ -396,14 +410,15 @@ end
 
 function lumen.page(def)
 	if def ~= nil and type(def) ~= "table" then
-		error("lumen.page needs a table: { title =, items =, empty =, on_back = }", 2)
+		error("lumen.page needs a table: { title =, items =, empty =, image =, on_back = }", 2)
 	end
 	def = def or {}
 	if def.on_back ~= nil and type(def.on_back) ~= "function" then
 		error("lumen.page's on_back is a function(page), returning true to keep the page open", 2)
 	end
 	local page = setmetatable({ plugin = current, items = def.items or {}, on_back = def.on_back }, Page)
-	page.id = C.page_push(tostring(def.title or ""), rows_of(page.items, "lumen.page"), def.empty and tostring(def.empty) or nil)
+	page.id = C.page_push(tostring(def.title or ""), rows_of(page.items, "lumen.page", current),
+		def.empty and tostring(def.empty) or nil, image_path(current, def.image))
 	if page.id then
 		pages[page.id] = page
 	end
@@ -411,13 +426,19 @@ function lumen.page(def)
 end
 
 function Page:set_items(items)
-	local rows = rows_of(items, "page:set_items")
+	local rows = rows_of(items, "page:set_items", self.plugin)
 	self.items = items or {}
 	C.page_set(self.id, nil, rows)
 end
 
 function Page:set_title(title)
 	C.page_set(self.id, tostring(title), nil)
+end
+
+-- The picture beside the list when the selected item has no image of its own: a file, in the plugin's folder unless
+-- the path says otherwise; nil for none.
+function Page:set_image(path)
+	C.page_picture(self.id, image_path(self.plugin, path))
 end
 
 function Page:selected()
@@ -494,6 +515,179 @@ function lumen._menu_select(index)
 	local entry = menu[index]
 	if entry then
 		call(entry.plugin, entry.fn)
+	end
+end
+
+-- Games' actions: what plugins offer on a game's page, which Y on a game opens.
+
+local game_actions = {}
+
+function lumen.game_action(label, fn, when)
+	if type(fn) ~= "function" or (when ~= nil and type(when) ~= "function") then
+		error("lumen.game_action needs a label, the function(game) to run when it's chosen, and, if not every game " ..
+			"has it, a function(game) saying whether one does (true, or the text to show beside it)", 2)
+	end
+	game_actions[#game_actions + 1] = { label = tostring(label), fn = fn, when = when, plugin = the_plugin("lumen.game_action") }
+end
+
+function lumen._game_actions(game)
+	local list = {}
+	for i, action in ipairs(game_actions) do
+		local shown, detail = true, nil
+		if action.when then
+			local ok, result = call(action.plugin, action.when, game)
+			shown = ok and result ~= nil and result ~= false
+			detail = type(result) == "string" and result or nil
+		end
+		if shown then
+			list[#list + 1] = { i, action.label, detail or "" }
+		end
+	end
+	return list
+end
+
+function lumen._game_action(index, game)
+	local action = game_actions[index]
+	if action then
+		call(action.plugin, action.fn, game)
+	end
+end
+
+-- Settings: what a plugin lets the player choose, on a page Lumen makes for it (Settings > Plugins > the plugin >
+-- Settings, or lumen.open_settings()), kept with lumen.store under each setting's key.
+
+local plugin_settings = {}
+
+local function setting_kind(def)
+	if def.choices ~= nil then
+		return "choice"
+	elseif type(def.default) == "boolean" then
+		return "switch"
+	elseif def.default == nil or type(def.default) == "string" then
+		return "text"
+	end
+end
+
+local function setting_default(def)
+	if def.choices ~= nil and def.default == nil then
+		return def.choices[1]
+	end
+	return def.default
+end
+
+-- A setting's value, or its default when none is saved or the one saved isn't one of its choices any more.
+local function setting_value(def)
+	local value = lumen.store.get(def.key)
+	if value == nil then
+		return setting_default(def)
+	end
+	if def.choices ~= nil then
+		for _, choice in ipairs(def.choices) do
+			if choice == value then
+				return value
+			end
+		end
+		return setting_default(def)
+	end
+	return value
+end
+
+local function setting_text(def, value)
+	if setting_kind(def) == "switch" then
+		return value and "On" or "Off"
+	elseif value == nil or value == "" then
+		return "not set"
+	end
+	return tostring(value)
+end
+
+function lumen.settings(defs, on_change)
+	local usage = "lumen.settings needs a list of settings, each { key =, label =, and choices = { ... }, a default " ..
+		"of true or false for a switch, or a default text (max = its length) for one typed }, then optionally a " ..
+		"function(key, value) run when one changes"
+	if type(defs) ~= "table" or (on_change ~= nil and type(on_change) ~= "function") then
+		error(usage, 2)
+	end
+	local plugin = the_plugin("lumen.settings")
+	local by_key = {}
+	for i, def in ipairs(defs) do
+		if type(def) ~= "table" or type(def.key) ~= "string" or def.key == "" or setting_kind(def) == nil or
+			(def.choices ~= nil and (type(def.choices) ~= "table" or #def.choices == 0)) then
+			error(usage .. " (setting " .. i .. " isn't)", 2)
+		end
+		by_key[def.key] = def
+	end
+	plugin_settings[plugin] = { defs = defs, on_change = on_change }
+	-- Each setting's value read as values.<key>, and set as values.<key> = value, which saves it.
+	return setmetatable({}, {
+		__index = function(_, key)
+			local def = by_key[key]
+			return def and setting_value(def)
+		end,
+		__newindex = function(_, key, value)
+			if not by_key[key] then
+				error("no setting " .. tostring(key), 2)
+			end
+			lumen.store.set(key, value)
+		end,
+	})
+end
+
+local function settings_items(plugin, page)
+	local entry = plugin_settings[plugin]
+	local items = {}
+	local function changed(def, value)
+		lumen.store.set(def.key, value)
+		page:set_items(settings_items(plugin, page))
+		if entry.on_change then
+			entry.on_change(def.key, value)
+		end
+	end
+	for _, def in ipairs(entry.defs) do
+		local kind, value = setting_kind(def), setting_value(def)
+		local label = tostring(def.label or def.key)
+		items[#items + 1] = { label = label, detail = setting_text(def, value), action = function()
+			if kind == "switch" then
+				changed(def, not value)
+			elseif kind == "choice" then
+				local at = 1
+				for i, choice in ipairs(def.choices) do
+					if choice == value then
+						at = i
+					end
+				end
+				changed(def, def.choices[at % #def.choices + 1])
+			else
+				lumen.spawn(function()
+					local text = lumen.ask(label, value or "", def.max or 256)
+					if text ~= nil and page:is_open() then
+						changed(def, text)
+					end
+				end)
+			end
+		end }
+	end
+	return items
+end
+
+-- The plugin's settings page.
+function lumen.open_settings()
+	local plugin = the_plugin("lumen.open_settings")
+	if not plugin_settings[plugin] then
+		error("lumen.open_settings needs lumen.settings first", 2)
+	end
+	local page = lumen.page({ title = "Settings" })
+	page:set_items(settings_items(plugin, page))
+	return page
+end
+
+function lumen._has_settings(plugin)
+	return plugin_settings[plugin] ~= nil
+end
+
+function lumen._open_settings(plugin)
+	if plugin_settings[plugin] then
+		call(plugin, lumen.open_settings)
 	end
 end
 

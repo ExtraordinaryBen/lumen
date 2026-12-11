@@ -2,12 +2,12 @@
 -- step by step; copy this folder to plugins\random_game\ beside lumen.xex to use it.
 --
 -- It shows most of what a plugin does: an entry in Settings (lumen.menu), a page whose items do things (lumen.page),
--- the library (lumen.games), starting a game (lumen.launch), values that last across starts (lumen.store), and what
--- the Plugins page says of it (lumen.about).
+-- the library (lumen.games), starting a game (lumen.launch), values that last across starts (lumen.store), an action
+-- on every game's page (lumen.game_action), and what the Plugins page says of it (lumen.about).
 
 lumen.about({
 	description = "Picks a game for you to play, of any kind or one you choose",
-	version = "1.0",
+	version = "1.1",
 	author = "Lumen's examples",
 })
 
@@ -117,3 +117,23 @@ local function open()
 end
 
 lumen.menu("Random game", open)
+
+-- On every game's page (Y on a game): a random game of the same kind, to try something like what you're looking at.
+lumen.game_action("Pick another like this", function(game)
+	local others = {}
+	for _, other in ipairs(candidates(game.kind)) do
+		if other.path ~= game.path then
+			others[#others + 1] = other
+		end
+	end
+	if #others == 0 then
+		return lumen.notify("No other game of its kind")
+	end
+	local pick = others[math.random(#others)]
+	lumen.page({ title = "Like " .. game.name, items = {
+		{ label = pick.name, detail = pick.title_id and ("Title " .. pick.title_id) or "" },
+		{ label = "Start it", action = function() lumen.launch(pick.path) end },
+	} })
+end, function(game)
+	return game.kind ~= "disc"
+end)

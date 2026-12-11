@@ -140,6 +140,25 @@ body {
 	padding-right: 12dp;
 }
 
+/* A plugin's picture beside the list: the selected item's image, or the page's, as big as fits without growing it. */
+#picture {
+	display: none;
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: 400dp;
+	height: 100%;
+}
+
+#content.pictured #picture {
+	display: block;
+}
+
+#content.pictured #list,
+#content.pictured #empty {
+	margin-right: 424dp;
+}
+
 .row {
 	display: flex;
 	height: 44dp;

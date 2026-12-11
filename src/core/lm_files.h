@@ -10,6 +10,8 @@
  * (lm_editor.c). */
 
 void lm_files_open(lm_app *app);
+/* Files, open at the folder path. */
+void lm_files_open_at(lm_app *app, const char *path);
 /* An item of these pages chosen: 1 when it was one of theirs. */
 int lm_files_activate(lm_app *app, lm_page *page, const lm_item *item);
 /* X, Y and B on these pages: 1 when it was theirs. */

@@ -8,6 +8,8 @@ use, and how to try a plugin on a PC or send it to the console in seconds.
 - [Keeping what you fetched](#keeping-what-you-fetched)
 - [Downloading a file, with its progress](#downloading-a-file-with-its-progress)
 - [A settings page for your plugin](#a-settings-page-for-your-plugin)
+- [An action on every game](#an-action-on-every-game)
+- [A picture beside a page](#a-picture-beside-a-page)
 - [A page that updates while it's open](#a-page-that-updates-while-its-open)
 - [A long job you can cancel](#a-long-job-you-can-cancel)
 - [When a disc goes in](#when-a-disc-goes-in)
@@ -180,79 +182,104 @@ which the next download of the same file replaces.
 
 ## A settings page for your plugin
 
-A plugin's own settings are items whose detail shows the value and whose action changes it, each saved with
-`lumen.store`. This one has an on/off switch, a choice from a list, and a text field through the on-screen keyboard:
+`lumen.settings` lists what a plugin lets the player choose, and Lumen makes the page: Settings > Plugins > your plugin
+> Settings, or `lumen.open_settings()` from your own menu. A on a setting goes through its choices, turns a switch over,
+or asks for text with the keyboard; each is saved with `lumen.store` under its key, and read back through the table
+`lumen.settings` returns:
 
 ```lua
 lumen.about({ description = "A plugin with settings of its own", version = "1.0" })
 
--- Each setting: its key, its label, and what it can be (a list of choices, "switch" or "text").
-local SETTINGS = {
-	{ key = "enabled", label = "Turned on", kind = "switch", default = true },
-	{ key = "every", label = "Check every", kind = { "5 minutes", "hour", "day" }, default = "hour" },
-	{ key = "name", label = "Your name", kind = "text", default = "" },
-}
+local settings = lumen.settings({
+	{ key = "enabled", label = "Turned on", default = true },
+	{ key = "every", label = "Check every", choices = { "5 minutes", "hour", "day" }, default = "hour" },
+	{ key = "name", label = "Your name", default = "", max = 32 },
+}, function(key, value)
+	lumen.log(key .. " is now " .. tostring(value))
+end)
 
-local function value(setting)
-	return lumen.store.get(setting.key, setting.default)
-end
-
-local function shown(setting)
-	local v = value(setting)
-	if setting.kind == "switch" then
-		return v and "On" or "Off"
-	elseif setting.kind == "text" then
-		return v ~= "" and v or "(not set)"
-	end
-	return v
-end
-
--- The value after v in a list of choices, round to the first.
-local function next_choice(choices, v)
-	for i, choice in ipairs(choices) do
-		if choice == v then
-			return choices[i % #choices + 1]
-		end
-	end
-	return choices[1]
-end
-
-local function open_settings()
-	local page
-	local function items()
-		local list = {}
-		for _, setting in ipairs(SETTINGS) do
-			list[#list + 1] = {
-				label = setting.label,
-				detail = shown(setting),
-				action = function()
-					if setting.kind == "switch" then
-						lumen.store.set(setting.key, not value(setting))
-					elseif setting.kind == "text" then
-						lumen.spawn(function()
-							local text = lumen.ask(setting.label, value(setting), 64)
-							if text then
-								lumen.store.set(setting.key, text)
-								page:set_items(items())
-							end
-						end)
-						return
-					else
-						lumen.store.set(setting.key, next_choice(setting.kind, value(setting)))
-					end
-					page:set_items(items())
-				end,
-			}
-		end
-		return list
-	end
-	page = lumen.page({ title = "My plugin's settings", items = items() })
-end
-
-lumen.menu("My plugin's settings", open_settings)
+lumen.menu("My plugin", function()
+	lumen.page({ title = "My plugin", items = {
+		{ label = "Hello", detail = settings.name ~= "" and settings.name or "(no name yet)" },
+		{ label = "Checks", detail = settings.enabled and ("every " .. settings.every) or "off" },
+		{ label = "Settings", action = function() lumen.open_settings() end },
+	} })
+end)
 ```
 
-Elsewhere in the plugin, read a setting with `lumen.store.get("every", "hour")`.
+Elsewhere in the plugin, `settings.every` is the value now; `settings.every = "day"` sets it, as the page would.
+
+## An action on every game
+
+`lumen.game_action` puts an item on a game's page, which Y on a game opens. This one opens the game's folder size on
+a page of its own, and, for games with a title ID, offers to search for it online:
+
+```lua
+lumen.about({ description = "Adds Size and Title ID to each game's page", version = "1.0" })
+
+-- The bytes in a folder and every folder in it, a level at a time so it doesn't stall a frame.
+local function folder_bytes(dir)
+	local total, folders = 0, { dir }
+	while #folders > 0 do
+		local here = table.remove(folders)
+		for _, entry in ipairs(lumen.list(here) or {}) do
+			if entry.dir then
+				folders[#folders + 1] = lumen.join(here, entry.name)
+			else
+				total = total + entry.size
+			end
+		end
+		lumen.sleep(0)
+	end
+	return total
+end
+
+lumen.game_action("How big is it?", function(game)
+	local page = lumen.page({ title = game.name, items = { "Adding up..." } })
+	lumen.spawn(function()
+		local bytes = folder_bytes(game.dir)
+		if page:is_open() then
+			page:set_items({ { label = "Its folder", detail = require("format").size(bytes) }, game.dir })
+		end
+	end)
+end)
+
+-- Only games with a title ID have it, and it shows the ID beside it.
+lumen.game_action("Title ID", function(game)
+	lumen.notify(game.name .. " is " .. game.title_id)
+end, function(game)
+	return game.title_id
+end)
+```
+
+## A picture beside a page
+
+A page can show a picture beside its list: an item's `image` while it's selected, else the page's. Paths are in the
+plugin's folder unless they say otherwise, so a plugin can bring its own or fetch one first:
+
+```lua
+lumen.about({ description = "Shows the covers Lumen has", version = "1.0" })
+
+lumen.menu("Covers", function()
+	local items = {}
+	for _, game in ipairs(lumen.games()) do
+		if game.title_id then
+			for _, ext in ipairs({ ".jpg", ".png" }) do
+				local path = lumen.join(lumen.base, "covers", game.title_id .. ext)
+				local file = io.open(path, "rb")
+				if file then
+					file:close()
+					items[#items + 1] = { label = game.name, detail = game.title_id, image = path }
+					break
+				end
+			end
+		end
+	end
+	lumen.page({ title = "Covers", items = items, empty = "No covers in covers\\ yet." })
+end)
+```
+
+Keep pictures a few hundred pixels across: Lumen reads one as it's first shown, between frames.
 
 ## A page that updates while it's open
 

@@ -108,6 +108,8 @@ lumen.log("sleep outside a task: " .. tostring(ok) .. " " .. tostring(tostring(e
 lumen.log("join " .. lumen.join("a", "b", "c"))
 GLOBAL_FROM_A = true
 lumen.log("env " .. tostring(rawget(_G, "GLOBAL_FROM_A")))
+lumen.game_action("Say its name", function(game) lumen.notify("action on " .. game.name .. " " .. tostring(game.favorite)) end)
+lumen.game_action("Only Zeta", function() end, function(game) return game.name == "Zeta" and "just Zeta" end)
 EOF
 cat >"$WORK/base/plugins/b_broken/main.lua" <<'EOF'
 lumen.menu("Broken", function() error("boom from the menu") end)
@@ -147,10 +149,11 @@ check "launching another selects that one next time" bash -c "grep -qF 'launched
 run screen
 check "a game launched again is selected at the next start" bash -c "grep -qE '^\|> alpha' '$WORK/out'"
 
-# Favorites: X makes one, Y shows them, the next start opens on them, and X again unmakes it.
-run x screen y screen
+# Favorites: X makes one, LB shows them (the category before every game), the next start opens on them, and X again
+# unmakes it.
+run x screen lb screen
 check "X makes a game a favorite" bash -c "grep -qF 'notify: alpha is a favorite' '$WORK/out' && grep -qE '^\|> alpha +favorite' '$WORK/out'"
-check "Y shows only the favorites" bash -c "grep -qx '|Favorites' '$WORK/out' && ! awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q Zeta"
+check "LB shows only the favorites" bash -c "grep -qx '|Favorites' '$WORK/out' && ! awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q Zeta"
 check "favorites are kept in lumen.db" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(not c.execute('select 1 from favorites where path like ?', ('%alpha/default.xex',)).fetchone())\" '$WORK/base/lumen.db'"
 run screen
 check "with favorites, the next start opens on them" bash -c "grep -qx '|Favorites' '$WORK/out' && grep -qE '^\|> alpha' '$WORK/out'"
@@ -158,6 +161,21 @@ run x screen
 check "X on a favorite unmakes it" bash -c "grep -qF 'notify: alpha is no longer a favorite' '$WORK/out' && grep -qF 'No favorites yet' '$WORK/out'"
 run screen
 check "and with none left, the next start shows every game again" bash -c "grep -qx '|All games' '$WORK/out'"
+
+# A game's page, which Y opens: Start, Favorite, its folder, the plugins' actions for it, and what it is.
+run y screen
+check "Y on a game opens its page" bash -c "grep -qx '|All games > alpha' '$WORK/out' && grep -qE '^\|> Start' '$WORK/out' && grep -qE '^\|  Favorite +no: A makes it one' '$WORK/out' && grep -qE '^\|  Open its folder +$WORK/base/games/alpha' '$WORK/out' && grep -qE '^\|  Kind +Folder game' '$WORK/out' && grep -qE '^\|  File +$WORK/base/games/alpha/default.xex' '$WORK/out'"
+check "with the plugins' actions that apply to it" bash -c "grep -qE '^\|  Say its name' '$WORK/out' && ! grep -qF 'Only Zeta' '$WORK/out'"
+run down y screen
+check "an action can apply to some games, with text beside it" bash -c "grep -qE '^\|  Only Zeta +just Zeta' '$WORK/out'"
+run y down a screen down down a
+check "Favorite makes it one, from its page" bash -c "grep -qF 'notify: alpha is a favorite' '$WORK/out' && grep -qE '^\|> Favorite +yes: A takes it off' '$WORK/out'"
+check "a plugin's action runs with the game" has "notify: action on alpha true"
+run y down a down a screen
+check "Open its folder opens Files there" bash -c "grep -qF 'notify: alpha is no longer a favorite' '$WORK/out' && grep -qF '> alpha > Files' '$WORK/out'"
+check "showing the game's files" last_screen_has default.xex
+run y a
+check "Start starts it" has "launched: $WORK/base/games/alpha/default.xex"
 
 run start a screen a wait:10 screen
 check "a plugin page opens with its items" bash -c "grep -q 'Test 1' '$WORK/out' && grep -q 'First' '$WORK/out' && grep -q 'one' '$WORK/out'"
@@ -365,13 +383,13 @@ check "packages come back from lumen.db on the next start" has "library: 6 games
 check "with their kinds" bash -c "grep -q 'game xbox Original Box' '$WORK/out' && grep -qE 'Café Arcade +Arcade · 584111F0' '$WORK/out'"
 # Categories: LB and RB go through every kind, then each kind there is (Games on Demand, Arcade, Xbox, folder games).
 runpkg rb screen rb screen lb lb screen lb screen
-check "RB shows one kind of game" bash -c "grep -qx '|All games · Games on Demand \[covers\]' '$WORK/out' && grep -qE '^\|.*Two Discs' '$WORK/out'"
-check "only that kind" bash -c "awk '/All games · Games on Demand/,/^\+\$/' '$WORK/out' | grep -q 'Café' && exit 1 || true"
-check "and the next kind after it" has "|All games · Arcade [covers]"
+check "RB shows one kind of game" bash -c "grep -qx '|Games on Demand \[covers\]' '$WORK/out' && grep -qE '^\|.*Two Discs' '$WORK/out'"
+check "only that kind" bash -c "awk '/^\|Games on Demand/,/^\+\$/' '$WORK/out' | grep -q 'Café' && exit 1 || true"
+check "and the next kind after it" has "|Arcade [covers]"
 check "LB goes back, to every kind" bash -c "grep -qx '|All games \[covers\]' '$WORK/out'"
-check "and before every kind comes the last kind" has "|All games · Folder games [covers]"
-runpkg x rb y screen y x
-check "favorites can be shown by kind too" bash -c "grep -qx '|Favorites · Games on Demand \[covers\]' '$WORK/out' && grep -qE '^\|> Alpha Demand' '$WORK/out'"
+check "and before every game come the favorites" has "|Favorites [covers]"
+runpkg x lb screen x
+check "the favorites are a category" bash -c "grep -qx '|Favorites \[covers\]' '$WORK/out' && grep -qE '^\|> Alpha Demand' '$WORK/out'"
 
 # A lumen.db from before packages (schema 1): its games cache is remade, its titles kept, a plugin's name still first.
 UP="$WORK/upgrade"
@@ -460,7 +478,7 @@ check "which finds a game added since" last_screen_has "beta"
 # Main screen shows: the main screen starts on what it says, and goes there when it's changed.
 printf 'main_screen = folder\n' >>"$SET/lumen.ini"
 runset screen
-check "Main screen shows starts the games on the kind set" has "|All games · Folder games [covers]"
+check "Main screen shows starts the games on the kind set" has "|Folder games [covers]"
 sed -i 's/^main_screen = .*/main_screen = arcade/' "$SET/lumen.ini"
 runset screen
 check "a kind the library hasn't shows every game" has "|All games [covers]"
@@ -644,7 +662,7 @@ cp -r "$DIST/lib" "$DIST/ui" "$DISCB/"
 touch "$DISCB/games/alpha/default.xex"
 $MAKE_XEX "$DISC/default.xex" 4D53DD01 "Disc Game"
 rundisc() { LUMEN_DISC="$DISC" HOST_BASE="$DISCB" runlib_base "$@"; }
-rundisc real:2500 screen x y screen
+rundisc real:2500 screen x lb screen
 check "a game disc is listed first" bash -c "grep -qF 'notify: Disc: Disc Game' '$WORK/out' && grep -qE '^\|> Disc Game +Disc · 4D53DD01' '$WORK/out'"
 check "it can't be a favorite" has "notify: A disc can't be a favorite"
 check "and shows with the favorites too" bash -c "awk '/^\|Favorites/,/^\+\$/' '$WORK/out' | grep -q 'Disc Game'"
@@ -1283,6 +1301,14 @@ lumen.log("json " .. require("json").encode({ b = { 1, 2 }, a = 'q"' }))
 local format = require("format")
 lumen.log("format " .. format.size(2048) .. " " .. format.count(2, "game") .. " " .. format.duration(125))
 lumen.menu("Store test", function() lumen.page({ title = "Store page", items = { "x" } }) end)
+local values = lumen.settings({
+	{ key = "units", label = "Units", choices = { "Metric", "Imperial" } },
+	{ key = "clock", label = "Show the clock", default = true },
+	{ key = "server", label = "Server", default = "", max = 32 },
+}, function(key, value) lumen.log("changed " .. key .. " " .. tostring(value)) end)
+lumen.log("settings " .. values.units .. " " .. tostring(values.clock) .. " [" .. values.server .. "]")
+local ok, err = pcall(lumen.settings, { { key = "bad" , choices = {} } })
+lumen.log("bad settings " .. tostring(ok) .. " " .. tostring(err):match("isn't%)") )
 EOF
 cat >"$PD/plugins/f_other/main.lua" <<'EOF'
 lumen.log("other " .. tostring(lumen.store.get("loads", "none")))
@@ -1299,9 +1325,51 @@ runpd start down down a screen down a screen
 check "they last across starts" has "[e_store] loads 2"
 check "the Plugins page has Reload plugins, then each plugin with its version" bash -c "grep -qE '^\|> Reload plugins +2 plugins' '$WORK/out' && grep -qE '^\|  e_store +2.0 · loaded' '$WORK/out'"
 check "A on a plugin shows what lumen.about says of it" bash -c "grep -qF '|All games > Settings > Plugins > e_store' '$WORK/out' && grep -qF 'Tests the store' '$WORK/out' && grep -qE 'By +The tests' '$WORK/out' && grep -qE 'Version +2.0' '$WORK/out'"
+# Settings a plugin declares: a page Lumen makes, from the plugin's page, each kept with lumen.store.
+check "lumen.settings gives each setting's default until one is chosen" has "[e_store] settings Metric true []"
+check "a setting without choices, a switch or text is refused" has "[e_store] bad settings false isn't)"
+runpd start down down a down a screen a screen a down a down a type:example.org real:300 screen
+check "a plugin with settings has Settings on its page" bash -c "grep -qE '^\|> Settings' '$WORK/out'"
+check "which opens its settings, with their values" bash -c "grep -qF 'Plugins > e_store > Settings' '$WORK/out' && grep -qE '^\|> Units +Metric' '$WORK/out' && grep -qE 'Show the clock +On' '$WORK/out' && grep -qE 'Server +not set' '$WORK/out'"
+check "A goes through choices, turns switches over and asks for text, telling the plugin" bash -c "grep -qF '[e_store] changed units Imperial' '$WORK/out' && grep -qF '[e_store] changed clock false' '$WORK/out' && grep -qF '[e_store] changed server example.org' '$WORK/out'"
+check "and the page shows them" bash -c "grep -qE 'Units +Imperial' '$WORK/out' && grep -qE 'Show the clock +Off' '$WORK/out' && grep -qE '^\|> Server +example.org' '$WORK/out'"
+runpd screen
+check "they last across starts" has "[e_store] settings Imperial false [example.org]"
+runpd start down down a down down a screen
+check "a plugin without settings has none on its page" bash -c "grep -qF 'Plugins > f_other' '$WORK/out' && ! grep -qE '^\|. Settings' '$WORK/out'"
 runpd start down down a a screen
-check "Reload plugins loads them again from their files, and says so" bash -c "grep -qF 'plugins: reloading' '$WORK/out' && grep -qF '[e_store] loads 4' '$WORK/out' && grep -qF 'notify: Plugins reloaded: 2' '$WORK/out'"
+check "Reload plugins loads them again from their files, and says so" bash -c "grep -qF 'plugins: reloading' '$WORK/out' && grep -qF '[e_store] loads 7' '$WORK/out' && grep -qF 'notify: Plugins reloaded: 2' '$WORK/out'"
 check "the Plugins page is filled again after, without RmlUi's complaints" bash -c "grep -qE '^\|> Reload plugins +2 plugins' '$WORK/out' && ! grep -qE 'rml: (warning|error)' '$WORK/out'"
+
+# Pictures on a plugin's page: beside the list, the selected item's image, else the page's; none on a page without.
+PIC="$WORK/pictures"
+mkdir -p "$PIC/plugins/pics"
+cp -r "$DIST/lib" "$DIST/ui" "$PIC/"
+python3 -c "
+import struct, sys, zlib
+def png(path, rgb):
+    raw = b''.join(b'\x00' + bytes(rgb) * 64 for _ in range(64))
+    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 64, 64, 8, 2, 0, 0, 0)) +
+        chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+png(sys.argv[1] + '/blue.png', (0, 0, 255))
+png(sys.argv[1] + '/red.png', (255, 0, 0))
+" "$PIC/plugins/pics"
+cat >"$PIC/plugins/pics/main.lua" <<'EOF'
+lumen.menu("Pictures", function()
+	lumen.page({ title = "Pictures", image = "blue.png", items = {
+		{ label = "The page's", detail = "none of its own" },
+		{ label = "Its own", image = "red.png" },
+		{ label = "Taken away", action = function(item, page) page:set_image(nil) end },
+	} })
+end)
+lumen.menu("Plain", function() lumen.page({ title = "Plain", items = { "x" } }) end)
+EOF
+HOST_BASE="$PIC" runlib_base start a wait:300 pixel:1016,170 down wait:300 pixel:1016,170 down a wait:300 pixel:1016,170 b down a wait:300 pixel:1016,170
+check "a page's picture shows beside its list" has "pixel 1016,170 = FF0000FF"
+check "the selected item's own picture in its place" has "pixel 1016,170 = FFFF0000"
+check "page:set_image(nil) takes the page's away, and a page without shows none" bash -c "[ \$(grep -c 'pixel 1016,170 = FF0E1420' '$WORK/out') = 2 ]"
+check "without RmlUi's complaints" lacks "rml: warning"
 
 # The walkthrough's plugin (examples/plugins/random_game, docs/PLUGINS.md), as a user would install it: it picks a
 # game, A on "Start it" starts it, and the kind it was limited to lasts across starts.
@@ -1332,6 +1400,8 @@ check "the kind lasts across starts" has "Games on Demand"
 # back, the selection on "Start it".
 runrg start a down a a a a
 check "Start it starts the game picked" bash -c "grep -qE 'launched: $RG/games/(alpha|beta|gamma)/default.xex' '$WORK/out'"
+runrg y down down down a screen
+check "its action on a game's page picks another game of that kind" bash -c "grep -qE '^\|All games > (alpha|beta|gamma) > Like (alpha|beta|gamma)' '$WORK/out' && grep -qE '^\|  Start it' '$WORK/out'"
 
 # The cookbook's recipes (docs/PLUGIN_COOKBOOK.md) as plugins, each from the docs as they stand: every one loads, so
 # the docs can't fall behind the API unnoticed. Their pages and the network are tried by hand (the docs say so).

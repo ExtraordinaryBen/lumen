@@ -6,11 +6,13 @@
 #include "lm_app.h"
 #include "lm_db.h"
 #include "lm_disc.h"
+#include "lm_files.h"
 #include "lm_lua.h"
 #include "lm_netgames.h"
 #include "lm_platform.h"
 #include "lm_settings.h"
 #include "lm_system.h"
+#include "lm_xex.h"
 
 /* The main screen */
 
@@ -21,21 +23,24 @@ static void append_part(char *out, size_t out_bytes, const char *text)
 	snprintf(out + used, out_bytes - used, "%s%s", used ? " \xC2\xB7 " : "", text);
 }
 
-/* What a category is called: a game kind's label, "Folder games" for those in folders, nothing for every kind. */
+/* What a category is called: a game kind's label, "Folder games" for those in folders, "All games" for every kind. */
 const char *lm_games_category_name(int category)
 {
-	return category < 0                     ? "" :
+	return category < 0                     ? "All games" :
+		category == LM_CATEGORY_FAVORITES   ? "Favorites" :
 		category == LM_CATEGORY_NETWORK     ? "On the network" :
 		category == LM_GAME_XEX             ? "Folder games" :
 											  lm_game_kind_label((lm_game_kind)category);
 }
 
-/* The categories there are, for LB and RB: every kind (-1) first, then each kind of game the library has, then the
- * games on the network while Game Share runs, with games on it or not. */
-static size_t categories(const lm_app *app, int out[6])
+/* The categories there are, for LB and RB: the favorites, every game (-1), then each kind of game the library has,
+ * then the games on the network while Game Share runs, with games on it or not. */
+enum { MAX_CATEGORIES = 7 };
+static size_t categories(const lm_app *app, int out[MAX_CATEGORIES])
 {
 	static const lm_game_kind order[] = { LM_GAME_GOD, LM_GAME_ARCADE, LM_GAME_XBOX, LM_GAME_XEX };
 	size_t count = 0;
+	out[count++] = LM_CATEGORY_FAVORITES;
 	out[count++] = -1;
 	for (size_t k = 0; k < sizeof order / sizeof order[0]; k++) {
 		for (size_t i = 0; i < app->library.count; i++) {
@@ -55,17 +60,19 @@ static int shown(const lm_app *app, const lm_game *game)
 	/* The disc, whenever there's one. */
 	if (game->kind == LM_GAME_DISC)
 		return 1;
-	return (app->show_all || game->favorite) && (app->category < 0 || (int)game->kind == app->category);
+	if (app->category == LM_CATEGORY_FAVORITES)
+		return game->favorite;
+	return app->category < 0 || (int)game->kind == app->category;
 }
 
-/* The main screen: the favorites or every game, of the category chosen; the game selected stays so when it can. */
+/* The main screen: the games of the category chosen; the game selected stays so when it can. */
 void lm_games_fill(lm_app *app, lm_page *page)
 {
 	const int was_download = page->count && page->selected < page->count &&
 		page->items[page->selected].action == LM_ACT_DOWNLOAD;
 	const int was = page->count && page->selected < page->count ? page->items[page->selected].arg : -1;
 	int download_added = !app->download.active;
-	int kinds[6];
+	int kinds[MAX_CATEGORIES];
 	const size_t kind_count = categories(app, kinds);
 	int known = 0;
 	for (size_t k = 0; k < kind_count; k++)
@@ -77,8 +84,7 @@ void lm_games_fill(lm_app *app, lm_page *page)
 		return;
 	}
 	lm_page_clear(page);
-	snprintf(page->title, sizeof page->title, "%s%s%s", app->show_all ? "All games" : "Favorites",
-		app->category < 0 ? "" : " \xC2\xB7 ", lm_games_category_name(app->category));
+	snprintf(page->title, sizeof page->title, "%s", lm_games_category_name(app->category));
 	size_t select = 0;
 	for (size_t i = 0; i < app->library.count; i++) {
 		const lm_game *game = &app->library.games[i];
@@ -101,7 +107,8 @@ void lm_games_fill(lm_app *app, lm_page *page)
 		if (game->tracks)
 			snprintf(tracks, sizeof tracks, "%d track%s", game->tracks, game->tracks == 1 ? "" : "s");
 		const int cd = strcmp(game->path, LM_MUSIC_CD_PATH) == 0;
-		const char *parts[] = { app->show_all && game->favorite ? "favorite" : "", cd ? app->cd.artist : "",
+		const char *parts[] = { app->category != LM_CATEGORY_FAVORITES && game->favorite ? "favorite" : "",
+			cd ? app->cd.artist : "",
 			cd ? "Music CD" : lm_game_kind_label(game->kind), tracks, disc, title_id };
 		for (size_t p = 0; p < sizeof parts / sizeof parts[0]; p++)
 			if (parts[p][0])
@@ -117,24 +124,37 @@ void lm_games_fill(lm_app *app, lm_page *page)
 		lm_netgames_add_download(app, page);
 	}
 	page->selected = select;
-	if (app->show_all)
-		snprintf(page->empty, sizeof page->empty, "No games found. Start, then Game folders, says where Lumen looks.");
+	if (app->category == LM_CATEGORY_FAVORITES)
+		snprintf(page->empty, sizeof page->empty, "No favorites yet: X on a game adds it. RB shows all games.");
 	else
-		snprintf(page->empty, sizeof page->empty, "No favorites yet: X on a game adds it. Y shows all games.");
+		snprintf(page->empty, sizeof page->empty, "No games found. Start, then Game folders, says where Lumen looks.");
 	lm_page_clamp(page);
 	lm_page_changed(page);
 }
 
-/* X on a game: a favorite, or no longer one, kept in lumen.db. */
-static void toggle_favorite(lm_app *app, lm_page *page)
+/* The game a games page's selected item is, or NULL for none (the download's row). */
+static lm_game *selected_game(lm_app *app, const lm_page *page)
 {
 	if (page->count == 0 || page->items[page->selected].action != LM_ACT_LAUNCH)
-		return;
+		return NULL;
 	const int index = page->items[page->selected].arg;
-	if (index < 0 || (size_t)index >= app->library.count)
-		return;
-	lm_game *game = &app->library.games[index];
-	if (game->kind == LM_GAME_DISC) {
+	return index >= 0 && (size_t)index < app->library.count ? &app->library.games[index] : NULL;
+}
+
+static lm_game *game_by_path(lm_app *app, const char *path)
+{
+	for (size_t i = 0; i < app->library.count; i++)
+		if (strcmp(app->library.games[i].path, path) == 0)
+			return &app->library.games[i];
+	return NULL;
+}
+
+static void fill_game(lm_app *app, lm_page *page);
+
+/* A game a favorite, or no longer one, kept in lumen.db; the games pages, and its page when open, filled again. */
+static void toggle_favorite(lm_app *app, lm_game *game)
+{
+	if (game->kind == LM_GAME_DISC || strcmp(game->path, LM_MUSIC_CD_PATH) == 0) {
 		lm_app_notify(app, "A disc can't be a favorite");
 		return;
 	}
@@ -144,7 +164,86 @@ static void toggle_favorite(lm_app *app, lm_page *page)
 	char text[LM_LABEL_BYTES + 32];
 	snprintf(text, sizeof text, game->favorite ? "%s is a favorite" : "%s is no longer a favorite", game->name);
 	lm_app_notify(app, text);
-	lm_games_fill(app, page);
+	for (size_t i = 0; i < app->depth; i++)
+		if (app->stack[i]->kind == LM_PAGE_GAMES)
+			lm_games_fill(app, app->stack[i]);
+	lm_page *page = app->game_page_id ? lm_app_find_page(app, app->game_page_id) : NULL;
+	if (page)
+		fill_game(app, page);
+}
+
+/* A game's page, which Y on it opens: Start, a favorite or not, its folder in Files, what's known of it, then what
+ * plugins offer for it (lumen.game_action). */
+static void fill_game(lm_app *app, lm_page *page)
+{
+	const lm_game *game = game_by_path(app, app->game_page_path);
+	const size_t selected = page->selected;
+	lm_page_clear(page);
+	if (game == NULL) {
+		lm_page_add(page, "It's no longer in the games", "", LM_ACT_NONE, 0);
+		return;
+	}
+	const int cd = strcmp(game->path, LM_MUSIC_CD_PATH) == 0;
+	const int disc = game->kind == LM_GAME_DISC || cd;
+	lm_page_add(page, cd ? "Play" : "Start", "", LM_ACT_LAUNCH, (int)(game - app->library.games));
+	if (!disc)
+		lm_page_add(page, "Favorite", game->favorite ? "yes: A takes it off" : "no: A makes it one", LM_ACT_GAME_FAVORITE,
+			0);
+	if (!cd && game->dir[0])
+		lm_page_add(page, "Open its folder", game->dir, LM_ACT_GAME_FOLDER, 0);
+	if (app->lua)
+		lm_lua_add_game_actions(app->lua, game, page);
+	lm_page_add(page, "Kind", cd ? "Music CD" : game->kind == LM_GAME_XEX ? "Folder game" : lm_game_kind_label(game->kind),
+		LM_ACT_NONE, 0);
+	char text[LM_LABEL_BYTES];
+	if (game->title_id) {
+		snprintf(text, sizeof text, "%08X", (unsigned)game->title_id);
+		lm_page_add(page, "Title ID", text, LM_ACT_NONE, 0);
+		lm_xex_version_text(game->version, text, sizeof text);
+		if (game->version)
+			lm_page_add(page, "Version", text, LM_ACT_NONE, 0);
+	}
+	if (game->disc_count > 1) {
+		snprintf(text, sizeof text, "%u of %u", (unsigned)game->disc_number, (unsigned)game->disc_count);
+		lm_page_add(page, "Disc", text, LM_ACT_NONE, 0);
+	}
+	if (!cd)
+		lm_page_add(page, "File", game->path, LM_ACT_NONE, 0);
+	page->selected = selected;
+	lm_page_clamp(page);
+	lm_page_changed(page);
+}
+
+static void open_game(lm_app *app, const lm_game *game)
+{
+	snprintf(app->game_page_path, sizeof app->game_page_path, "%s", game->path);
+	lm_page *page = lm_app_push_page(app, game->name, 0);
+	if (page == NULL)
+		return;
+	app->game_page_id = page->id;
+	fill_game(app, page);
+}
+
+int lm_games_activate(lm_app *app, lm_page *page, const lm_item *item)
+{
+	(void)page;
+	lm_game *game = game_by_path(app, app->game_page_path);
+	switch (item->action) {
+	case LM_ACT_GAME_FAVORITE:
+		if (game)
+			toggle_favorite(app, game);
+		return 1;
+	case LM_ACT_GAME_FOLDER:
+		if (game)
+			lm_files_open_at(app, game->dir);
+		return 1;
+	case LM_ACT_GAME_ACTION:
+		if (game && app->lua)
+			lm_lua_game_action(app->lua, item->arg, game);
+		return 1;
+	default:
+		return 0;
+	}
 }
 
 void lm_games_start(lm_app *app, int refill)
@@ -152,11 +251,11 @@ void lm_games_start(lm_app *app, int refill)
 	static const int CATEGORIES[] = { -1, -1, LM_GAME_GOD, LM_GAME_ARCADE, LM_GAME_XBOX, LM_GAME_XEX };
 	const int choice = app->settings[LM_SET_MAIN_SCREEN];
 	app->category = CATEGORIES[choice];
-	app->show_all = 1;
+	/* The favorites, while there are some. */
 	if (choice == 0)
 		for (size_t i = 0; i < app->library.count; i++)
 			if (app->library.games[i].favorite)
-				app->show_all = 0;
+				app->category = LM_CATEGORY_FAVORITES;
 	for (size_t i = 0; refill && i < app->depth; i++) {
 		if (app->stack[i]->kind == LM_PAGE_GAMES) {
 			app->stack[i]->selected = 0;
@@ -168,7 +267,7 @@ void lm_games_start(lm_app *app, int refill)
 /* LB or RB on the games: the category before or after this one. */
 static void change_category(lm_app *app, lm_page *page, int by)
 {
-	int kinds[6];
+	int kinds[MAX_CATEGORIES];
 	const size_t count = categories(app, kinds);
 	if (count <= 1)
 		return;
@@ -178,7 +277,7 @@ static void change_category(lm_app *app, lm_page *page, int by)
 	at = (at + count + (size_t)(by < 0 ? count - 1 : 1)) % count;
 	app->category = kinds[at];
 	page->selected = 0;
-	lm_log("games: %s", app->category < 0 ? "every kind" : lm_games_category_name(app->category));
+	lm_log("games: %s", lm_games_category_name(app->category));
 	lm_games_fill(app, page);
 }
 
@@ -192,16 +291,16 @@ int lm_games_press(lm_app *app, lm_page *page, unsigned pressed)
 		change_category(app, page, -1), used |= LM_IN_LB;
 	if (pressed & LM_IN_RB)
 		change_category(app, page, 1), used |= LM_IN_RB;
-	/* Y shows every game or the favorites, X makes one a favorite or not; after A or B, as they're first. */
+	/* Y opens a game's page, X makes it a favorite or not; after A or B, as they're first. */
 	if (!(pressed & (LM_IN_A | LM_IN_B))) {
+		lm_game *game = selected_game(app, page);
 		if (pressed & LM_IN_Y) {
-			app->show_all = !app->show_all;
-			page->selected = 0;
-			lm_log("games: %s", app->show_all ? "all" : "favorites");
-			lm_games_fill(app, page);
+			if (game)
+				open_game(app, game);
 			used |= LM_IN_Y;
 		} else if (pressed & LM_IN_X) {
-			toggle_favorite(app, page);
+			if (game)
+				toggle_favorite(app, game);
 			used |= LM_IN_X;
 		}
 	}

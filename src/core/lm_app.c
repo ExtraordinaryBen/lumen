@@ -52,13 +52,35 @@ lm_item *lm_page_add(lm_page *page, const char *label, const char *detail, lm_ac
 	item->arg = arg;
 	item->swatch = 0;
 	item->has_swatch = 0;
+	item->image = 0;
 	page->version++;
 	return item;
+}
+
+int lm_page_add_image(lm_page *page, const char *path)
+{
+	char (*images)[LM_PATH_BYTES] = realloc(page->images, (page->image_count + 1) * sizeof *images);
+	if (images == NULL)
+		return 0;
+	page->images = images;
+	snprintf(images[page->image_count], sizeof images[0], "%s", path);
+	return (int)++page->image_count;
+}
+
+const char *lm_page_picture(const lm_page *page)
+{
+	if (page->selected < page->count) {
+		const int image = page->items[page->selected].image;
+		if (image > 0 && (size_t)image <= page->image_count)
+			return page->images[image - 1];
+	}
+	return page->picture[0] ? page->picture : NULL;
 }
 
 void lm_page_clear(lm_page *page)
 {
 	page->count = 0;
+	page->image_count = 0;
 	page->version++;
 }
 
@@ -106,6 +128,7 @@ lm_page *lm_app_top(lm_app *app)
 static void free_page(lm_page *page)
 {
 	free(page->items);
+	free(page->images);
 	free(page);
 }
 
@@ -193,7 +216,8 @@ static void activate(lm_app *app, lm_page *page)
 		lm_app_exit(app);
 		break;
 	default:
-		if (!lm_netgames_activate(app, page, &item) && !lm_settings_activate(app, page, &item) &&
+		if (!lm_netgames_activate(app, page, &item) && !lm_games_activate(app, page, &item) &&
+			!lm_settings_activate(app, page, &item) &&
 			!lm_plugins_activate(app, page, &item) && !lm_system_activate(app, page, &item) &&
 			!lm_files_activate(app, page, &item) &&
 			!lm_editor_activate(app, page, &item) && !lm_music_activate(app, page, &item) &&

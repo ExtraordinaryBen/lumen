@@ -44,8 +44,9 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
    with their thumbnails as icons. `lumen.db` (SQLite) caches the scan and keeps titles' names and icons; the games show
    from it at once and are scanned again in the background.
 3. **Basics.** Settings saved to `lumen.ini` and editable on screen, a file manager, system information, game discs.
-   - On a console: the main screen is the games, the favorites (X makes one, Y shows every game) as covers or a list,
-     LB and RB going through the kinds of game; Start opens Settings, the menu for the rest. The game folders chosen
+   - On a console: the main screen is the games, the favorites (X makes one) as covers or a list,
+     LB and RB going through the kinds of game (and since, done on a PC: the favorites as one of them, Y opening a
+     game's page); Start opens Settings, the menu for the rest. The game folders chosen
      on screen (System > Game folders). What the main screen starts on (Main screen shows), and the game launched last
      selected when Lumen starts again.
    - Done on a PC, console run pending: game discs (an Xbox 360 or original Xbox game in the drive, first in the
@@ -62,6 +63,10 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
 4. **Plugin system, part 2.** Native plugins: `.xex` DLLs loaded with `XexLoadImage`, exporting one versioned table of
    C functions, for what Lua can't do fast. More Lua API: games' actions (Y on a game), settings pages,
    images, permissions per plugin.
+   - Done on a PC, console run pending: a game's page, which Y on a game opens (Start, Favorite, Open its folder,
+     what it is), with plugins' actions on it (`lumen.game_action`), the favorites now a category for LB and RB;
+     plugins' settings pages (`lumen.settings`, from the plugin's page in Settings > Plugins); a picture beside a
+     plugin's page, the selected item's or the page's (`image`, `page:set_image`).
    - On a console: HTTP and HTTPS for plugins, `lumen.http`, on curl-xenon and mbedtls-xenon.
    - Done on a PC, console run pending: values a plugin saves (`lumen.store`, in `lumen.db`), text from the on-screen
      keyboard (`lumen.ask`), what a plugin says of itself on the Plugins page (`lumen.about`), `json.encode`, the
