@@ -31,7 +31,8 @@ enum {
 	SLOW_FRAME_MS = 100,
 };
 
-static const uint32_t REPEATING = LM_IN_UP | LM_IN_DOWN | LM_IN_LB | LM_IN_RB | LM_IN_LEFT | LM_IN_RIGHT;
+static const uint32_t REPEATING =
+	LM_IN_UP | LM_IN_DOWN | LM_IN_LB | LM_IN_RB | LM_IN_LEFT | LM_IN_RIGHT | LM_IN_LT | LM_IN_RT;
 
 /* Pages */
 
@@ -277,6 +278,11 @@ static void handle(lm_app *app, uint32_t pressed)
 		move(page, -LM_PAGE_STEP);
 	if (pressed & LM_IN_RB)
 		move(page, LM_PAGE_STEP);
+	/* The triggers scroll fast, a few screens at a time, held to keep going. */
+	if (pressed & LM_IN_LT)
+		move(page, row ? -LM_FAST_COVERS : -LM_FAST_STEP);
+	if (pressed & LM_IN_RT)
+		move(page, row ? LM_FAST_COVERS : LM_FAST_STEP);
 	if (pressed & LM_IN_A)
 		activate(app, page);
 	else if (pressed & LM_IN_B) {

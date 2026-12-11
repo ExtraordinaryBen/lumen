@@ -16,7 +16,7 @@
  * and those it leads to); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
  * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
-#define LM_VERSION "0.3.5"
+#define LM_VERSION "0.3.6"
 
 enum {
 	LM_LABEL_BYTES = 128,
@@ -27,6 +27,10 @@ enum {
 	LM_TOAST_MS = 4000,
 	/* How far LB and RB move, and left and right in a list. */
 	LM_PAGE_STEP = 8,
+	/* How far the triggers move: in a list, and along the covers; the lists LM_FAST_MIN_ITEMS long or more show the hint. */
+	LM_FAST_STEP = 30,
+	LM_FAST_COVERS = 10,
+	LM_FAST_MIN_ITEMS = 20,
 	/* The games' categories besides the kinds of game: the games on the network (Game Share), after the kinds; and the
 	 * favorites, before every game. */
 	LM_CATEGORY_NETWORK = 100,
@@ -46,6 +50,9 @@ typedef enum lm_input {
 	LM_IN_BACK = 1 << 9,
 	LM_IN_LB = 1 << 10,
 	LM_IN_RB = 1 << 11,
+	/* The triggers, down past their threshold: fast scrolling through lists. */
+	LM_IN_LT = 1 << 12,
+	LM_IN_RT = 1 << 13,
 } lm_input;
 
 typedef enum lm_action {

@@ -1,7 +1,7 @@
 // lumen_host: Lumen's core on a PC without a window, for tests and for writing plugins. It runs a script of button
 // presses and waits against a simulated clock:
 //   lumen_host --base <folder> [--lua <code>] <step>...
-// Steps: up, down, left, right, a, b, x, y, lb, rb, start, back (a press, then a frame); wait:<ms> (frames of 16 ms
+// Steps: up, down, left, right, a, b, x, y, lb, rb, lt, rt, start, back (a press, then a frame); wait:<ms> (frames of 16 ms
 // until that much time has passed); real:<ms> (frames for that long by the PC's clock, a frame each 16 ms of it, for
 // what waits on the network); type:<text> and type-cancel (answer the question Lumen is asking for text, as the
 // console's keyboard would); pick:<label> and select:<label> (the top page's item with that label, else the first whose
@@ -90,7 +90,7 @@ uint32_t button_of(const char* name)
 	} buttons[] = {
 		{ "up", LM_IN_UP }, { "down", LM_IN_DOWN }, { "left", LM_IN_LEFT }, { "right", LM_IN_RIGHT },
 		{ "a", LM_IN_A }, { "b", LM_IN_B }, { "x", LM_IN_X }, { "y", LM_IN_Y }, { "lb", LM_IN_LB },
-		{ "rb", LM_IN_RB }, { "start", LM_IN_START }, { "back", LM_IN_BACK },
+		{ "rb", LM_IN_RB }, { "lt", LM_IN_LT }, { "rt", LM_IN_RT }, { "start", LM_IN_START }, { "back", LM_IN_BACK },
 	};
 	for (const auto& entry : buttons)
 		if (strcmp(name, entry.name) == 0)

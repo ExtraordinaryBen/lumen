@@ -20,6 +20,8 @@
 
 enum {
 	STICK_DEADZONE = 16000,
+	/* A trigger counts as pressed past this, of its 0 to 255. */
+	TRIGGER_THRESHOLD = 100,
 	CONTROLLERS = 4,
 };
 
@@ -481,6 +483,10 @@ uint32_t xbox_read_buttons(void)
 		for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
 			if (input.gamepad.buttons & map[i].pad)
 				buttons |= map[i].bit;
+		if (input.gamepad.left_trigger > TRIGGER_THRESHOLD)
+			buttons |= LM_IN_LT;
+		if (input.gamepad.right_trigger > TRIGGER_THRESHOLD)
+			buttons |= LM_IN_RT;
 		if (input.gamepad.thumb_ly > STICK_DEADZONE)
 			buttons |= LM_IN_UP;
 		if (input.gamepad.thumb_ly < -STICK_DEADZONE)

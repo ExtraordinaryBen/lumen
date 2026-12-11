@@ -322,6 +322,11 @@ struct Shell::State {
 			if (app->depth > 1)
 				hint("b", "B", "back");
 		}
+		// The triggers, on any list long enough to want them.
+		const bool lists = page.kind == LM_PAGE_GAMES || page.kind == LM_PAGE_LIST || page.kind == LM_PAGE_BROWSE ||
+			page.kind == LM_PAGE_FILES;
+		if (lists && page.count >= LM_FAST_MIN_ITEMS)
+			hint("bumper", "LT RT", "fast");
 		SetText("hints", rml);
 	}
 

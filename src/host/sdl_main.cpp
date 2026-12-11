@@ -31,6 +31,8 @@ constexpr int WIDTH = 1280;
 constexpr int HEIGHT = 720;
 // How far a stick goes before it counts as the D-pad, of 32767.
 constexpr int STICK = 16000;
+// A trigger counts as pressed past this, of its 0 to 32767.
+constexpr int TRIGGER = 12000;
 
 uint64_t now_us()
 {
@@ -56,7 +58,7 @@ uint32_t read_keyboard()
 		{ SDL_SCANCODE_X, LM_IN_X }, { SDL_SCANCODE_V, LM_IN_Y }, { SDL_SCANCODE_TAB, LM_IN_START },
 		{ SDL_SCANCODE_M, LM_IN_BACK },
 		{ SDL_SCANCODE_Q, LM_IN_LB }, { SDL_SCANCODE_PAGEUP, LM_IN_LB }, { SDL_SCANCODE_E, LM_IN_RB },
-		{ SDL_SCANCODE_PAGEDOWN, LM_IN_RB },
+		{ SDL_SCANCODE_PAGEDOWN, LM_IN_RB }, { SDL_SCANCODE_Z, LM_IN_LT }, { SDL_SCANCODE_C, LM_IN_RT },
 	};
 	const bool* state = SDL_GetKeyboardState(nullptr);
 	uint32_t buttons = 0;
@@ -85,6 +87,10 @@ uint32_t read_gamepad(SDL_Gamepad* pad)
 	for (const auto& entry : buttons_map)
 		if (SDL_GetGamepadButton(pad, entry.button))
 			buttons |= entry.bit;
+	if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > TRIGGER)
+		buttons |= LM_IN_LT;
+	if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > TRIGGER)
+		buttons |= LM_IN_RT;
 	const int x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
 	const int y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
 	if (x < -STICK)

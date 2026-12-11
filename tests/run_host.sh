@@ -1380,6 +1380,25 @@ runpd start pick:Plugins pick:"Manage plugins" pick:"Reload plugins" screen
 check "Reload plugins loads them again from their files, and says so" bash -c "grep -qF 'plugins: reloading' '$WORK/out' && grep -qF '[e_store] loads 7' '$WORK/out' && grep -qF 'notify: Plugins reloaded: 2' '$WORK/out'"
 check "the Plugins page is filled again after, without RmlUi's complaints" bash -c "grep -qE '^\|> Reload plugins +2 plugins' '$WORK/out' && ! grep -qE 'rml: (warning|error)' '$WORK/out'"
 
+# The triggers scroll fast: LT and RT move 30 rows of a list (10 covers), stopping at the ends; held, they repeat.
+TR="$WORK/triggers"
+mkdir -p "$TR/plugins/long"
+cp -r "$DIST/lib" "$DIST/ui" "$TR/"
+cat >"$TR/plugins/long/main.lua" <<'EOF'
+lumen.menu("Long", function()
+	local items = {}
+	for i = 1, 100 do
+		items[i] = "Item " .. i
+	end
+	lumen.page({ title = "Long", items = items })
+end)
+EOF
+HOST_BASE="$TR" runlib_base start pick:Plugins pick:Long rt screen rt screen lt screen
+check "RT moves down 30 rows, and again" bash -c "grep -qE '^\\|> Item 31 *\$' '$WORK/out' && grep -qE '^\\|> Item 61 *\$' '$WORK/out'"
+check "LT moves back up 30" bash -c "[ \$(grep -cE '^\\|> Item 31 *\$' '$WORK/out') = 2 ]"
+HOST_BASE="$TR" runlib_base start pick:Plugins pick:Long rt rt rt rt screen lt lt lt lt lt screen
+check "they stop at the ends of the list" bash -c "grep -qE '^\\|> Item 100 *\$' '$WORK/out' && grep -qE '^\\|> Item 1 *\$' '$WORK/out'"
+
 # Pictures on a plugin's page: beside the list, the selected item's image, else the page's; none on a page without.
 PIC="$WORK/pictures"
 mkdir -p "$PIC/plugins/pics"
