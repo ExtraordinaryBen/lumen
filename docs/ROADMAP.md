@@ -123,7 +123,10 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
 8. **Later.** Themes as RCSS stylesheets and RML layouts, chosen on screen (the palette is already RCSS
    variables, changed on screen in Menu > Settings > Theme with presets and a colour picker, and docs/THEMES.md has what a
    theme can change and what it still needs from the code); title updates; a web interface; a plugin catalogue. DVD
-   playback, researched and paused: docs/research.md, "DVD playback".
+   playback, researched and paused: docs/research.md, "DVD playback". SMB, planned for later with libsmb2 (a client
+   to copy from a PC's or NAS's shares and play music from them; a server if a first test on the PC shows it can sign
+   for Windows 11): docs/SMB.md. Photos, planned: a gallery of thumbnails and a full-screen viewer with a slideshow:
+   docs/PHOTOS.md.
 
 ## Code health
 
