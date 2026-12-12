@@ -308,7 +308,7 @@ folder), `hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib
 | --- | --- |
 | `PLUGIN.name`, `PLUGIN.dir` | the plugin's folder name and path |
 | `lumen.about{ description, version, author }` | what Manage plugins says of it: its version beside its name, and on its own page the description and author. Each is optional |
-| `lumen.version`, `lumen.platform` | `"0.3.9"`; `"xbox360"` or `"host"` |
+| `lumen.version`, `lumen.platform` | `"0.4.4"`; `"xbox360"` or `"host"` |
 | `lumen.base`, `lumen.sep` | Lumen's folder; the path separator (`\` on the console) |
 | `lumen.join(a, b, ...)` | paths joined with `lumen.sep` |
 
@@ -443,6 +443,7 @@ Each `set` waits for the disk: save when something changes, not every frame.
 | Call | |
 | --- | --- |
 | `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs, favorite }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package, or `"disc"` for the game in the disc drive, which comes and goes; `path` is the file `lumen.launch` takes, the `default.xex` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
+| `lumen.exif(path)` | a JPEG's EXIF: `{ orientation, taken, make, model, width, height }`, `orientation` 1 to 8 as EXIF has it, `taken` as `"2026-12-10 21:35:07"`, each there when the file says it; nil when it has none |
 | `lumen.tags(path)` | a music file's tags (MP3's ID3, FLAC's and Ogg's Vorbis comments): `{ title, artist, album, album_artist, track, disc, picture }`, each there when the file says it, `picture` true when it holds one; nil when it has none |
 | `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't. While the Guide is open it waits for it to close, as ending under it hangs the console |
 | `lumen.rescan()` | scans the game folders again, as X on the games does, and returns how many games there are now |

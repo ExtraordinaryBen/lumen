@@ -509,6 +509,11 @@ int lm_files_activate(lm_app *app, lm_page *page, const lm_item *item)
 			char full[LM_PATH_BYTES];
 			entry_path(f, (size_t)item->arg, full, sizeof full);
 			go_to(app, page, full, NULL);
+		} else if (lm_photos_is_image(e->name)) {
+			/* A picture is looked at; Y offers its other actions. */
+			char full[LM_PATH_BYTES];
+			entry_path(f, (size_t)item->arg, full, sizeof full);
+			lm_photos_view_file(app, full);
 		} else {
 			/* The marks are for Y; A on a file is about that file. */
 			const size_t marks = f->mark_count;

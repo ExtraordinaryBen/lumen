@@ -14,6 +14,10 @@ scan = hdd:\Content\0000000000000000
 # hdd:\Music, usb0:\Music and usb1:\Music; "music =" alone means none. Music > Music folders changes them.
 # music = hdd:\Music
 
+# Folders to look for pictures in, one per line (Menu > Photos): JPEG, PNG, GIF, WebP, BMP and TGA, in them and the folders in them.
+# With no photos lines, Lumen looks in its own photos folder, hdd:\Photos, usb0:\Photos and usb1:\Photos; "photos =" alone means none.
+# photos = hdd:\Photos
+
 # The Menu's pages change these (Games, Game Share, Settings), and add them when they aren't here.
 # How the games page starts: list or covers (Y switches).
 # games_view = list

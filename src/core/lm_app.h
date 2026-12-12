@@ -9,6 +9,7 @@
 #include "lm_gameshare.h"
 #include "lm_library.h"
 #include "lm_music.h"
+#include "lm_photos.h"
 #include "lm_settings.h"
 #include "lm_theme.h"
 
@@ -17,7 +18,7 @@
  * and those it leads to); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
  * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
-#define LM_VERSION "0.3.9"
+#define LM_VERSION "0.4.4"
 
 enum {
 	LM_LABEL_BYTES = 128,
@@ -111,6 +112,9 @@ typedef enum lm_action {
 	LM_ACT_MUSIC_CD,
 	/* The Music folders page (lm_folders.c), from the Music page. */
 	LM_ACT_MUSIC_FOLDERS,
+	/* The Photos page (lm_photos.c), from the Menu; a picture on it, arg its index in the list, opened in the viewer. */
+	LM_ACT_PHOTOS,
+	LM_ACT_PHOTO,
 	/* The theme editor (lm_theme.c): its page; the presets' page; a preset applied, arg its index; a colour's picker,
 	 * arg its index; the picker's hue, saturation or lightness (left and right change it); typing a colour's code;
 	 * the colour's default; a swatch, arg its index. */
@@ -174,6 +178,9 @@ typedef enum lm_page_kind {
 	LM_PAGE_PLAYER,
 	/* The theme editor's colour picker: left and right, LB and RB, change the hue, saturation or lightness. */
 	LM_PAGE_COLOR,
+	/* The photo viewer (lm_photos.c): one picture full screen, drawn by the shell. Left and right, LB and RB change
+	 * picture, A shows or puts away its caption. */
+	LM_PAGE_PHOTO,
 } lm_page_kind;
 
 typedef struct lm_page {
@@ -296,6 +303,12 @@ typedef struct lm_app {
 	/* The path launched last, from lumen.db: the main screen starts on its game when it shows it. */
 	char last_launched[LM_PATH_BYTES];
 	int pending_exit;
+	/* Photos (lm_photos.c): the photo folders, lumen.ini's photos lines or the defaults, and the pictures' list and
+	 * the viewer's state. */
+	char photo_roots[LM_MAX_PHOTO_ROOTS][LM_PATH_BYTES];
+	size_t photo_root_count;
+	int photos_set;
+	struct lm_photos *photos;
 	/* Music (lm_music.c): the music folders, lumen.ini's music lines or the defaults, and the albums and player. */
 	char music_roots[LM_MAX_MUSIC_ROOTS][LM_PATH_BYTES];
 	size_t music_root_count;

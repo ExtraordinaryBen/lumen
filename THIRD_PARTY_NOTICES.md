@@ -1,8 +1,9 @@
 # Third-party software in Lumen
 
 Lumen's own code is under the MIT licence (LICENSE). `lumen.xex` also contains the software below, as released and
-unmodified in `third_party/`: Lua, LuaSocket, RmlUi (with robin_hood and itlib, which it bundles), SQLite, stb_truetype,
-stb_image, stb_dxt and stb_vorbis, dr_mp3, dr_flac and dr_wav; and, as xenosworks ports them for xsdk, curl (curl-xenon) and Mbed TLS (mbedtls-xenon).
+unmodified in `third_party/` (except stb_image, which has one addition, a JPEG decode at a reduced size, marked "Lumen"
+in the file): Lua, LuaSocket, RmlUi (with robin_hood and itlib, which it bundles), SQLite, stb_truetype,
+stb_image, stb_dxt and stb_vorbis, dr_mp3, dr_flac and dr_wav; and, as xenosworks ports them for xsdk, curl (curl-xenon) and Mbed TLS (mbedtls-xenon), and libwebp's decoder (WebP pictures).
 
 `cacert.pem`, beside `lumen.xex`, is Mozilla's CA certificate bundle as curl publishes it
 (https://curl.se/docs/caextract.html), under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/); its source
@@ -416,6 +417,40 @@ Their licence, as `third_party/dr_libs/LICENSE` has it:
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+## libwebp 1.5.0, the decoder only (third_party/webp)
+
+BSD 3-Clause. Google's patent grant for WebP is in third_party/webp/PATENTS.
+
+Copyright (c) 2010, Google Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of Google nor the names of its contributors may
+    be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## stb_truetype 1.28, stb_image 2.34, stb_dxt 1.13, stb_vorbis 1.25 and stb_image_write 1.19 (third_party/stb)
 

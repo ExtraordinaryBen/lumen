@@ -43,11 +43,12 @@ docs/THEMES.md has the classes the shell sets, the palette, and changing the loo
 | `visualizer` | a `<visualizer>` element, which draws the music's visualizer stretched over its box while Now Playing is the top page; hide it otherwise |
 | `list` | a `div.row#r<n>` per item, each holding `div.label` and `div.detail`; the selected row has `selected` |
 | `empty` | the page's text for when it has no items |
+| `photo`, `photo-view`, `photo-message`, `photo-caption` | the photo viewer, over the whole screen while the page is one (`body` has the class `photo`, which puts the header, list and footer away): `photo-view` has the picture as its `decorator`, `image(lumen:photo/<n> contain center center)`, and the class `loading` while the next is made; `photo-message` says "Loading..." or why a picture can't be shown; `photo-caption`, which has the class `shown` while it shows, holds the name, the information and the buttons |
 | `picture` | the picture beside a page's list (an album's art, a plugin's image), set as its `decorator`, `image(lumen:picture/<name> scale-down center top)`, while `content` has `pictured`; leave room for it beside `list` then |
 | `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |
 | `cover-title`, `cover-count` | the selected game's name, and "6 of 16" |
 | `hints` | `span.button.<a|b|x|y|bumper|start>` and what each does on this page; the first also has `first` |
-| `version` | "Lumen 0.3.9" |
+| `version` | "Lumen 0.4.4" |
 | `toasts` | a `div.toast` per notification showing, oldest first |
 
 The cover row's overflow must stay hidden: the shell scrolls it itself, easing the selected cover to the middle.
@@ -137,6 +138,7 @@ Start on the games opens the Menu, an area a row, then Exit to the Xbox dashboar
 | --- | --- |
 | Games | Scan for games, Game folders, the games' settings (below), and plugins' entries for games (the covers plugin's Fetch covers) |
 | Music | the albums, as Back on the games opens them (docs/MUSIC.md); Music folders is on it |
+| Photos | the pictures in the photo folders; A opens one full screen, left and right (or LB and RB) change picture, A puts the caption away and brings it back (docs/PHOTOS.md) |
 | Game Share | on or off; while it's on, the gameshare plugin's pages, this console's name and where it downloads to (docs/GAMESHARE.md) |
 | Files | the file manager (below) |
 | Plugins | the plugins' own entries (`lumen.menu`), then Manage plugins: each plugin, how it loaded, its settings, Reload plugins |

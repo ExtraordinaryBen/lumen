@@ -9,12 +9,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 #include <ctime>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "ui_covers.h"
+#include "ui_photos.h"
 #include "ui_font.h"
 #include "ui_system.h"
 
@@ -180,6 +183,20 @@ struct Shell::State {
 	// The pictures beside a page, made on a thread of their own as covers are; null when cache/pictures can't be made,
 	// and then each is decoded as it's shown.
 	std::unique_ptr<CoverCache> pictures;
+	// The photo viewer's loader, on a thread of its own (src/ui/ui_photos.h).
+	std::unique_ptr<PhotoLoader> photo;
+	// The viewer's state on screen: whether it's the page, the picture shown and its texture, what the app's view was
+	// last asked about, and what the caption said.
+	bool photo_active = false;
+	Rml::String photo_src;
+	std::string photo_shown;
+	uint32_t photo_version = UINT32_MAX;
+	// Where the viewer was at its last change and the way it's going (1 or -1), for which pictures to make ahead.
+	size_t photo_index = SIZE_MAX;
+	// The picture whose EXIF preview is showing, until it is made.
+	Rml::String photo_preview;
+	int photo_direction = 1;
+	Rml::String photo_caption;
 	Rml::Context* context = nullptr;
 	Rml::ElementDocument* document = nullptr;
 	bool initialised = false;
@@ -558,6 +575,8 @@ struct Shell::State {
 	{
 		if (pictures)
 			pictures->Pump();
+		if (photo)
+			photo->Pump();
 		if (!cache || !cache->Pump())
 			return;
 		for (size_t cell = 0; cell < cover_shown.size(); cell++) {
@@ -865,6 +884,154 @@ struct Shell::State {
 		}
 	}
 
+	// The photo viewer on, or off: the page's header, list and footer put away for the picture, and back.
+	void SetPhotoMode(bool on)
+	{
+		photo_active = on;
+		document->SetClass("photo", on);
+		if (on)
+			return;
+		if (Rml::Element* view = Get("photo-view")) {
+			view->RemoveProperty("decorator");
+			view->SetClass("loading", false);
+		}
+		if (!photo_src.empty())
+			Rml::ReleaseTexture(PageFile(photo_src));
+		photo_src.clear();
+		photo_shown.clear();
+		photo_version = UINT32_MAX;
+		photo_index = SIZE_MAX;
+		photo_direction = 1;
+		photo_preview.clear();
+		photo_caption.clear();
+		// Leaving the viewer gives its memory back.
+		if (photo)
+			photo->Forget();
+		// The page underneath is made again.
+		page_id = -1;
+		version = UINT32_MAX;
+	}
+
+	// "IMG_0001.JPG", where it is among the pictures, how big, when it was taken and with what, and the buttons.
+	Rml::String PhotoCaption(const lm_photos_view& view, const Photo* shown)
+	{
+		const char* slash = strrchr(view.path, lm_sep);
+		Rml::String info = std::to_string(view.index + 1) + " of " + std::to_string(view.count);
+		if (shown && shown->ok) {
+			char text[64];
+			snprintf(text, sizeof text, " \xC2\xB7 %d\xC3\x97%d", shown->source_width, shown->source_height);
+			info += text;
+			lm_photos_size_text(shown->file_bytes, text, sizeof text);
+			info += Rml::String(" \xC2\xB7 ") + text;
+			if (shown->has_exif && shown->exif.taken[0])
+				info += Rml::String(" \xC2\xB7 ") + shown->exif.taken;
+			if (shown->has_exif && (shown->exif.make[0] || shown->exif.model[0])) {
+				Rml::String camera = shown->exif.model;
+				const size_t make_length = strlen(shown->exif.make);
+				// "Canon" and "Canon EOS 5D" are one name.
+				if (shown->exif.make[0] && strncasecmp(camera.c_str(), shown->exif.make, make_length) != 0)
+					camera = Rml::String(shown->exif.make) + (camera.empty() ? "" : " ") + camera;
+				info += " \xC2\xB7 " + camera;
+			}
+		}
+		const Rml::String hints =
+			"<span class=\"button a first\">A</span>caption<span class=\"button bumper\">Left Right</span>picture"
+			"<span class=\"button b\">B</span>back";
+		return "<div class=\"photo-name\">" + escape(slash ? slash + 1 : view.path) + "</div><div class=\"photo-info\">" +
+			escape(info.c_str()) + "</div><div class=\"photo-hints\">" + hints + "</div>";
+	}
+
+	// The open picture drawn: the one wanted, with those beside it, from the loader's thread, shown when it's made, the
+	// last one dimmed meanwhile; and its caption.
+	void ShowPhoto()
+	{
+		lm_photos_view view;
+		Rml::Element* layer = Get("photo-view");
+		Rml::Element* message = Get("photo-message");
+		Rml::Element* caption = Get("photo-caption");
+		if (!layer || !message || !caption || !photo)
+			return;
+		if (!lm_photos_view_get(app, &view)) {
+			SetText("photo-message", "No picture");
+			return;
+		}
+		if (view.version != photo_version) {
+			photo_version = view.version;
+			// The way it's going, from where the last change left it (the shorter way round).
+			if (view.count > 1 && photo_index != SIZE_MAX && view.index != photo_index) {
+				const size_t forward = (view.index + view.count - photo_index) % view.count;
+				photo_direction = forward <= view.count / 2 ? 1 : -1;
+			}
+			photo_index = view.index;
+			// This one, then those around it, nearest first and ahead first: made in that order, and kept while the
+			// loader's memory lasts, so going back and forth over a few is at once.
+			std::vector<std::string> want = { view.path };
+			// The whole folder, as the loader's memory takes it (a slideshow goes on through it): two ahead for each one
+			// behind, nearest first.
+			std::unordered_set<std::string> listed = { view.path };
+			const long span = (long)std::min<size_t>(view.count, 300);
+			for (long ahead = 1, behind = 1; ahead <= span || behind <= span;) {
+				for (int i = 0; i < 2 && ahead <= span; i++, ahead++)
+					if (const char* other = lm_photos_path(app, (long)view.index + ahead * photo_direction))
+						if (listed.insert(other).second)
+							want.push_back(other);
+				if (behind <= span) {
+					if (const char* other = lm_photos_path(app, (long)view.index - behind * photo_direction))
+						if (listed.insert(other).second)
+							want.push_back(other);
+					behind++;
+				}
+			}
+			photo->Want(want);
+		}
+		const Photo* made = photo->Find(view.path);
+		if (made && made->ok) {
+			if (photo_shown != view.path) {
+				const Rml::String old = photo_src;
+				photo_src = made->name;
+				photo_shown = view.path;
+				layer->SetProperty("decorator", "image(\"" + photo_src + "\" contain center center)");
+				if (!old.empty())
+					Rml::ReleaseTexture(PageFile(old));
+			}
+			layer->SetClass("loading", false);
+			SetText("photo-message", "");
+		} else if (made) {
+			if (photo_shown != view.path) {
+				layer->RemoveProperty("decorator");
+				if (!photo_src.empty())
+					Rml::ReleaseTexture(PageFile(photo_src));
+				photo_src.clear();
+				photo_shown = view.path;
+			}
+			layer->SetClass("loading", false);
+			SetText("photo-message", escape(("Can't open it: " + made->error).c_str()));
+		} else if (const Photo* preview = photo->FindPreview(view.path)) {
+			// Still being made: the small picture in its EXIF, a blur of it, until it is.
+			if (photo_preview != view.path) {
+				const Rml::String old = photo_src;
+				photo_src = preview->name;
+				photo_preview = view.path;
+				photo_shown.clear();
+				layer->SetProperty("decorator", "image(\"" + photo_src + "\" contain center center)");
+				if (!old.empty())
+					Rml::ReleaseTexture(PageFile(old));
+			}
+			layer->SetClass("loading", false);
+			SetText("photo-message", "");
+		} else {
+			// Still being made: the last picture stays, dimmed; with none, a word.
+			layer->SetClass("loading", !photo_src.empty());
+			SetText("photo-message", photo_src.empty() ? "Loading..." : "");
+		}
+		const Rml::String text = PhotoCaption(view, made);
+		if (text != photo_caption) {
+			photo_caption = text;
+			caption->SetInnerRML(text);
+		}
+		caption->SetClass("shown", view.caption != 0);
+	}
+
 	void Sync()
 	{
 		ShowTheme();
@@ -872,6 +1039,14 @@ struct Shell::State {
 		if (!top)
 			return;
 		const lm_page& page = *top;
+		const bool want_photo = page.kind == LM_PAGE_PHOTO;
+		if (want_photo != photo_active)
+			SetPhotoMode(want_photo);
+		if (want_photo) {
+			ShowPhoto();
+			ShowToasts();
+			return;
+		}
 		const bool want_covers = page.kind == LM_PAGE_GAMES && app->covers;
 		// Covers that may have changed are looked for again, the page remade as if new.
 		const bool new_art = app->art_version != art_version;
@@ -989,6 +1164,7 @@ Shell::~Shell()
 {
 	state->cache.reset();
 	state->pictures.reset();
+	state->photo.reset();
 }
 
 bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& app)
@@ -1005,6 +1181,8 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 	s.cache = std::make_unique<CoverCache>();
 	if (!s.cache->Open(base + "cache" + lm_sep + "covers" + lm_sep, base, base + "covers.db"))
 		s.cache.reset();
+	s.photo = std::make_unique<PhotoLoader>();
+	s.photo->Open();
 	s.pictures = std::make_unique<CoverCache>(400, 400, CoverCache::Shape::Fit, "lumen:picture/");
 	if (!s.pictures->Open(base + "cache" + lm_sep + "pictures" + lm_sep, base, ""))
 		s.pictures.reset();
@@ -1013,6 +1191,8 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 		if (s.cache && s.cache->Read(path, data))
 			return true;
 		if (s.pictures && s.pictures->Read(path, data))
+			return true;
+		if (s.photo && s.photo->Read(path, data))
 			return true;
 		unsigned title_id = 0;
 		char rest[8] = "";
@@ -1102,6 +1282,7 @@ void Shell::Shutdown()
 	// Its thread stopped.
 	s.cache.reset();
 	s.pictures.reset();
+	s.photo.reset();
 	s.initialised = false;
 	s.context = nullptr;
 	s.document = nullptr;

@@ -68,7 +68,7 @@ anyone on the LAN with the token can replace Lumen: remove `dev.txt` when you're
 Lumen writes `lumen.log` beside `lumen.xex`. Send it back after a run, and `lumen.db` too if the library looks wrong.
 Each step below gives what the log or the screen should show. Run 1 to 10 on the first start, then 11 and 12.
 
-1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.3.9 on xbox360, from game:\`,
+1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.4.4 on xbox360, from game:\`,
    `lua: Lua 5.4.7 ready`, the two `rml: font ui/fonts/LatoLatin-...` lines and `ui: RmlUi 6.3, 1280x720`.
    From the second start on, the games come from `lumen.db` at once (`library: <n> games from lumen.db`), and with Scan
    for games at start on, or the game folders changed, are scanned again in the background
@@ -238,6 +238,18 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
       `gave a wrong login`.
     - If a client connects but listings hang: active-mode clients need `getpeername`, and passive ones a port the
       system gives; send the `ftp:` lines and the client's own log.
+19. **Photos.** (docs/PHOTOS.md) Copy some pictures to `hdd:\Photos` (over FTP, or a USB drive's `\Photos`): some phone or
+    camera JPEGs of 5 to 12 megapixels, one held upright and one on its side, and a PNG. Menu > Photos lists them; A
+    opens one. The caption shows the name, its place, its size in pixels, the date and the camera; left and right (or
+    LB and RB) change picture.
+    - The log has a `photos: <path>: <w>x<h> shown at <w>x<h>, orientation <n> (read, decode, resize, turn ms)` line for
+      each picture made: **send them**, as they say what a 12 megapixel JPEG costs the console (stb_image has no vector
+      speed-up there). If a picture takes many seconds, say how big it was.
+    - A `slow frame: drawing took <n> ms` line with `lumen:photo/<n>` as the slowest image says what showing a picture
+      costs the main thread (the texture is converted pixel by pixel there): send it with the picture's size.
+    - A photo taken on its side shows upright. Hold right: the pictures should go by without the screen freezing.
+    - A picture from a USB drive: how long it takes to appear.
+    - A very big one (over 40 megapixels) says "can't show it: ... is bigger than it can show".
 
 ## Known gaps
 

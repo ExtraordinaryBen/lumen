@@ -39,6 +39,14 @@ endif()
 
 # SQLite as released, for lumen.db (src/core/lm_db.c), with its OS layer left out: src/core/lm_vfs.c is its file
 # layer on both platforms, on POSIX files without locks, as Lumen is the database's one user.
+# libwebp's decoder only (third_party/webp, BSD): WebP pictures for the photo viewer, the covers and plugins' pictures. The
+# SSE2 and SSE4.1 files hold nothing unless the compiler builds for them, so the console takes the plain C.
+file(GLOB WEBP_SOURCES third_party/webp/src/dec/*.c third_party/webp/src/dsp/*.c third_party/webp/src/utils/*.c)
+add_library(webpdec STATIC ${WEBP_SOURCES})
+target_include_directories(webpdec PUBLIC third_party/webp)
+target_compile_options(webpdec PRIVATE -w)
+set_target_properties(webpdec PROPERTIES C_STANDARD 99)
+
 add_library(sqlite STATIC third_party/sqlite/sqlite3.c)
 target_include_directories(sqlite SYSTEM PUBLIC third_party/sqlite)
 target_compile_definitions(sqlite PRIVATE SQLITE_OS_OTHER=1 SQLITE_THREADSAFE=0 SQLITE_TEMP_STORE=3 SQLITE_OMIT_WAL
@@ -91,12 +99,13 @@ set(RMLUI_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/rmlui EXCLUDE_FROM_ALL)
 
 # Lumen's UI on RmlUi (docs/UI.md), for every platform: the shell, the cover cache, the font engine, files and log.
-add_library(lumen_ui STATIC src/ui/shell.cpp src/ui/ui_covers.cpp src/ui/ui_font.cpp src/ui/ui_system.cpp)
+add_library(lumen_ui STATIC src/ui/shell.cpp src/ui/ui_covers.cpp src/ui/ui_font.cpp src/ui/ui_photos.cpp
+	src/ui/ui_system.cpp)
 target_include_directories(lumen_ui PUBLIC src/ui src/core include)
 target_include_directories(lumen_ui SYSTEM PUBLIC third_party/stb)
 # The cover cache's thread (src/ui/ui_covers.cpp); xsdk's pthreads on the console.
 find_package(Threads REQUIRED)
-target_link_libraries(lumen_ui PUBLIC rmlui_core sqlite Threads::Threads)
+target_link_libraries(lumen_ui PUBLIC rmlui_core sqlite webpdec Threads::Threads)
 set_target_properties(lumen_ui PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 target_compile_options(lumen_ui PRIVATE -Wall -Wextra -Werror)
 
@@ -108,7 +117,7 @@ set_target_properties(gameshare PROPERTIES C_STANDARD 11)
 target_compile_options(gameshare PRIVATE -Wall -Wextra -Werror)
 
 set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/core/lm_disc.c src/core/lm_editor.c
-	src/core/lm_cd.c src/core/lm_decoder.c src/core/lm_ftp.c src/core/lm_tags.c src/core/lm_dev.c src/core/lm_gameshare.c src/core/lm_music.c
+	src/core/lm_cd.c src/core/lm_decoder.c src/core/lm_exif.c src/core/lm_ftp.c src/core/lm_photos.c src/core/lm_tags.c src/core/lm_dev.c src/core/lm_gameshare.c src/core/lm_music.c
 	src/core/lm_native.c src/core/lm_player.c src/core/lm_visual.c src/core/lm_fileops.c src/core/lm_files.c
 	src/core/lm_folders.c src/core/lm_games.c src/core/lm_http.c src/core/lm_library.c src/core/lm_lua.c
 	src/core/lm_netgames.c src/core/lm_plugins.c src/core/lm_resolve.c src/core/lm_settings.c src/core/lm_stfs.c
@@ -132,7 +141,7 @@ if(XSDK)
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
 	# Writes lumen_shaders.h, with rml_vert and rml_frag, which render_xsdk.cpp includes.
 	xsdk_add_shaders(lumen src/xbox/rml.vert src/xbox/rml.frag src/xbox/rml_gradient.frag)
-	xsdk_add_xex(lumen TITLE_ID 0x4C4D0001 NAME "Lumen" VERSION 0.3.9.0)
+	xsdk_add_xex(lumen TITLE_ID 0x4C4D0001 NAME "Lumen" VERSION 0.4.4.0)
 	set(DIST ${CMAKE_BINARY_DIR}/dist/Lumen)
 	set(MAIN_BINARY $<TARGET_FILE_DIR:lumen>/lumen.xex)
 	set(MAIN_TARGET lumen)

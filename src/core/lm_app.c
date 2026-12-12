@@ -221,6 +221,7 @@ static void activate(lm_app *app, lm_page *page)
 			!lm_plugins_activate(app, page, &item) && !lm_system_activate(app, page, &item) &&
 			!lm_files_activate(app, page, &item) &&
 			!lm_editor_activate(app, page, &item) && !lm_music_activate(app, page, &item) &&
+			!lm_photos_activate(app, page, &item) &&
 			!lm_theme_activate(app, page, &item))
 			lm_folders_activate(app, page, &item);
 		break;
@@ -319,7 +320,7 @@ static void handle(lm_app *app, uint32_t pressed)
 	lm_page *page = lm_app_top(app);
 	if (page == NULL)
 		return;
-	if (lm_music_press(app, page, pressed) || lm_theme_press(app, page, pressed))
+	if (lm_music_press(app, page, pressed) || lm_theme_press(app, page, pressed) || lm_photos_press(app, page, pressed))
 		return;
 	pressed &= ~(uint32_t)lm_games_press(app, page, pressed);
 	const int games = page->kind == LM_PAGE_GAMES;
@@ -401,6 +402,8 @@ static void read_config(lm_app *app)
 		const char *value = trim(equals + 1);
 		if (strcmp(key, "music") == 0) {
 			lm_music_add_root(app, value);
+		} else if (strcmp(key, "photos") == 0) {
+			lm_photos_add_root(app, value);
 		} else if (strcmp(key, "scan") == 0) {
 			app->scan_set = 1;
 			if (*value && lm_library_add_root(&app->library, value) != 0)
@@ -445,6 +448,8 @@ int lm_app_init(lm_app *app, const char *base)
 		default_roots(app);
 	if (!app->music_set)
 		lm_music_default_roots(app);
+	if (!app->photos_set)
+		lm_photos_default_roots(app);
 	lm_games_load(app);
 	/* The main screen: what Settings' Main screen shows says, the favorites unless it says otherwise. */
 	lm_page *games = lm_app_push_page(app, "Favorites", 0);
@@ -741,6 +746,7 @@ void lm_app_free(lm_app *app)
 	app->net = NULL;
 	app->net_count = 0;
 	lm_music_free(app);
+	lm_photos_free(app);
 	if (app->lua)
 		lm_lua_close(app->lua);
 	app->lua = NULL;

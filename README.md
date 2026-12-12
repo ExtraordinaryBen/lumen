@@ -19,6 +19,7 @@ stylesheet. docs/ROADMAP.md has what comes next.
 | Bundled plugins | `plugins/` | [docs/PLUGINS.md](docs/PLUGINS.md) |
 | Music: albums from the music folders, and the player | `src/core/lm_music.c`, `lm_player.c`, `lm_decoder.c` | [docs/MUSIC.md](docs/MUSIC.md) |
 | Game Share: sharing games with the LAN's other consoles running Lumen | `src/gameshare/`, `src/core/lm_gameshare.c` | [docs/GAMESHARE.md](docs/GAMESHARE.md) |
+| Photos: pictures from the photo folders, full screen (a gallery and slideshow planned) | `src/core/lm_photos.c`, `lm_exif.c`, `src/ui/ui_photos.cpp` | [docs/PHOTOS.md](docs/PHOTOS.md) |
 | FTP server: the console's drives to an FTP client on the LAN | `src/core/lm_ftp.c` | [docs/FTP.md](docs/FTP.md) |
 | UI: the page, its look, the shell, font engine, renderers | `ui/`, `src/ui/`, `src/*/render_*` | [docs/UI.md](docs/UI.md) |
 | Themes: a first theme, the palette, gradients and bevels, recipes, contributing a look | `ui/` | [docs/THEMES.md](docs/THEMES.md) |

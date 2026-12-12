@@ -120,36 +120,6 @@ std::vector<unsigned char> resize(const std::vector<Rml::byte>& rgba, int source
 	return out;
 }
 
-// RGBA resized to width by height, each pixel the average of those it covers in the source, premultiplied, its
-// transparency kept.
-std::vector<unsigned char> resize_premultiplied(const std::vector<Rml::byte>& rgba, int source_width, int source_height,
-	int width, int height)
-{
-	std::vector<unsigned char> out((size_t)width * height * 4);
-	for (int y = 0; y < height; y++) {
-		const int y0 = (int)((int64_t)y * source_height / height);
-		const int y1 = std::max(y0 + 1, (int)((int64_t)(y + 1) * source_height / height));
-		for (int x = 0; x < width; x++) {
-			const int x0 = (int)((int64_t)x * source_width / width);
-			const int x1 = std::max(x0 + 1, (int)((int64_t)(x + 1) * source_width / width));
-			uint32_t sum[4] = { 0, 0, 0, 0 };
-			for (int sy = y0; sy < y1; sy++) {
-				const Rml::byte* p = &rgba[((size_t)sy * source_width + x0) * 4];
-				for (int sx = x0; sx < x1; sx++, p += 4) {
-					for (int c = 0; c < 3; c++)
-						sum[c] += (uint32_t)p[c] * p[3] / 255;
-					sum[3] += p[3];
-				}
-			}
-			const uint32_t count = (uint32_t)((y1 - y0) * (x1 - x0));
-			unsigned char* o = &out[((size_t)y * width + x) * 4];
-			for (int c = 0; c < 4; c++)
-				o[c] = (unsigned char)((sum[c] + count / 2) / count);
-		}
-	}
-	return out;
-}
-
 bool is_folder(const std::string& path)
 {
 	struct stat info;
@@ -377,7 +347,7 @@ void CoverCache::Make(Done& result) const
 		// Within width by height, its shape kept, never bigger than it is.
 		const double scale = std::min({ 1.0, (double)width / size.x, (double)height / size.y });
 		const int w = std::max(1, (int)(size.x * scale + 0.5)), h = std::max(1, (int)(size.y * scale + 0.5));
-		const std::vector<unsigned char> fitted = resize_premultiplied(rgba, size.x, size.y, w, h);
+		const std::vector<unsigned char> fitted = ui_resize_premultiplied(rgba, size.x, size.y, w, h);
 		result.resize_ms = ms_since(start);
 		texture.resize(UI_RGBA_HEADER + fitted.size());
 		ui_rgba_header(texture.data(), w, h);

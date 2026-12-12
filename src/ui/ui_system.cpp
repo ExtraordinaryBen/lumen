@@ -21,8 +21,10 @@ extern "C" {
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_TGA
 #define STBI_ONLY_BMP
+#define STBI_ONLY_GIF
 #define STBI_NO_STDIO
 #include "stb_image.h"
+#include "src/webp/decode.h"
 
 namespace lumen {
 
@@ -199,6 +201,19 @@ const unsigned char* rgba_pixels(const std::vector<unsigned char>& data, Rml::Ve
 	return data.data() + UI_RGBA_HEADER;
 }
 
+// The texels in data, when it is UI_ARGB_MAGIC's: its size and where they start.
+const unsigned char* argb_pixels(const std::vector<unsigned char>& data, Rml::Vector2i& size)
+{
+	if (data.size() < UI_RGBA_HEADER || memcmp(data.data(), UI_ARGB_MAGIC, sizeof UI_ARGB_MAGIC) != 0)
+		return nullptr;
+	const uint32_t width = le32(data.data() + 4), height = le32(data.data() + 8);
+	if (width == 0 || height == 0 || width > 4096 || height > 4096 ||
+		data.size() - UI_RGBA_HEADER < (size_t)width * height * 4)
+		return nullptr;
+	size = Rml::Vector2i((int)width, (int)height);
+	return data.data() + UI_RGBA_HEADER;
+}
+
 // Decoded and premultiplied, as RmlUi's renderers take it.
 bool decode_premultiplied(const Rml::String& path, const std::vector<unsigned char>& data, std::vector<Rml::byte>& pixels,
 	Rml::Vector2i& size)
@@ -221,17 +236,62 @@ bool decode_premultiplied(const Rml::String& path, const std::vector<unsigned ch
 bool ui_decode_rgba(const unsigned char* data, size_t bytes, std::vector<Rml::byte>& rgba, Rml::Vector2i& size,
 	std::string& error)
 {
+	Rml::Vector2i full;
+	return ui_decode_rgba_limit(data, bytes, 4096, 4096ull * 4096ull, 0, 0, false, rgba, size, full, error);
+}
+
+bool ui_decode_rgba_limit(const unsigned char* data, size_t bytes, int max_side, uint64_t max_pixels, int box_width,
+	int box_height, bool turned, std::vector<Rml::byte>& rgba, Rml::Vector2i& size, Rml::Vector2i& full,
+	std::string& error)
+{
 	int width = 0, height = 0, channels = 0;
+	// WebP, which stb_image has no part of: "RIFF", a size, "WEBP".
+	if (bytes >= 12 && memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WEBP", 4) == 0) {
+		WebPBitstreamFeatures features;
+		if (WebPGetFeatures(data, bytes, &features) != VP8_STATUS_OK) {
+			error = "not a WebP picture it can read";
+			return false;
+		}
+		if (features.has_animation) {
+			error = "an animated WebP isn't supported";
+			return false;
+		}
+		width = features.width;
+		height = features.height;
+		if (width > max_side || height > max_side || (uint64_t)width * (uint64_t)height > max_pixels) {
+			error = std::to_string(width) + "x" + std::to_string(height) + " is bigger than it can show";
+			return false;
+		}
+		uint8_t* pixels = WebPDecodeRGBA(data, bytes, &width, &height);
+		if (!pixels) {
+			error = "can't decode the WebP";
+			return false;
+		}
+		rgba.assign(pixels, pixels + (size_t)width * (size_t)height * 4);
+		WebPFree(pixels);
+		size = full = Rml::Vector2i(width, height);
+		return true;
+	}
 	// Before decoding, so a huge image fails here rather than in a malloc of hundreds of megabytes.
 	if (!stbi_info_from_memory(data, (int)bytes, &width, &height, &channels)) {
 		error = stbi_failure_reason();
 		return false;
 	}
-	if (width > 4096 || height > 4096) {
-		error = std::to_string(width) + "x" + std::to_string(height) + " is over 4096 on a side";
+	if (width > max_side || height > max_side || (uint64_t)width * (uint64_t)height > max_pixels) {
+		error = std::to_string(width) + "x" + std::to_string(height) + " is bigger than it can show";
 		return false;
 	}
-	unsigned char* pixels = stbi_load_from_memory(data, (int)bytes, &width, &height, &channels, 4);
+	full = Rml::Vector2i(width, height);
+	int shift = 0;
+	if (box_width > 0 && bytes > 2 && data[0] == 0xFF && data[1] == 0xD8) {
+		const int upright_w = turned ? height : width, upright_h = turned ? width : height;
+		const double scale = std::min({ 1.0, (double)box_width / upright_w, (double)box_height / upright_h });
+		const int need_w = std::max(1, (int)(upright_w * scale + 0.5)), need_h = std::max(1, (int)(upright_h * scale + 0.5));
+		while (shift < 3 && ((upright_w + (2 << shift) - 1) >> (shift + 1)) >= need_w &&
+			((upright_h + (2 << shift) - 1) >> (shift + 1)) >= need_h)
+			shift++;
+	}
+	unsigned char* pixels = stbi_load_jpeg_scaled_from_memory(data, (int)bytes, &width, &height, &channels, 4, shift);
 	if (!pixels) {
 		error = stbi_failure_reason();
 		return false;
@@ -242,10 +302,52 @@ bool ui_decode_rgba(const unsigned char* data, size_t bytes, std::vector<Rml::by
 	return true;
 }
 
+std::vector<unsigned char> ui_resize_premultiplied(const std::vector<Rml::byte>& rgba, int source_width, int source_height,
+	int width, int height)
+{
+	std::vector<unsigned char> out((size_t)width * height * 4);
+	for (int y = 0; y < height; y++) {
+		const int y0 = (int)((int64_t)y * source_height / height);
+		const int y1 = std::max(y0 + 1, (int)((int64_t)(y + 1) * source_height / height));
+		for (int x = 0; x < width; x++) {
+			const int x0 = (int)((int64_t)x * source_width / width);
+			const int x1 = std::max(x0 + 1, (int)((int64_t)(x + 1) * source_width / width));
+			uint32_t sum[4] = { 0, 0, 0, 0 };
+			for (int sy = y0; sy < y1; sy++) {
+				const Rml::byte* p = &rgba[((size_t)sy * source_width + x0) * 4];
+				for (int sx = x0; sx < x1; sx++, p += 4) {
+					if (p[3] == 255) {
+						// Opaque, as a photograph is: no division by 255 for each pixel.
+						sum[0] += p[0];
+						sum[1] += p[1];
+						sum[2] += p[2];
+						sum[3] += 255;
+					} else {
+						for (int c = 0; c < 3; c++)
+							sum[c] += (uint32_t)p[c] * p[3] / 255;
+						sum[3] += p[3];
+					}
+				}
+			}
+			const uint32_t count = (uint32_t)((y1 - y0) * (x1 - x0));
+			unsigned char* o = &out[((size_t)y * width + x) * 4];
+			for (int c = 0; c < 4; c++)
+				o[c] = (unsigned char)((sum[c] + count / 2) / count);
+		}
+	}
+	return out;
+}
+
 void ui_rgba_header(unsigned char* out, int width, int height)
 {
 	ui_dxt1_header(out, width, height);
 	memcpy(out, UI_RGBA_MAGIC, sizeof UI_RGBA_MAGIC);
+}
+
+void ui_argb_header(unsigned char* out, int width, int height)
+{
+	ui_dxt1_header(out, width, height);
+	memcpy(out, UI_ARGB_MAGIC, sizeof UI_ARGB_MAGIC);
 }
 
 void ui_dxt1_header(unsigned char* out, int width, int height)
@@ -336,6 +438,12 @@ bool ui_load_image_native(const Rml::String& path, UiImage& image)
 	if (const unsigned char* blocks = dxt1_blocks(data, image.size)) {
 		image.dxt1 = true;
 		image.data.assign(blocks, blocks + (size_t)image.size.x * image.size.y / 2);
+	} else if (argb_pixels(data, image.size)) {
+		// Moved, not copied: it's megabytes, and a copy is time the main thread hasn't got.
+		image.dxt1 = false;
+		image.argb = true;
+		data.erase(data.begin(), data.begin() + UI_RGBA_HEADER);
+		image.data = std::move(data);
 	} else if (const unsigned char* rgba = rgba_pixels(data, image.size)) {
 		image.dxt1 = false;
 		image.data.assign(rgba, rgba + (size_t)image.size.x * image.size.y * 4);

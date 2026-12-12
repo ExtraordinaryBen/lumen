@@ -17,6 +17,7 @@
 #include "lm_native.h"
 #include "lm_platform.h"
 #include "lm_resolve.h"
+#include "lm_exif.h"
 #include "lm_tags.h"
 #include "lm_xex.h"
 
@@ -183,6 +184,37 @@ static int c_tags(lua_State *L)
 	}
 	lua_pushboolean(L, tags.picture_bytes > 0);
 	lua_setfield(L, -2, "picture");
+	return 1;
+}
+
+/* exif(path): a JPEG's EXIF, { orientation, taken, make, model, width, height }, each there when the file says it; nil
+ * when it has none. */
+static int c_exif(lua_State *L)
+{
+	lm_exif exif;
+	if (lm_exif_read(luaL_checkstring(L, 1), &exif) != 0)
+		return 0;
+	lua_createtable(L, 0, 6);
+	lua_pushinteger(L, exif.orientation);
+	lua_setfield(L, -2, "orientation");
+	const struct {
+		const char *key;
+		const char *value;
+	} texts[] = { { "taken", exif.taken }, { "make", exif.make }, { "model", exif.model } };
+	for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
+		if (texts[i].value[0]) {
+			lua_pushstring(L, texts[i].value);
+			lua_setfield(L, -2, texts[i].key);
+		}
+	}
+	if (exif.width) {
+		lua_pushinteger(L, exif.width);
+		lua_setfield(L, -2, "width");
+	}
+	if (exif.height) {
+		lua_pushinteger(L, exif.height);
+		lua_setfield(L, -2, "height");
+	}
 	return 1;
 }
 
@@ -891,6 +923,7 @@ static const luaL_Reg primitives[] = {
 	{ "address", c_address },
 	{ "games", c_games },
 	{ "tags", c_tags },
+	{ "exif", c_exif },
 	{ "network", c_network },
 	{ "title", c_title },
 	{ "set_title", c_set_title },

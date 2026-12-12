@@ -331,7 +331,9 @@ Rml::TextureHandle RenderXsdk::LoadTexture(Rml::Vector2i& texture_dimensions, co
 		return 0;
 	texture_dimensions = image.size;
 	const auto start = std::chrono::steady_clock::now();
-	const Rml::TextureHandle texture = image.dxt1 ? GenerateDxt1(image) : GenerateTexture(image.data, image.size);
+	const Rml::TextureHandle texture = image.dxt1 ? GenerateDxt1(image)
+		: image.argb                              ? GenerateArgb(image)
+												  : GenerateTexture(image.data, image.size);
 	ui_image_uploaded(source, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 	return texture;
 }
@@ -352,6 +354,25 @@ Rml::TextureHandle RenderXsdk::GenerateDxt1(const UiImage& image)
 	for (size_t i = 0; i < words.size(); i++)
 		words[i] = (uint16_t)(image.data[i * 2] | image.data[i * 2 + 1] << 8);
 	xsdk_texture_upload(&texture->texture, 0, words.data(), (uint32_t)image.size.x / 4 * 8);
+	xsdk_gpu_invalidate(texture->texture.address, texture->texture.size_bytes);
+	texture->bytes = texture->texture.size_bytes;
+	texture_count++;
+	texture_bytes += texture->bytes;
+	return reinterpret_cast<Rml::TextureHandle>(texture);
+}
+
+// A picture made ready by another thread: its texels as the texture holds them, uploaded as they are.
+Rml::TextureHandle RenderXsdk::GenerateArgb(const UiImage& image)
+{
+	auto* texture = new Texture();
+	const NTSTATUS status =
+		xsdk_texture_create(&texture->texture, XSDK_FORMAT_A8R8G8B8, (uint32_t)image.size.x, (uint32_t)image.size.y, 1, true);
+	if (!NT_SUCCESS(status)) {
+		lm_log("render: a %dx%d texture failed: 0x%08X", image.size.x, image.size.y, (unsigned)status);
+		delete texture;
+		return 0;
+	}
+	xsdk_texture_upload(&texture->texture, 0, image.data.data(), (uint32_t)image.size.x * 4);
 	xsdk_gpu_invalidate(texture->texture.address, texture->texture.size_bytes);
 	texture->bytes = texture->texture.size_bytes;
 	texture_count++;

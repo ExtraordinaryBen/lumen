@@ -76,6 +76,7 @@ private:
 	void UseGradient(bool gradient);
 	void FreeTexture(Texture* texture);
 	Rml::TextureHandle GenerateDxt1(const UiImage& image);
+	Rml::TextureHandle GenerateArgb(const UiImage& image);
 
 	uint32_t width = 0, height = 0;
 	XsdkShader vertex_shader = {};

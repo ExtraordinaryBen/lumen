@@ -51,6 +51,8 @@ bool ui_load_image(const Rml::String& path, std::vector<Rml::byte>& pixels, Rml:
 // An image as a renderer that samples DXT1 takes it: DXT1 blocks as a .dds file holds them, or premultiplied RGBA.
 struct UiImage {
 	bool dxt1 = false;
+	// data is texels of 0xAARRGGBB, premultiplied, as the console's A8R8G8B8 texture holds them (UI_ARGB_MAGIC below).
+	bool argb = false;
 	std::vector<Rml::byte> data;
 	Rml::Vector2i size;
 };
@@ -86,11 +88,28 @@ void ui_dxt1_to_rgba(const unsigned char* blocks, int width, int height, std::ve
 constexpr char UI_RGBA_MAGIC[4] = { 'L', 'M', 'R', '1' };
 constexpr size_t UI_RGBA_HEADER = 12;
 void ui_rgba_header(unsigned char* out, int width, int height);
+// An image made ready for the console's texture, by a thread that isn't the main one (the photo viewer's): UI_ARGB_MAGIC,
+// the same header, then width by height 32-bit texels of 0xAARRGGBB, premultiplied, as the CPU holds them.
+constexpr char UI_ARGB_MAGIC[4] = { 'L', 'M', 'A', '1' };
+void ui_argb_header(unsigned char* out, int width, int height);
 
 // An image file's bytes as straight (not premultiplied) RGBA, for the cover cache's thread: it touches nothing of
 // RmlUi's. false with why in error.
 bool ui_decode_rgba(const unsigned char* data, size_t bytes, std::vector<Rml::byte>& rgba, Rml::Vector2i& size,
 	std::string& error);
+// The same for pictures bigger than a cover: up to max_side pixels on a side and max_pixels in all (the check is made
+// before the pixels are, so a huge one fails here rather than in a malloc of hundreds of megabytes).
+// A JPEG is decoded smaller when the picture will be shown no bigger than box_width by box_height (upright; a quarter
+// turn, turned, swaps its width and height): by 1/2, 1/4 or 1/8, the most that leaves it at least as big as it will be
+// shown, which is much quicker than decoding all of it and loses nothing that shows. 0 for box_width: decode it all.
+// full is the picture's own size, and size what was decoded.
+bool ui_decode_rgba_limit(const unsigned char* data, size_t bytes, int max_side, uint64_t max_pixels, int box_width,
+	int box_height, bool turned, std::vector<Rml::byte>& rgba, Rml::Vector2i& size, Rml::Vector2i& full,
+	std::string& error);
+// RGBA with straight alpha resized to width by height, each pixel the average of those it covers in the source, and
+// premultiplied. For the covers' and the photos' thread: it touches nothing of RmlUi's.
+std::vector<unsigned char> ui_resize_premultiplied(const std::vector<Rml::byte>& rgba, int source_width, int source_height,
+	int width, int height);
 
 // A gradient decorator as RmlUi's CompileShader gives it ("linear-gradient", "radial-gradient", "conic-gradient", and
 // their repeating forms), for the renderers: evaluated at a draw's texture coordinate, which RmlUi sets to the point in

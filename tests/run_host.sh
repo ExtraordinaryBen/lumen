@@ -1440,6 +1440,103 @@ runpd start pick:Plugins pick:"Manage plugins" pick:"Reload plugins" screen
 check "Reload plugins loads them again from their files, and says so" bash -c "grep -qF 'plugins: reloading' '$WORK/out' && grep -qF '[e_store] loads 7' '$WORK/out' && grep -qF 'notify: Plugins reloaded: 2' '$WORK/out'"
 check "the Plugins page is filled again after, without RmlUi's complaints" bash -c "grep -qE '^\|> Reload plugins +2 plugins' '$WORK/out' && ! grep -qE 'rml: (warning|error)' '$WORK/out'"
 
+# The photo viewer (docs/PHOTOS.md): Menu > Photos lists the pictures in the photo folders; A opens one full screen, turned
+# upright by its EXIF orientation, with a caption; left and right change picture; A on a picture in Files opens it too.
+# The pictures are made by tests/photo_make.py, which needs Pillow.
+if python3 -c "import PIL" 2>/dev/null; then
+PH="$WORK/photos_base"
+PHP="$WORK/photo_pics"
+python3 "$(dirname "$0")/photo_make.py" "$PHP" >"$WORK/photo_make.out" 2>&1
+check "the test pictures are made, each EXIF orientation right by Pillow's own turn" bash -c "grep -qx ok '$WORK/photo_make.out'"
+mkdir -p "$PH/photos/Turned" "$PH/photos/Sizes" "$PH/photos/Natural"
+cp -r "$DIST/lib" "$DIST/ui" "$PH/"
+cp "$PHP"/o?.jpg "$PH/photos/Turned/"
+cp "$PHP"/big.jpg "$PHP"/huge.jpg "$PHP"/empty.jpg "$PHP"/broken.jpg "$PHP"/text.png "$PH/photos/Sizes/"
+cp "$PHP/o1.jpg" "$PH/photos/Sizes/ok.jpg"
+cp "$PHP/thumb.jpg" "$PH/photos/Sizes/thumb.jpg"
+cp "$PHP/pic.webp" "$PHP/pic.gif" "$PH/photos/Sizes/"
+for name in img_2 IMG_10 img_9; do cp "$PHP/o1.jpg" "$PH/photos/Natural/$name.jpg"; done
+echo "not a picture's name" >"$PH/photos/Natural/notes.txt"
+runph() { HOST_BASE="$PH" runlib_base "$@"; }
+# The names of the rows on the last screen printed, in order.
+list_names() { grep -E '^\|[> ] ' "$WORK/out" | sed 's/^|[> ] //' | awk '{print $1}' | tr '\n' ' '; }
+# The red of the nth "pixel" line.
+pixel_red() { local v; v=$(grep '^pixel' "$WORK/out" | sed -n "${1}p" | sed 's/.*= //'); echo $((16#${v:2:2})); }
+
+runph start pick:Photos screen
+check "Photos lists the pictures in the photo folders, by folder and in order as people count" test "$(list_names)" = "img_2.jpg img_9.jpg IMG_10.jpg big.jpg broken.jpg empty.jpg huge.jpg ok.jpg pic.gif pic.webp text.png thumb.jpg o1.jpg o2.jpg o3.jpg o4.jpg o5.jpg o6.jpg o7.jpg o8.jpg "
+check "a file that isn't a picture isn't listed, and each row says its folder and size" bash -c "! grep -qF notes.txt '$WORK/out' && grep -qE '^\\|> img_2.jpg +Natural · [0-9]+ KB' '$WORK/out'"
+
+# Each of EXIF's eight orientations is turned upright: red, green, blue and yellow where the base picture has them.
+steps=""
+for n in 1 2 3 4 5 6 7 8; do
+	steps="$steps pick:o$n.jpg real:700 pixel:400,150 pixel:880,150 pixel:400,440 pixel:880,440 b"
+done
+runph start pick:Photos $steps
+check "every EXIF orientation is turned upright" bash -c "python3 '$(dirname "$0")/photo_pixels.py' '$WORK/out' 8 | grep -qx 'ok 8'"
+check "the log says how each was made" bash -c "grep -qE 'o6.jpg: 800x600 shown at 800x600, orientation 6 \\(decoded at 600x800; read' '$WORK/out'"
+check "and the viewer leaves nothing behind" has "left over: 0 geometries, 0 textures"
+
+# The caption: shown after a change, put away by A and brought back by A, and gone by itself after a few seconds.
+runph start pick:Photos pick:o1.jpg real:700 pixel:880,700 a wait:600 pixel:880,700 a wait:600 pixel:880,700 wait:6000 pixel:880,700
+check "the caption shows over the bottom of the picture" test "$(pixel_red 1)" -lt 200
+check "A puts it away" test "$(pixel_red 2)" -gt 240
+check "A brings it back" test "$(pixel_red 3)" -lt 200
+check "and it goes by itself after five seconds" test "$(pixel_red 4)" -gt 240
+
+# Left and right: the next and the one before, round at the ends.
+runph start pick:Photos pick:img_2.jpg right right left left left real:300
+check "right is the next picture, and the log says which" bash -c "grep -qE 'img_9.jpg, 2 of 20' '$WORK/out' && grep -qE 'IMG_10.jpg, 3 of 20' '$WORK/out'"
+check "left goes back, and from the first round to the last" bash -c "grep -qE 'img_2.jpg, 1 of 20' '$WORK/out' && grep -qE 'o8.jpg, 20 of 20' '$WORK/out'"
+runph start pick:Photos pick:img_2.jpg lb rb rb real:300
+check "LB and RB change picture too" bash -c "grep -qE 'o8.jpg, 20 of 20' '$WORK/out' && grep -qE 'img_2.jpg, 1 of 20' '$WORK/out' && grep -qE 'img_9.jpg, 2 of 20' '$WORK/out'"
+
+# Pictures already made are kept, so going back and forth over a few makes none again; two threads make the next ones.
+runph start pick:Photos pick:o1.jpg pixel:1,1 real:1500 right pixel:1,1 real:200 right pixel:1,1 real:200 left pixel:1,1 real:200 left pixel:1,1 real:200 left pixel:1,1 real:200 right pixel:1,1 real:200
+check "going back and forth makes each picture once" bash -c "[ \"\$(grep -c 'o[1-8].jpg: .*shown at' '$WORK/out')\" -ge 8 ] && [ \"\$(grep -c 'o2.jpg: .*shown at' '$WORK/out')\" = 1 ] && [ \"\$(grep -c 'o1.jpg: .*shown at' '$WORK/out')\" = 1 ] && [ \"\$(grep -c 'o8.jpg: .*shown at' '$WORK/out')\" = 1 ]"
+runph start pick:Photos pick:o1.jpg pixel:1,1 real:1200 pixel:400,150 b pick:o1.jpg pixel:1,1 real:1200 pixel:1,1
+check "leaving the viewer lets them go, so opening one again makes it again" bash -c "[ \"\$(grep -c 'o1.jpg: .*shown at' '$WORK/out')\" = 2 ]"
+
+# A on a picture in Files opens the viewer on the pictures beside it.
+runph start pick:Files pick:"$PH" pick:photos pick:Turned pick:o3.jpg real:700 screen
+check "A on a picture in Files opens it, among those in its folder" has "o3.jpg, 3 of 8"
+runph start pick:Files pick:"$PH" pick:photos pick:Natural pick:img_9.jpg real:500
+check "and only those that are pictures" has "img_9.jpg, 2 of 3"
+
+# WebP and GIF: the four colours, and what each says in the log.
+runph start pick:Photos pick:pic.webp pixel:1,1 real:800 pixel:400,150 pixel:880,150 pixel:400,440 pixel:880,440 b pick:pic.gif pixel:1,1 real:800 pixel:400,150 pixel:880,150 pixel:400,440 pixel:880,440
+check "a WebP and a GIF are shown, each with the four colours in place" bash -c "grep -qE 'pic.webp: 800x600 shown at 800x600' '$WORK/out' && grep -qE 'pic.gif: 400x300 shown at 400x300' '$WORK/out' && python3 '$(dirname "$0")/photo_pixels.py' '$WORK/out' 2 | grep -qx 'ok 2'"
+
+# A picture with a preview in its EXIF shows it at once, until the picture itself is made.
+runph start pick:Photos pick:thumb.jpg pixel:1,1 real:1500 pixel:1,1
+check "a JPEG's EXIF preview is made first, then the picture" bash -c "grep -qE 'thumb.jpg: preview 80x60 from its EXIF' '$WORK/out' && grep -qE 'thumb.jpg: 800x600 shown at 800x600' '$WORK/out'"
+check "and a picture without one makes none" bash -c "! grep -q 'o1.jpg: preview' '$WORK/out'"
+
+# Big pictures, and ones it can't show.
+runph start pick:Photos pick:big.jpg real:6000 pixel:400,150 pixel:880,150 pixel:400,440 pixel:880,440
+check "a 24 megapixel picture is made to fit, its shape kept, decoded at half size as that's still bigger than shown" bash -c "grep -qE 'big.jpg: 6000x4000 shown at 1620x1080, orientation 1 \\(decoded at 3000x2000' '$WORK/out' && python3 '$(dirname "$0")/photo_pixels.py' '$WORK/out' 1 | grep -qx 'ok 1'"
+runph start pick:Photos pick:huge.jpg real:2500 pixel:1,1
+check "one over 40 megapixels says it's too big" has "huge.jpg: can't show it: 8000x6000 is bigger than it can show"
+runph start pick:Photos pick:empty.jpg real:1500 pixel:1,1
+check "an empty file says it can't be read" has "empty.jpg: can't read the file"
+runph start pick:Photos pick:broken.jpg real:1500 pixel:1,1 b pick:text.png real:1500 pixel:1,1
+check "a broken JPEG and a file that isn't a picture are said not to be shown" bash -c "grep -qF 'broken.jpg: can'\\''t show it' '$WORK/out' && grep -qF 'text.png: can'\\''t show it' '$WORK/out'"
+check "none of those fail the sanitizers" bash -c "! grep -qE 'runtime error:|AddressSanitizer|LeakSanitizer' '$WORK/out'"
+
+# What plugins can read: lumen.exif.
+runph --lua "local e = lumen.exif('$PH/photos/Turned/o6.jpg') lumen.log('exif', e.orientation, e.taken, e.make, e.model)
+lumen.log('none', tostring((lumen.exif('$PH/photos/Sizes/text.png'))))"
+check "lumen.exif gives a JPEG's orientation, date and camera, and nil for a file without" bash -c "grep -qF 'exif 6 2026-12-10 21:35:06 TestCam Model 9' '$WORK/out' && grep -qF 'none nil' '$WORK/out'"
+
+# With none in the photo folders, the page says where they go.
+printf 'photos = %s/nothing here\n' "$PH" >"$PH/lumen.ini"
+runph start pick:Photos screen
+check "with no pictures, the page says where to put them" has "No pictures: JPEG, PNG, GIF, WebP, BMP and TGA files go in $PH/nothing here"
+rm -f "$PH/lumen.ini"
+else
+	echo "SKIP: the photo viewer's tests need Pillow (python3 -m pip install pillow) to make their pictures"
+fi
+
 # The triggers scroll by how far down they are (lt:<n> and rt:<n>, of 255, held until said otherwise): a light tap is one
 # item, held a little longer goes on, slowly when it's light and quickly when it's far down.
 TR="$WORK/triggers"

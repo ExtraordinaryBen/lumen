@@ -205,6 +205,7 @@ static void fill_menu(lm_app *app, lm_page *page)
 	snprintf(text, sizeof text, "%u game%s", (unsigned)app->library.count, app->library.count == 1 ? "" : "s");
 	lm_page_add(page, "Games", text, LM_ACT_AREA, PAGE_GAMES);
 	lm_page_add(page, "Music", "Back on the games", LM_ACT_MUSIC, 0);
+	lm_page_add(page, "Photos", "", LM_ACT_PHOTOS, 0);
 	lm_page_add(page, "Game Share", SETTINGS[LM_SET_GAMESHARE].labels[app->settings[LM_SET_GAMESHARE]], LM_ACT_AREA,
 		PAGE_GAMESHARE);
 	lm_page_add(page, "Files", "", LM_ACT_FILES, 0);

@@ -11,6 +11,7 @@ local lumen = {
 	address = C.address,
 	games = C.games,
 	tags = C.tags,
+	exif = C.exif,
 	network = C.network,
 	title = C.title,
 	set_title = C.set_title,
