@@ -1,125 +1,125 @@
-#include "ags_node.h"
-#include "ags_isvr.h"
-#include "ags_api.h"
-#include "ags_http.h"
-#include "ags_json.h"
-#include "ags_manifest.h"
-#include "ags_port.h"
-#include "ags_sha256.h"
-#include "ags_transfer.h"
-#include "ags_wire.h"
+#include "lgs_node.h"
+#include "lgs_isvr.h"
+#include "lgs_api.h"
+#include "lgs_http.h"
+#include "lgs_json.h"
+#include "lgs_manifest.h"
+#include "lgs_port.h"
+#include "lgs_sha256.h"
+#include "lgs_transfer.h"
+#include "lgs_wire.h"
 
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define AGS_MAX_CONNS 32
-#define AGS_MAX_LOCAL 256
-#define AGS_MAX_SEEDS AGS_NODE_MAX_SEEDS
-#define AGS_ANNOUNCE_MS 5000u
-#define AGS_SEARCH_MS 2000u
-#define AGS_TIMEOUT_CHECK_MS 500u
-#define AGS_MAX_HTTP 8
-#define AGS_HTTP_TIMEOUT_MS 5000u
-#define AGS_RATE_MS 1000u
+#define LGS_MAX_CONNS 32
+#define LGS_MAX_LOCAL 256
+#define LGS_MAX_SEEDS LGS_NODE_MAX_SEEDS
+#define LGS_ANNOUNCE_MS 5000u
+#define LGS_SEARCH_MS 2000u
+#define LGS_TIMEOUT_CHECK_MS 500u
+#define LGS_MAX_HTTP 8
+#define LGS_HTTP_TIMEOUT_MS 5000u
+#define LGS_RATE_MS 1000u
 /* Covers: how often a console is asked for some, how many at a time, how long one none of them had waits to be
  * asked again (another console is asked meanwhile), how long a covers connection may take, and misses remembered. */
-#define AGS_COVER_EVERY_MS 10000u
-#define AGS_COVERS_PER_ASK 8u
-#define AGS_COVER_RETRY_MS 180000u
-#define AGS_COVER_CONN_MS 20000u
-#define AGS_MAX_COVER_MISSES 512u
+#define LGS_COVER_EVERY_MS 10000u
+#define LGS_COVERS_PER_ASK 8u
+#define LGS_COVER_RETRY_MS 180000u
+#define LGS_COVER_CONN_MS 20000u
+#define LGS_MAX_COVER_MISSES 512u
 /* How often what's come of a download is noted, for carrying on after the node's end; and how long a download no
  * console shares is looked for before one waiting that a console does share goes first. */
-#define AGS_PROGRESS_MS 2000u
-#define AGS_ROTATE_MS 20000u
-/* The progress note: "AGSP", its version, the game's id, its size, chunk size and chunk count, then a bit a chunk. */
-#define AGS_PROGRESS_MAGIC "AGSP"
-#define AGS_PROGRESS_VERSION 1u
-#define AGS_PROGRESS_FIXED 40u
+#define LGS_PROGRESS_MS 2000u
+#define LGS_ROTATE_MS 20000u
+/* The progress note: "LGSP", its version, the game's id, its size, chunk size and chunk count, then a bit a chunk. */
+#define LGS_PROGRESS_MAGIC "LGSP"
+#define LGS_PROGRESS_VERSION 1u
+#define LGS_PROGRESS_FIXED 40u
 
 /* A client downloads; a covers connection asks a console for covers, a few at a time, and closes once answered. */
-enum conn_role { AGS_ROLE_SERVER, AGS_ROLE_CLIENT, AGS_ROLE_COVERS };
-enum conn_state { AGS_CONN_ACTIVE, AGS_CONN_CONNECTING };
+enum conn_role { LGS_ROLE_SERVER, LGS_ROLE_CLIENT, LGS_ROLE_COVERS };
+enum conn_state { LGS_CONN_ACTIVE, LGS_CONN_CONNECTING };
 enum dl_state {
-    AGS_DL_IDLE,
-    AGS_DL_SEARCHING,
-    AGS_DL_ACTIVE,
-    AGS_DL_VERIFYING,
-    AGS_DL_DONE,
-    AGS_DL_FAILED
+    LGS_DL_IDLE,
+    LGS_DL_SEARCHING,
+    LGS_DL_ACTIVE,
+    LGS_DL_VERIFYING,
+    LGS_DL_DONE,
+    LGS_DL_FAILED
 };
 
 typedef struct {
-    ags_sock sock;
+    lgs_sock sock;
     int role;
     int state;
     uint64_t peer_id;
     int source;
     int manifest_ok;
     int have_ok;
-    uint8_t hdr[AGS_HEADER_LEN];
+    uint8_t hdr[LGS_HEADER_LEN];
     size_t hdr_got;
     uint8_t *body;
     size_t body_got;
     size_t body_cap;
     /* A covers connection's titles asked for, how many answered, and when it opened. */
-    uint32_t covers[AGS_COVERS_PER_ASK];
+    uint32_t covers[LGS_COVERS_PER_ASK];
     uint32_t covers_count;
     uint32_t covers_answered;
     uint32_t started_ms;
-} ags_conn;
+} lgs_conn;
 
 typedef struct {
-    ags_sock sock;
+    lgs_sock sock;
     uint32_t start_ms;
-    char in[AGS_HTTP_MAX_REQUEST];
+    char in[LGS_HTTP_MAX_REQUEST];
     size_t in_len;
     char *out;
     size_t out_len;
     size_t out_off;
-} ags_http_conn;
+} lgs_http_conn;
 
 /* A shared game: the files under dir (a folder game) or under one <title ID>/<type> folder in dir (content packages,
- * AGS_GAME_CONTENT), whose paths relative to dir, in manifest order, form the byte stream. */
+ * LGS_GAME_CONTENT), whose paths relative to dir, in manifest order, form the byte stream. */
 typedef struct {
-    ags_game rec;
-    ags_manifest manifest;
-    char dir[AGS_PATH_CAP];
-    /* The folder in dir its files are under, "" for all of dir; and its files' stamp (ags_known_game). */
-    char start[AGS_MAX_PATH + 1u];
-    uint8_t stamp[AGS_GAME_ID_LEN];
-} ags_local;
+    lgs_game rec;
+    lgs_manifest manifest;
+    char dir[LGS_PATH_CAP];
+    /* The folder in dir its files are under, "" for all of dir; and its files' stamp (lgs_known_game). */
+    char start[LGS_MAX_PATH + 1u];
+    uint8_t stamp[LGS_GAME_ID_LEN];
+} lgs_local;
 
-struct ags_node {
+struct lgs_node {
     uint64_t id;
     uint32_t seq;
-    char name[AGS_NAME_LEN];
-    char share[AGS_PATH_CAP];
-    char share_display[AGS_PATH_CAP];
+    char name[LGS_NAME_LEN];
+    char share[LGS_PATH_CAP];
+    char share_display[LGS_PATH_CAP];
     /* Where content packages are downloaded to: the config's, or the share. */
-    char content[AGS_PATH_CAP];
+    char content[LGS_PATH_CAP];
     /* Every folder shared, each once: the share, the content folder, then the config's others. */
-    char folders[AGS_NODE_MAX_FOLDERS][AGS_PATH_CAP];
+    char folders[LGS_NODE_MAX_FOLDERS][LGS_PATH_CAP];
     size_t folder_count;
-    ags_title_fn title_fn;
+    lgs_title_fn title_fn;
     void *title_ctx;
-    ags_stop_fn stop_fn;
+    lgs_stop_fn stop_fn;
     void *stop_ctx;
     /* Ids from an earlier run, and who keeps them; how many ids the last scan worked out, and how many it kept. */
-    ags_known_game *kept;
+    lgs_known_game *kept;
     size_t kept_count;
-    ags_scanned_fn scanned_fn;
+    lgs_scanned_fn scanned_fn;
     void *scanned_ctx;
     size_t ids_worked;
     size_t ids_kept;
     /* Covers: their folder, empty for none; titles none of the asked consoles had, and when to ask again; when to
      * ask next, which console next, and how many have come. */
-    char covers_dir[AGS_PATH_CAP];
+    char covers_dir[LGS_PATH_CAP];
     struct {
         uint32_t title_id;
         uint32_t retry_ms;
-    } cover_misses[AGS_MAX_COVER_MISSES];
+    } cover_misses[LGS_MAX_COVER_MISSES];
     size_t cover_miss_count;
     uint32_t next_cover;
     size_t cover_peer;
@@ -128,7 +128,7 @@ struct ags_node {
      * unchanged again. */
     unsigned rescan_ms;
     uint32_t next_rescan;
-    ags_local *pending[AGS_MAX_LOCAL];
+    lgs_local *pending[LGS_MAX_LOCAL];
     size_t pending_count;
     uint32_t http_ip;
     /* The API is meant for this machine alone but listens on every address, as the 360 can't bind 127.0.0.1
@@ -137,43 +137,43 @@ struct ags_node {
     uint16_t udp_port;
     uint16_t tcp_port;
     uint32_t broadcast;
-    ags_seed seeds[AGS_MAX_SEEDS];
+    lgs_seed seeds[LGS_MAX_SEEDS];
     size_t seed_count;
     uint16_t http_port;
     unsigned throttle_ms;
-    ags_sock udp;
-    ags_sock listener;
-    ags_sock http_sock;
+    lgs_sock udp;
+    lgs_sock listener;
+    lgs_sock http_sock;
     uint16_t isvr_port;
-    ags_isvr *isvr;
-    ags_peer_table peers;
-    ags_local *local[AGS_MAX_LOCAL];
+    lgs_isvr *isvr;
+    lgs_peer_table peers;
+    lgs_local *local[LGS_MAX_LOCAL];
     size_t local_count;
     int dl_state;
-    uint8_t want_id[AGS_GAME_ID_LEN];
-    ags_game want;
-    ags_manifest dl_manifest;
+    uint8_t want_id[LGS_GAME_ID_LEN];
+    lgs_game want;
+    lgs_manifest dl_manifest;
     int dl_have_manifest;
-    char dl_dir[AGS_PATH_CAP];
-    char dl_path[AGS_PATH_CAP];
+    char dl_dir[LGS_PATH_CAP];
+    char dl_path[LGS_PATH_CAP];
     char dl_error[128];
     uint64_t dl_received;
     uint64_t dl_rate;
     uint64_t rate_mark_bytes;
     uint32_t rate_mark_ms;
-    ags_transfer xfer;
+    lgs_transfer xfer;
     /* When what's come is noted next, and how many chunks had come when it last was. */
     uint32_t next_progress;
     uint32_t progress_done;
     /* Downloads waiting their turn, and who keeps them; when the download running started looking for consoles. */
-    ags_queued queue[AGS_NODE_MAX_QUEUE];
+    lgs_queued queue[LGS_NODE_MAX_QUEUE];
     size_t queue_count;
-    ags_queue_fn queue_fn;
+    lgs_queue_fn queue_fn;
     void *queue_ctx;
     uint32_t search_since;
     uint16_t sources_used;
-    ags_conn *conns[AGS_MAX_CONNS];
-    ags_http_conn *http[AGS_MAX_HTTP];
+    lgs_conn *conns[LGS_MAX_CONNS];
+    lgs_http_conn *http[LGS_MAX_HTTP];
     uint32_t next_announce;
     uint32_t next_search;
     uint32_t next_timeout_check;
@@ -181,12 +181,12 @@ struct ags_node {
 
 typedef struct {
     const char *dir;
-    const ags_manifest *m;
+    const lgs_manifest *m;
 } dir_ctx;
 
-static void dl_fail(ags_node *app);
-static int dl_busy(const ags_node *app);
-static void report_queue(ags_node *app);
+static void dl_fail(lgs_node *app);
+static int dl_busy(const lgs_node *app);
+static void report_queue(lgs_node *app);
 
 static uint64_t make_id(const char *name)
 {
@@ -197,35 +197,35 @@ static uint64_t make_id(const char *name)
         v *= 1099511628211ULL;
     }
     v ^= (uint64_t)(uintptr_t)&v << 32;   /* stack address differs per process */
-    v ^= (uint64_t)ags_plat_now_ms();
+    v ^= (uint64_t)lgs_plat_now_ms();
     return v == 0u ? 1u : v;
 }
 
 /* ---- files ---- */
 
 /* Reads or writes `len` bytes of a game's byte stream, crossing file boundaries. */
-static int span_io(const char *dir, const ags_manifest *m, uint64_t offset,
+static int span_io(const char *dir, const lgs_manifest *m, uint64_t offset,
                    uint8_t *buf, size_t len, int writing)
 {
     while (len > 0u) {
-        char path[AGS_PATH_CAP];
+        char path[LGS_PATH_CAP];
         size_t index;
         uint64_t foff;
         size_t n;
-        ags_fh f;
+        lgs_fh f;
         int rc;
 
-        if (ags_manifest_locate(m, offset, &index, &foff) != 0 ||
-            ags_path_join(path, sizeof(path), dir, ags_manifest_path(m, index)) != 0) {
+        if (lgs_manifest_locate(m, offset, &index, &foff) != 0 ||
+            lgs_path_join(path, sizeof(path), dir, lgs_manifest_path(m, index)) != 0) {
             return -1;
         }
         n = m->files[index].size - foff < len ? (size_t)(m->files[index].size - foff) : len;
-        f = ags_file_open(path, writing ? AGS_OPEN_WRITE : AGS_OPEN_READ);
-        if (f == AGS_FH_NONE) {
+        f = lgs_file_open(path, writing ? LGS_OPEN_WRITE : LGS_OPEN_READ);
+        if (f == LGS_FH_NONE) {
             return -1;
         }
-        rc = writing ? ags_file_write_at(f, buf, n, foff) : ags_file_read_at(f, buf, n, foff);
-        ags_file_close(f);
+        rc = writing ? lgs_file_write_at(f, buf, n, foff) : lgs_file_read_at(f, buf, n, foff);
+        lgs_file_close(f);
         if (rc != 0) {
             return -1;
         }
@@ -239,71 +239,71 @@ static int span_io(const char *dir, const ags_manifest *m, uint64_t offset,
 static int dir_read(void *ctx, size_t index, uint64_t offset, void *buf, size_t len)
 {
     const dir_ctx *d = (const dir_ctx *)ctx;
-    char path[AGS_PATH_CAP];
-    ags_fh f;
+    char path[LGS_PATH_CAP];
+    lgs_fh f;
     int rc;
 
-    if (ags_path_join(path, sizeof(path), d->dir, ags_manifest_path(d->m, index)) != 0) {
+    if (lgs_path_join(path, sizeof(path), d->dir, lgs_manifest_path(d->m, index)) != 0) {
         return -1;
     }
-    f = ags_file_open(path, AGS_OPEN_READ);
-    if (f == AGS_FH_NONE) {
+    f = lgs_file_open(path, LGS_OPEN_READ);
+    if (f == LGS_FH_NONE) {
         return -1;
     }
-    rc = ags_file_read_at(f, buf, len, offset);
-    ags_file_close(f);
+    rc = lgs_file_read_at(f, buf, len, offset);
+    lgs_file_close(f);
     return rc;
 }
 
 /* Each file's path, size and date hashed, and the hashes' first bytes XORed into stamp: the same files give the same
  * stamp whatever order the folder lists them in. */
-static void stamp_file(uint8_t stamp[AGS_GAME_ID_LEN], const char *rel, size_t rel_len, uint64_t size, int64_t mtime)
+static void stamp_file(uint8_t stamp[LGS_GAME_ID_LEN], const char *rel, size_t rel_len, uint64_t size, int64_t mtime)
 {
-    ags_sha256 sha;
-    uint8_t digest[AGS_SHA256_LEN];
+    lgs_sha256 sha;
+    uint8_t digest[LGS_SHA256_LEN];
     uint8_t tmp[8];
     size_t i;
 
-    ags_sha256_init(&sha);
-    ags_sha256_update(&sha, rel, rel_len);
-    ags_put64(tmp, size);
-    ags_sha256_update(&sha, tmp, 8u);
-    ags_put64(tmp, (uint64_t)mtime);
-    ags_sha256_update(&sha, tmp, 8u);
-    ags_sha256_final(&sha, digest);
-    for (i = 0; i < AGS_GAME_ID_LEN; i++) {
+    lgs_sha256_init(&sha);
+    lgs_sha256_update(&sha, rel, rel_len);
+    lgs_put64(tmp, size);
+    lgs_sha256_update(&sha, tmp, 8u);
+    lgs_put64(tmp, (uint64_t)mtime);
+    lgs_sha256_update(&sha, tmp, 8u);
+    lgs_sha256_final(&sha, digest);
+    for (i = 0; i < LGS_GAME_ID_LEN; i++) {
         stamp[i] ^= digest[i];
     }
 }
 
 /* Collects regular files under root/rel, stamping each into stamp. Symlinks and special files are skipped so a
  * share cannot point outside itself. */
-static int walk_dir(ags_manifest *m, uint8_t stamp[AGS_GAME_ID_LEN], const char *root, char *rel, size_t rel_len)
+static int walk_dir(lgs_manifest *m, uint8_t stamp[LGS_GAME_ID_LEN], const char *root, char *rel, size_t rel_len)
 {
-    char path[AGS_PATH_CAP];
-    char name[AGS_MAX_NAME + 2u];
-    ags_dir *dir;
+    char path[LGS_PATH_CAP];
+    char name[LGS_MAX_NAME + 2u];
+    lgs_dir *dir;
     int more;
     int rc = 0;
 
     if (rel_len == 0u) {
-        ags_snprintf(path, sizeof(path), "%s", root);
-    } else if (ags_path_join(path, sizeof(path), root, rel) != 0) {
+        lgs_snprintf(path, sizeof(path), "%s", root);
+    } else if (lgs_path_join(path, sizeof(path), root, rel) != 0) {
         return -1;
     }
-    dir = ags_dir_open(path);
+    dir = lgs_dir_open(path);
     if (dir == NULL) {
         return -1;
     }
-    while (rc == 0 && (more = ags_dir_next(dir, name, sizeof(name))) != 0) {
+    while (rc == 0 && (more = lgs_dir_next(dir, name, sizeof(name))) != 0) {
         size_t n = strlen(name);
         size_t child_len = rel_len == 0u ? n : rel_len + 1u + n;
-        char full[AGS_PATH_CAP];
+        char full[LGS_PATH_CAP];
         uint64_t size = 0;
         int64_t mtime = 0;
         int kind;
 
-        if (more < 0 || child_len > AGS_MAX_PATH) {
+        if (more < 0 || child_len > LGS_MAX_PATH) {
             rc = -1;
             break;
         }
@@ -313,38 +313,38 @@ static int walk_dir(ags_manifest *m, uint8_t stamp[AGS_GAME_ID_LEN], const char 
             rel[rel_len] = '/';
             memcpy(rel + rel_len + 1u, name, n + 1u);
         }
-        kind = ags_path_join(full, sizeof(full), root, rel) != 0 ? AGS_KIND_NONE :
-               ags_path_info(full, &size, &mtime);
-        if (kind == AGS_KIND_NONE) {
+        kind = lgs_path_join(full, sizeof(full), root, rel) != 0 ? LGS_KIND_NONE :
+               lgs_path_info(full, &size, &mtime);
+        if (kind == LGS_KIND_NONE) {
             rc = -1;
-        } else if (kind == AGS_KIND_DIR) {
+        } else if (kind == LGS_KIND_DIR) {
             rc = walk_dir(m, stamp, root, rel, child_len);
-        } else if (kind == AGS_KIND_FILE) {
-            rc = ags_manifest_add(m, rel, child_len, size);
+        } else if (kind == LGS_KIND_FILE) {
+            rc = lgs_manifest_add(m, rel, child_len, size);
             stamp_file(stamp, rel, child_len, size, mtime);
         }
         rel[rel_len] = '\0';
     }
-    ags_dir_close(dir);
+    lgs_dir_close(dir);
     return rc;
 }
 
-static int manifest_equal(const ags_manifest *a, const ags_manifest *b);
+static int manifest_equal(const lgs_manifest *a, const lgs_manifest *b);
 
 /* While a rescan runs, the games the last scan found: a game whose files and sizes are as they were keeps its id
  * rather than having it worked out again, which reads every file's ends. The node is one thread, and a rescan runs
  * to its end before anything else, so this lives here rather than being passed down. */
-static ags_local *const *known_games;
+static lgs_local *const *known_games;
 static size_t known_count;
 
 /* g's id from the last scan when it's the same game as then: 1 when it is. */
-static int known_id(ags_local *g)
+static int known_id(lgs_local *g)
 {
     size_t i;
 
     for (i = 0; i < known_count; i++) {
         if (strcmp(known_games[i]->dir, g->dir) == 0 && manifest_equal(&known_games[i]->manifest, &g->manifest)) {
-            ags_id_copy(g->rec.id, known_games[i]->rec.id);
+            lgs_id_copy(g->rec.id, known_games[i]->rec.id);
             return 1;
         }
     }
@@ -352,15 +352,15 @@ static int known_id(ags_local *g)
 }
 
 /* g's id from an earlier run, when its files are as they were then: 1 when it is. */
-static int kept_id(const ags_node *app, ags_local *g)
+static int kept_id(const lgs_node *app, lgs_local *g)
 {
     size_t i;
 
     for (i = 0; i < app->kept_count; i++) {
-        const ags_known_game *k = &app->kept[i];
+        const lgs_known_game *k = &app->kept[i];
         if (strcmp(k->dir, g->dir) == 0 && strcmp(k->start, g->start) == 0 &&
-            memcmp(k->stamp, g->stamp, AGS_GAME_ID_LEN) == 0) {
-            ags_id_copy(g->rec.id, k->id);
+            memcmp(k->stamp, g->stamp, LGS_GAME_ID_LEN) == 0) {
+            lgs_id_copy(g->rec.id, k->id);
             return 1;
         }
     }
@@ -369,11 +369,11 @@ static int kept_id(const ags_node *app, ags_local *g)
 
 /* A game: the files under dir/start (all of dir when start is empty), their manifest paths relative to dir. Its id
  * from the last scan or an earlier run when its files are as they were, else worked out (reading every file's ends). */
-static ags_local *scan_tree(ags_node *app, const char *dir, const char *start, const char *title, uint32_t flags,
+static lgs_local *scan_tree(lgs_node *app, const char *dir, const char *start, const char *title, uint32_t flags,
                             uint32_t title_id, uint32_t content_type)
 {
-    ags_local *g = (ags_local *)ags_calloc(1, sizeof(*g));
-    char rel[AGS_MAX_PATH + 1u];
+    lgs_local *g = (lgs_local *)lgs_calloc(1, sizeof(*g));
+    char rel[LGS_MAX_PATH + 1u];
     size_t start_len = strlen(start);
     dir_ctx ctx;
 
@@ -381,97 +381,97 @@ static ags_local *scan_tree(ags_node *app, const char *dir, const char *start, c
         return NULL;
     }
     if (strlen(dir) >= sizeof(g->dir) || start_len >= sizeof(rel)) {
-        ags_free(g);
+        lgs_free(g);
         return NULL;
     }
     strcpy(g->dir, dir);
     memcpy(g->start, start, start_len + 1u);
-    ags_manifest_init(&g->manifest);
+    lgs_manifest_init(&g->manifest);
     memcpy(rel, start, start_len + 1u);
     ctx.dir = g->dir;
     ctx.m = &g->manifest;
     if (walk_dir(&g->manifest, g->stamp, g->dir, rel, start_len) != 0 ||
-        ags_manifest_finish(&g->manifest) != 0 || g->manifest.total == 0u) {
-        ags_logf("skipping %s%s%s: unreadable, empty, or has paths that cannot be shared",
+        lgs_manifest_finish(&g->manifest) != 0 || g->manifest.total == 0u) {
+        lgs_logf("skipping %s%s%s: unreadable, empty, or has paths that cannot be shared",
                 dir, start_len ? "/" : "", start);
-        ags_manifest_free(&g->manifest);
-        ags_free(g);
+        lgs_manifest_free(&g->manifest);
+        lgs_free(g);
         return NULL;
     }
     if (known_id(g) || kept_id(app, g)) {
         app->ids_kept++;
-    } else if (ags_manifest_compute_id(&g->manifest, dir_read, &ctx, g->rec.id) == 0) {
+    } else if (lgs_manifest_compute_id(&g->manifest, dir_read, &ctx, g->rec.id) == 0) {
         app->ids_worked++;
     } else {
-        ags_logf("skipping %s%s%s: unreadable, empty, or has paths that cannot be shared",
+        lgs_logf("skipping %s%s%s: unreadable, empty, or has paths that cannot be shared",
                 dir, start_len ? "/" : "", start);
-        ags_manifest_free(&g->manifest);
-        ags_free(g);
+        lgs_manifest_free(&g->manifest);
+        lgs_free(g);
         return NULL;
     }
-    ags_snprintf(g->rec.title, AGS_TITLE_LEN, "%s", title);
+    lgs_snprintf(g->rec.title, LGS_TITLE_LEN, "%s", title);
     g->rec.size = g->manifest.total;
-    g->rec.flags = AGS_GAME_SHARED | flags;
+    g->rec.flags = LGS_GAME_SHARED | flags;
     g->rec.title_id = title_id;
     g->rec.content_type = content_type;
-    g->rec.chunk_size = ags_chunk_size_for(g->manifest.total);
+    g->rec.chunk_size = lgs_chunk_size_for(g->manifest.total);
     return g;
 }
 
-static ags_local *scan_game(ags_node *app, const char *dir, const char *title, uint32_t title_id)
+static lgs_local *scan_game(lgs_node *app, const char *dir, const char *title, uint32_t title_id)
 {
     return scan_tree(app, dir, "", title, 0u, title_id, 0u);
 }
 
-static void free_local(ags_local *g)
+static void free_local(lgs_local *g)
 {
-    ags_manifest_free(&g->manifest);
-    ags_free(g);
+    lgs_manifest_free(&g->manifest);
+    lgs_free(g);
 }
 
-static ags_local *find_local(ags_node *app, const uint8_t *id)
+static lgs_local *find_local(lgs_node *app, const uint8_t *id)
 {
     size_t i;
 
     for (i = 0; i < app->local_count; i++) {
-        if (ags_id_equal(app->local[i]->rec.id, id)) {
+        if (lgs_id_equal(app->local[i]->rec.id, id)) {
             return app->local[i];
         }
     }
     return NULL;
 }
 
-static void add_local(ags_node *app, ags_local *g)
+static void add_local(lgs_node *app, lgs_local *g)
 {
-    if (find_local(app, g->rec.id) != NULL || app->local_count >= AGS_MAX_LOCAL) {
+    if (find_local(app, g->rec.id) != NULL || app->local_count >= LGS_MAX_LOCAL) {
         free_local(g);
         return;
     }
     app->local[app->local_count++] = g;
 }
 
-/* The games shared, with their ids and stamps, to the owner to keep (ags_scanned_fn). */
-static void report_games(ags_node *app)
+/* The games shared, with their ids and stamps, to the owner to keep (lgs_scanned_fn). */
+static void report_games(lgs_node *app)
 {
-    ags_known_game *games;
+    lgs_known_game *games;
     size_t i;
 
     if (app->scanned_fn == NULL) {
         return;
     }
-    games = app->local_count ? (ags_known_game *)ags_calloc(app->local_count, sizeof(*games)) : NULL;
+    games = app->local_count ? (lgs_known_game *)lgs_calloc(app->local_count, sizeof(*games)) : NULL;
     if (app->local_count && games == NULL) {
         return;
     }
     for (i = 0; i < app->local_count; i++) {
-        const ags_local *g = app->local[i];
-        ags_snprintf(games[i].dir, sizeof(games[i].dir), "%s", g->dir);
-        ags_snprintf(games[i].start, sizeof(games[i].start), "%s", g->start);
-        memcpy(games[i].stamp, g->stamp, AGS_GAME_ID_LEN);
-        ags_id_copy(games[i].id, g->rec.id);
+        const lgs_local *g = app->local[i];
+        lgs_snprintf(games[i].dir, sizeof(games[i].dir), "%s", g->dir);
+        lgs_snprintf(games[i].start, sizeof(games[i].start), "%s", g->start);
+        memcpy(games[i].stamp, g->stamp, LGS_GAME_ID_LEN);
+        lgs_id_copy(games[i].id, g->rec.id);
     }
     app->scanned_fn(app->scanned_ctx, games, app->local_count);
-    ags_free(games);
+    lgs_free(games);
 }
 
 /* The content types that are games, each a folder in a title ID's folder. */
@@ -494,46 +494,46 @@ static int is_title_id(const char *name)
 /* The first package file in type_dir, not a .data folder, to name the game by. 0 when there's one. */
 static int first_package(const char *type_dir, char *path, size_t cap)
 {
-    ags_dir *dir = ags_dir_open(type_dir);
-    char name[AGS_MAX_NAME + 2u];
+    lgs_dir *dir = lgs_dir_open(type_dir);
+    char name[LGS_MAX_NAME + 2u];
     int more;
     int found = -1;
 
     if (dir == NULL) {
         return -1;
     }
-    while (found != 0 && (more = ags_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
-        if (more != AGS_DIR_LONG_NAME && name[0] != '.' && ags_path_join(path, cap, type_dir, name) == 0 &&
-            ags_path_kind(path, NULL) == AGS_KIND_FILE) {
+    while (found != 0 && (more = lgs_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
+        if (more != LGS_DIR_LONG_NAME && name[0] != '.' && lgs_path_join(path, cap, type_dir, name) == 0 &&
+            lgs_path_kind(path, NULL) == LGS_KIND_FILE) {
             found = 0;
         }
     }
-    ags_dir_close(dir);
+    lgs_dir_close(dir);
     return found;
 }
 
 /* The content packages in parent/title_id: a game per type folder that's there, its paths "<title ID>/<type>/...". */
 /* Whether the owner wants the node stopped, for a scan to end early. */
-static int stop_asked(const ags_node *app)
+static int stop_asked(const lgs_node *app)
 {
     return app->stop_fn != NULL && app->stop_fn(app->stop_ctx);
 }
 
-static void scan_title(ags_node *app, const char *parent, const char *title_id)
+static void scan_title(lgs_node *app, const char *parent, const char *title_id)
 {
     size_t t;
 
     for (t = 0; t < sizeof(PACKAGE_TYPES) / sizeof(PACKAGE_TYPES[0]) && !stop_asked(app); t++) {
-        char rel[AGS_MAX_NAME * 2u + 2u];
-        char type_dir[AGS_PATH_CAP];
-        char package[AGS_PATH_CAP];
-        char title[AGS_TITLE_LEN];
+        char rel[LGS_MAX_NAME * 2u + 2u];
+        char type_dir[LGS_PATH_CAP];
+        char package[LGS_PATH_CAP];
+        char title[LGS_TITLE_LEN];
         uint32_t id = 0u;
-        ags_local *g;
+        lgs_local *g;
 
-        ags_snprintf(rel, sizeof(rel), "%s/%s", title_id, PACKAGE_TYPES[t]);
-        if (ags_path_join(type_dir, sizeof(type_dir), parent, rel) != 0 ||
-            ags_path_kind(type_dir, NULL) != AGS_KIND_DIR) {
+        lgs_snprintf(rel, sizeof(rel), "%s/%s", title_id, PACKAGE_TYPES[t]);
+        if (lgs_path_join(type_dir, sizeof(type_dir), parent, rel) != 0 ||
+            lgs_path_kind(type_dir, NULL) != LGS_KIND_DIR) {
             continue;
         }
         title[0] = '\0';
@@ -543,9 +543,9 @@ static void scan_title(ags_node *app, const char *parent, const char *title_id)
             continue;
         }
         if (title[0] == '\0') {
-            ags_snprintf(title, sizeof(title), "%s", title_id);
+            lgs_snprintf(title, sizeof(title), "%s", title_id);
         }
-        g = scan_tree(app, parent, rel, title, AGS_GAME_CONTENT, (uint32_t)strtoul(title_id, NULL, 16),
+        g = scan_tree(app, parent, rel, title, LGS_GAME_CONTENT, (uint32_t)strtoul(title_id, NULL, 16),
                       (uint32_t)strtoul(PACKAGE_TYPES[t], NULL, 16));
         if (g != NULL) {
             add_local(app, g);
@@ -555,35 +555,35 @@ static void scan_title(ags_node *app, const char *parent, const char *title_id)
 
 /* The games in one shared folder, as Lumen's library finds them: a folder holding a default.xex, and content packages
  * as <title ID>/<type>/<file> in the folder or in a folder in it. Hidden entries hold partial downloads. */
-static void scan_folder(ags_node *app, const char *root)
+static void scan_folder(lgs_node *app, const char *root)
 {
-    ags_dir *dir = ags_dir_open(root);
-    char name[AGS_MAX_NAME + 2u];
+    lgs_dir *dir = lgs_dir_open(root);
+    char name[LGS_MAX_NAME + 2u];
     int more;
 
     if (dir == NULL) {
-        ags_logf("cannot open shared folder %s", root);
+        lgs_logf("cannot open shared folder %s", root);
         return;
     }
-    while (!stop_asked(app) && (more = ags_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
-        char full[AGS_PATH_CAP];
-        char xex[AGS_PATH_CAP];
-        ags_dir *inner;
-        char inner_name[AGS_MAX_NAME + 2u];
+    while (!stop_asked(app) && (more = lgs_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
+        char full[LGS_PATH_CAP];
+        char xex[LGS_PATH_CAP];
+        lgs_dir *inner;
+        char inner_name[LGS_MAX_NAME + 2u];
         int inner_more;
 
-        if (more == AGS_DIR_LONG_NAME) {
-            ags_logf("skipping an entry in %s: name longer than %u characters", root, (unsigned)AGS_MAX_NAME);
+        if (more == LGS_DIR_LONG_NAME) {
+            lgs_logf("skipping an entry in %s: name longer than %u characters", root, (unsigned)LGS_MAX_NAME);
             continue;
         }
-        if (name[0] == '.' || ags_path_join(full, sizeof(full), root, name) != 0 ||
-            ags_path_kind(full, NULL) != AGS_KIND_DIR) {
+        if (name[0] == '.' || lgs_path_join(full, sizeof(full), root, name) != 0 ||
+            lgs_path_kind(full, NULL) != LGS_KIND_DIR) {
             continue;
         }
-        if (ags_path_join(xex, sizeof(xex), full, "default.xex") == 0 && ags_path_kind(xex, NULL) == AGS_KIND_FILE) {
-            char title[AGS_TITLE_LEN];
+        if (lgs_path_join(xex, sizeof(xex), full, "default.xex") == 0 && lgs_path_kind(xex, NULL) == LGS_KIND_FILE) {
+            char title[LGS_TITLE_LEN];
             uint32_t title_id = 0u;
-            ags_local *g;
+            lgs_local *g;
 
             title[0] = '\0';
             if (app->title_fn != NULL && !app->title_fn(app->title_ctx, xex, title, sizeof(title), &title_id)) {
@@ -599,25 +599,25 @@ static void scan_folder(ags_node *app, const char *root)
             scan_title(app, root, name);
             continue;
         }
-        inner = ags_dir_open(full);
+        inner = lgs_dir_open(full);
         if (inner == NULL) {
             continue;
         }
-        while (!stop_asked(app) && (inner_more = ags_dir_next(inner, inner_name, sizeof(inner_name))) != 0 &&
+        while (!stop_asked(app) && (inner_more = lgs_dir_next(inner, inner_name, sizeof(inner_name))) != 0 &&
                inner_more != -1) {
-            char title_dir[AGS_PATH_CAP];
-            if (inner_more != AGS_DIR_LONG_NAME && is_title_id(inner_name) &&
-                ags_path_join(title_dir, sizeof(title_dir), full, inner_name) == 0 &&
-                ags_path_kind(title_dir, NULL) == AGS_KIND_DIR) {
+            char title_dir[LGS_PATH_CAP];
+            if (inner_more != LGS_DIR_LONG_NAME && is_title_id(inner_name) &&
+                lgs_path_join(title_dir, sizeof(title_dir), full, inner_name) == 0 &&
+                lgs_path_kind(title_dir, NULL) == LGS_KIND_DIR) {
                 scan_title(app, full, inner_name);
             }
         }
-        ags_dir_close(inner);
+        lgs_dir_close(inner);
     }
-    ags_dir_close(dir);
+    lgs_dir_close(dir);
 }
 
-static void scan_share(ags_node *app)
+static void scan_share(lgs_node *app)
 {
     size_t i;
 
@@ -627,22 +627,22 @@ static void scan_share(ags_node *app)
         scan_folder(app, app->folders[i]);
     }
     if (stop_asked(app)) {
-        ags_logf("scan stopped, as the node is stopping");
+        lgs_logf("scan stopped, as the node is stopping");
         return;
     }
-    ags_logf("sharing %zu game(s) from %zu folder(s); %zu id(s) worked out, %zu kept from before (of %zu known)",
+    lgs_logf("sharing %zu game(s) from %zu folder(s); %zu id(s) worked out, %zu kept from before (of %zu known)",
              app->local_count, app->folder_count, app->ids_worked, app->ids_kept, app->kept_count);
     report_games(app);
 }
 
 /* FATX-safe directory name from an untrusted title. Falls back to the id. */
-static void safe_name(char out[AGS_MAX_NAME + 1u], const char *title, const uint8_t *id)
+static void safe_name(char out[LGS_MAX_NAME + 1u], const char *title, const uint8_t *id)
 {
     static const char extra[] = " !#$%&'()-.@[]^_`{}~";
     size_t i;
     size_t n = 0;
 
-    for (i = 0; title[i] != '\0' && n < AGS_MAX_NAME; i++) {
+    for (i = 0; title[i] != '\0' && n < LGS_MAX_NAME; i++) {
         char c = title[i];
         int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
                  strchr(extra, c) != NULL;
@@ -656,14 +656,14 @@ static void safe_name(char out[AGS_MAX_NAME + 1u], const char *title, const uint
     }
     out[n] = '\0';
     if (n == 0u) {
-        ags_id_hex(out, id);
+        lgs_id_hex(out, id);
     }
 }
 
 /* A content package's manifest: every path "<title ID>/<type>/...", one title ID and one of the types that are games,
  * so a download writes only into that folder of the console's content folder. 0 when it is, with "<title ID>/<type>"
  * in prefix. */
-static int content_prefix(const ags_manifest *m, char prefix[18])
+static int content_prefix(const lgs_manifest *m, char prefix[18])
 {
     size_t i;
     size_t t;
@@ -673,7 +673,7 @@ static int content_prefix(const ags_manifest *m, char prefix[18])
         return -1;
     }
     for (i = 0; i < m->count; i++) {
-        const char *path = ags_manifest_path(m, i);
+        const char *path = lgs_manifest_path(m, i);
         char title_id[9];
 
         if (strlen(path) < 19u || path[8] != '/' || path[17] != '/' ||
@@ -698,41 +698,41 @@ static int content_prefix(const ags_manifest *m, char prefix[18])
 
 /* Where the download is written, beside where it ends up so it can be moved there: a hidden folder in the share for a
  * folder game, or in the content folder for content packages. */
-static int place_partial(ags_node *app, const ags_manifest *m)
+static int place_partial(lgs_node *app, const lgs_manifest *m)
 {
-    char hex[AGS_GAME_ID_LEN * 2u + 1u];
-    char name[AGS_GAME_ID_LEN * 2u + 16u];
+    char hex[LGS_GAME_ID_LEN * 2u + 1u];
+    char name[LGS_GAME_ID_LEN * 2u + 16u];
     char prefix[18];
 
-    if ((app->want.flags & AGS_GAME_CONTENT) == 0u) {
+    if ((app->want.flags & LGS_GAME_CONTENT) == 0u) {
         return 0;
     }
     if (content_prefix(m, prefix) != 0) {
-        ags_logf("refusing a content package whose files aren't all in one <title ID>/<type> folder");
+        lgs_logf("refusing a content package whose files aren't all in one <title ID>/<type> folder");
         return -1;
     }
-    ags_id_hex(hex, app->want_id);
-    ags_snprintf(name, sizeof(name), ".%s.partial", hex);
-    if (ags_mkdir(app->content) != 0 || ags_path_join(app->dl_dir, sizeof(app->dl_dir), app->content, name) != 0) {
+    lgs_id_hex(hex, app->want_id);
+    lgs_snprintf(name, sizeof(name), ".%s.partial", hex);
+    if (lgs_mkdir(app->content) != 0 || lgs_path_join(app->dl_dir, sizeof(app->dl_dir), app->content, name) != 0) {
         return -1;
     }
     return 0;
 }
 
 /* The partial folder and its files made; emptied too unless keep, when they hold what a stopped download had written. */
-static int prepare_partial(ags_node *app, const ags_manifest *m, int keep)
+static int prepare_partial(lgs_node *app, const lgs_manifest *m, int keep)
 {
     size_t i;
 
-    if (ags_mkdir(app->dl_dir) != 0) {
+    if (lgs_mkdir(app->dl_dir) != 0) {
         return -1;
     }
     for (i = 0; i < m->count; i++) {
-        const char *rel = ags_manifest_path(m, i);
-        char path[AGS_PATH_CAP];
-        char sub[AGS_MAX_PATH + 1u];
+        const char *rel = lgs_manifest_path(m, i);
+        char path[LGS_PATH_CAP];
+        char sub[LGS_MAX_PATH + 1u];
         size_t j;
-        ags_fh f;
+        lgs_fh f;
         int rc;
 
         for (j = 0; rel[j] != '\0'; j++) {
@@ -741,23 +741,23 @@ static int prepare_partial(ags_node *app, const ags_manifest *m, int keep)
             }
             memcpy(sub, rel, j);
             sub[j] = '\0';
-            if (ags_path_join(path, sizeof(path), app->dl_dir, sub) != 0 || ags_mkdir(path) != 0) {
+            if (lgs_path_join(path, sizeof(path), app->dl_dir, sub) != 0 || lgs_mkdir(path) != 0) {
                 return -1;
             }
         }
-        if (ags_path_join(path, sizeof(path), app->dl_dir, rel) != 0) {
+        if (lgs_path_join(path, sizeof(path), app->dl_dir, rel) != 0) {
             return -1;
         }
-        f = ags_file_open(path, AGS_OPEN_WRITE);
-        if (f == AGS_FH_NONE) {
+        f = lgs_file_open(path, LGS_OPEN_WRITE);
+        if (f == LGS_FH_NONE) {
             return -1;
         }
         /* Empty, growing as chunks are written, rather than made at full size: the console's file system doesn't zero
          * what a file grows by, so xsdk writes the zeros itself, which for a 7 GB game held the node up for minutes,
          * neither announcing nor answering. Chunks come about in order, so only small gaps are ever filled. Emptied,
          * too, in case it's there from a download that didn't finish, unless that's being carried on from. */
-        rc = keep ? 0 : ags_file_set_size(f, 0u);
-        ags_file_close(f);
+        rc = keep ? 0 : lgs_file_set_size(f, 0u);
+        lgs_file_close(f);
         if (rc != 0) {
             return -1;
         }
@@ -766,7 +766,7 @@ static int prepare_partial(ags_node *app, const ags_manifest *m, int keep)
 }
 
 /* Where what's come of the download is noted: beside its partial folder, ".<id>.progress" for ".<id>.partial". */
-static int progress_path(const ags_node *app, char *out, size_t cap)
+static int progress_path(const lgs_node *app, char *out, size_t cap)
 {
     const size_t n = strlen(app->dl_dir);
 
@@ -778,59 +778,59 @@ static int progress_path(const ags_node *app, char *out, size_t cap)
     return 0;
 }
 
-static void remove_progress(ags_node *app)
+static void remove_progress(lgs_node *app)
 {
-    char path[AGS_PATH_CAP];
+    char path[LGS_PATH_CAP];
 
     if (progress_path(app, path, sizeof(path)) == 0) {
-        ags_unlink(path);
+        lgs_unlink(path);
     }
 }
 
 /* The chunks written so far noted, so a download stopped by the node's end (a game started, Lumen restarted) carries
  * on from them next time. Written after the chunks are, so it never notes one that isn't there. */
-static void save_progress(ags_node *app)
+static void save_progress(lgs_node *app)
 {
-    char path[AGS_PATH_CAP];
-    const size_t len = AGS_PROGRESS_FIXED + ags_transfer_bitmap_len(&app->xfer);
+    char path[LGS_PATH_CAP];
+    const size_t len = LGS_PROGRESS_FIXED + lgs_transfer_bitmap_len(&app->xfer);
     uint8_t *note;
-    ags_fh f;
+    lgs_fh f;
     uint32_t i;
     int rc = -1;
 
-    if (app->dl_state != AGS_DL_ACTIVE || app->xfer.chunks == NULL || progress_path(app, path, sizeof(path)) != 0) {
+    if (app->dl_state != LGS_DL_ACTIVE || app->xfer.chunks == NULL || progress_path(app, path, sizeof(path)) != 0) {
         return;
     }
-    note = (uint8_t *)ags_calloc(1u, len);
+    note = (uint8_t *)lgs_calloc(1u, len);
     if (note == NULL) {
         return;
     }
-    memcpy(note, AGS_PROGRESS_MAGIC, 4u);
-    ags_put32(note + 4, AGS_PROGRESS_VERSION);
-    memcpy(note + 8, app->want_id, AGS_GAME_ID_LEN);
-    ags_put64(note + 24, app->xfer.size);
-    ags_put32(note + 32, app->xfer.chunk_size);
-    ags_put32(note + 36, app->xfer.chunk_count);
+    memcpy(note, LGS_PROGRESS_MAGIC, 4u);
+    lgs_put32(note + 4, LGS_PROGRESS_VERSION);
+    memcpy(note + 8, app->want_id, LGS_GAME_ID_LEN);
+    lgs_put64(note + 24, app->xfer.size);
+    lgs_put32(note + 32, app->xfer.chunk_size);
+    lgs_put32(note + 36, app->xfer.chunk_count);
     for (i = 0; i < app->xfer.chunk_count; i++) {
-        if (app->xfer.chunks[i].state == AGS_CHUNK_DONE) {
-            note[AGS_PROGRESS_FIXED + i / 8u] = (uint8_t)(note[AGS_PROGRESS_FIXED + i / 8u] | (1u << (i % 8u)));
+        if (app->xfer.chunks[i].state == LGS_CHUNK_DONE) {
+            note[LGS_PROGRESS_FIXED + i / 8u] = (uint8_t)(note[LGS_PROGRESS_FIXED + i / 8u] | (1u << (i % 8u)));
         }
     }
-    f = ags_file_open(path, AGS_OPEN_WRITE);
-    if (f != AGS_FH_NONE) {
-        rc = ags_file_set_size(f, 0u) == 0 && ags_file_write_at(f, note, len, 0u) == 0 ? 0 : -1;
-        ags_file_close(f);
+    f = lgs_file_open(path, LGS_OPEN_WRITE);
+    if (f != LGS_FH_NONE) {
+        rc = lgs_file_set_size(f, 0u) == 0 && lgs_file_write_at(f, note, len, 0u) == 0 ? 0 : -1;
+        lgs_file_close(f);
     }
     if (rc != 0) {
-        ags_logf("cannot note the download's progress in %s", path);
+        lgs_logf("cannot note the download's progress in %s", path);
     }
     app->progress_done = app->xfer.done_count;
-    ags_free(note);
+    lgs_free(note);
 }
 
 /* Whether bytes [offset, offset + len) of the download are all in its files, which have grown to have[] bytes each.
  * *file is where to start looking, moved on as offsets go up. */
-static int chunk_written(const ags_manifest *m, const uint64_t *have, size_t *file, uint64_t offset, uint64_t len)
+static int chunk_written(const lgs_manifest *m, const uint64_t *have, size_t *file, uint64_t offset, uint64_t len)
 {
     const uint64_t end = offset + len;
     size_t i;
@@ -839,7 +839,7 @@ static int chunk_written(const ags_manifest *m, const uint64_t *have, size_t *fi
         (*file)++;
     }
     for (i = *file; i < m->count && m->files[i].offset < end; i++) {
-        const ags_file *f = &m->files[i];
+        const lgs_file *f = &m->files[i];
         const uint64_t last = f->offset + f->size < end ? f->offset + f->size : end;
 
         if (last - f->offset > have[i]) {
@@ -852,58 +852,58 @@ static int chunk_written(const ags_manifest *m, const uint64_t *have, size_t *fi
 /* What a stopped download of this game had written, from its progress note: each chunk noted whose bytes are in its
  * files, as far as they've grown, is counted as come. How many; -1 when there's no note, or it's another download's,
  * when the download starts from the beginning. */
-static int load_progress(ags_node *app)
+static int load_progress(lgs_node *app)
 {
-    char path[AGS_PATH_CAP];
-    const ags_manifest *m = &app->dl_manifest;
-    const size_t len = AGS_PROGRESS_FIXED + ags_transfer_bitmap_len(&app->xfer);
+    char path[LGS_PATH_CAP];
+    const lgs_manifest *m = &app->dl_manifest;
+    const size_t len = LGS_PROGRESS_FIXED + lgs_transfer_bitmap_len(&app->xfer);
     uint64_t note_size = 0;
     uint64_t *have;
     uint8_t *note;
-    ags_fh f;
+    lgs_fh f;
     size_t file = 0;
     size_t i;
     int ok;
 
-    if (progress_path(app, path, sizeof(path)) != 0 || ags_path_kind(path, &note_size) != AGS_KIND_FILE ||
+    if (progress_path(app, path, sizeof(path)) != 0 || lgs_path_kind(path, &note_size) != LGS_KIND_FILE ||
         note_size != len) {
         return -1;
     }
-    note = (uint8_t *)ags_calloc(1u, len);
-    have = (uint64_t *)ags_calloc(m->count ? m->count : 1u, sizeof(*have));
-    f = ags_file_open(path, AGS_OPEN_READ);
-    ok = note != NULL && have != NULL && f != AGS_FH_NONE && ags_file_read_at(f, note, len, 0u) == 0 &&
-         memcmp(note, AGS_PROGRESS_MAGIC, 4u) == 0 && ags_get32(note + 4) == AGS_PROGRESS_VERSION &&
-         memcmp(note + 8, app->want_id, AGS_GAME_ID_LEN) == 0 && ags_get64(note + 24) == app->xfer.size &&
-         ags_get32(note + 32) == app->xfer.chunk_size && ags_get32(note + 36) == app->xfer.chunk_count;
-    if (f != AGS_FH_NONE) {
-        ags_file_close(f);
+    note = (uint8_t *)lgs_calloc(1u, len);
+    have = (uint64_t *)lgs_calloc(m->count ? m->count : 1u, sizeof(*have));
+    f = lgs_file_open(path, LGS_OPEN_READ);
+    ok = note != NULL && have != NULL && f != LGS_FH_NONE && lgs_file_read_at(f, note, len, 0u) == 0 &&
+         memcmp(note, LGS_PROGRESS_MAGIC, 4u) == 0 && lgs_get32(note + 4) == LGS_PROGRESS_VERSION &&
+         memcmp(note + 8, app->want_id, LGS_GAME_ID_LEN) == 0 && lgs_get64(note + 24) == app->xfer.size &&
+         lgs_get32(note + 32) == app->xfer.chunk_size && lgs_get32(note + 36) == app->xfer.chunk_count;
+    if (f != LGS_FH_NONE) {
+        lgs_file_close(f);
     }
     for (i = 0; ok && i < m->count; i++) {
-        char file_path[AGS_PATH_CAP];
+        char file_path[LGS_PATH_CAP];
         uint64_t size = 0;
 
-        if (ags_path_join(file_path, sizeof(file_path), app->dl_dir, ags_manifest_path(m, i)) == 0 &&
-            ags_path_kind(file_path, &size) == AGS_KIND_FILE) {
+        if (lgs_path_join(file_path, sizeof(file_path), app->dl_dir, lgs_manifest_path(m, i)) == 0 &&
+            lgs_path_kind(file_path, &size) == LGS_KIND_FILE) {
             have[i] = size;
         }
     }
     for (i = 0; ok && i < app->xfer.chunk_count; i++) {
         const uint32_t index = (uint32_t)i;
-        const uint32_t chunk_len = ags_transfer_chunk_len(&app->xfer, index);
+        const uint32_t chunk_len = lgs_transfer_chunk_len(&app->xfer, index);
 
-        if ((note[AGS_PROGRESS_FIXED + i / 8u] & (1u << (i % 8u))) != 0u &&
+        if ((note[LGS_PROGRESS_FIXED + i / 8u] & (1u << (i % 8u))) != 0u &&
             chunk_written(m, have, &file, (uint64_t)index * app->xfer.chunk_size, chunk_len) &&
-            ags_transfer_done(&app->xfer, index) == 1) {
+            lgs_transfer_done(&app->xfer, index) == 1) {
             app->dl_received += chunk_len;
         }
     }
-    ags_free(note);
-    ags_free(have);
+    lgs_free(note);
+    lgs_free(have);
     return ok ? (int)app->xfer.done_count : -1;
 }
 
-static int manifest_equal(const ags_manifest *a, const ags_manifest *b)
+static int manifest_equal(const lgs_manifest *a, const lgs_manifest *b)
 {
     size_t i;
 
@@ -912,7 +912,7 @@ static int manifest_equal(const ags_manifest *a, const ags_manifest *b)
     }
     for (i = 0; i < a->count; i++) {
         if (a->files[i].size != b->files[i].size ||
-            strcmp(ags_manifest_path(a, i), ags_manifest_path(b, i)) != 0) {
+            strcmp(lgs_manifest_path(a, i), lgs_manifest_path(b, i)) != 0) {
             return 0;
         }
     }
@@ -921,17 +921,17 @@ static int manifest_equal(const ags_manifest *a, const ags_manifest *b)
 
 /* ---- discovery ---- */
 
-static void udp_send(ags_node *app, uint32_t ip, uint16_t port, const uint8_t *buf, size_t len)
+static void udp_send(lgs_node *app, uint32_t ip, uint16_t port, const uint8_t *buf, size_t len)
 {
-    ags_udp_send(app->udp, ip, port, buf, len);
+    lgs_udp_send(app->udp, ip, port, buf, len);
 }
 
-static void send_inventory(ags_node *app, uint32_t ip, uint16_t port)
+static void send_inventory(lgs_node *app, uint32_t ip, uint16_t port)
 {
     /* From the heap: 256 records are 24 KB, a lot for a thread's stack on the console. */
-    ags_game *recs = (ags_game *)ags_calloc(app->local_count ? app->local_count : 1u, sizeof(*recs));
+    lgs_game *recs = (lgs_game *)lgs_calloc(app->local_count ? app->local_count : 1u, sizeof(*recs));
     size_t start = 0;
-    uint8_t pages = (uint8_t)((app->local_count + AGS_INV_MAX - 1u) / AGS_INV_MAX);
+    uint8_t pages = (uint8_t)((app->local_count + LGS_INV_MAX - 1u) / LGS_INV_MAX);
     uint8_t page;
     size_t i;
 
@@ -945,14 +945,14 @@ static void send_inventory(ags_node *app, uint32_t ip, uint16_t port)
         pages = 1u;
     }
     for (page = 0; page < pages; page++) {
-        uint8_t buf[AGS_HEADER_LEN + AGS_INV_PAGE_LEN + AGS_INV_MAX * AGS_GAME_REC_LEN];
+        uint8_t buf[LGS_HEADER_LEN + LGS_INV_PAGE_LEN + LGS_INV_MAX * LGS_GAME_REC_LEN];
         size_t count = app->local_count - start;
         size_t len;
 
-        if (count > AGS_INV_MAX) {
-            count = AGS_INV_MAX;
+        if (count > LGS_INV_MAX) {
+            count = LGS_INV_MAX;
         }
-        len = ags_build_inventory(buf, sizeof(buf), app->id, app->seq++, page, pages,
+        len = lgs_build_inventory(buf, sizeof(buf), app->id, app->seq++, page, pages,
                                   recs + start, count);
         if (len == 0u) {
             break;
@@ -960,29 +960,29 @@ static void send_inventory(ags_node *app, uint32_t ip, uint16_t port)
         udp_send(app, ip, port, buf, len);
         start += count;
     }
-    ags_free(recs);
+    lgs_free(recs);
 }
 
-static void send_hello(ags_node *app, uint32_t ip, uint16_t port, int reply)
+static void send_hello(lgs_node *app, uint32_t ip, uint16_t port, int reply)
 {
-    uint8_t buf[AGS_HEADER_LEN + AGS_HELLO_PAYLOAD_LEN];
-    size_t len = ags_build_hello(buf, sizeof(buf), app->id, app->seq++, app->tcp_port,
-                                 AGS_CAP_SEEDER | AGS_CAP_LEECHER, app->name);
+    uint8_t buf[LGS_HEADER_LEN + LGS_HELLO_PAYLOAD_LEN];
+    size_t len = lgs_build_hello(buf, sizeof(buf), app->id, app->seq++, app->tcp_port,
+                                 LGS_CAP_SEEDER | LGS_CAP_LEECHER, app->name);
     if (len > 0u) {
         if (reply) {
-            ags_packet_set_flags(buf, AGS_HDR_REPLY);
+            lgs_packet_set_flags(buf, LGS_HDR_REPLY);
         }
         udp_send(app, ip, port, buf, len);
     }
 }
 
-static uint16_t seed_port(const ags_node *app, size_t i)
+static uint16_t seed_port(const lgs_node *app, size_t i)
 {
     return app->seeds[i].port != 0u ? app->seeds[i].port : app->udp_port;
 }
 
 /* Periodic HELLO + INVENTORY to the broadcast address and every --peer. */
-static void announce(ags_node *app)
+static void announce(lgs_node *app)
 {
     size_t i;
 
@@ -994,10 +994,10 @@ static void announce(ags_node *app)
     }
 }
 
-static void send_bye(ags_node *app)
+static void send_bye(lgs_node *app)
 {
-    uint8_t buf[AGS_HEADER_LEN];
-    size_t len = ags_build_bye(buf, sizeof(buf), app->id, app->seq++);
+    uint8_t buf[LGS_HEADER_LEN];
+    size_t len = lgs_build_bye(buf, sizeof(buf), app->id, app->seq++);
     size_t i;
 
     udp_send(app, app->broadcast, app->udp_port, buf, len);
@@ -1006,55 +1006,55 @@ static void send_bye(ags_node *app)
     }
 }
 
-static void handle_udp(ags_node *app)
+static void handle_udp(lgs_node *app)
 {
     uint8_t buf[4096];
 
     for (;;) {
         uint32_t ip = 0;
         uint16_t port = 0;
-        int n = ags_udp_recv(app->udp, buf, sizeof(buf), &ip, &port);
-        ags_header h;
-        uint32_t now = ags_plat_now_ms();
+        int n = lgs_udp_recv(app->udp, buf, sizeof(buf), &ip, &port);
+        lgs_header h;
+        uint32_t now = lgs_plat_now_ms();
 
         if (n <= 0) {
             return;
         }
-        if (ags_header_read(buf, (size_t)n, &h) != 0 || h.sender == app->id) {
+        if (lgs_header_read(buf, (size_t)n, &h) != 0 || h.sender == app->id) {
             continue;
         }
-        if (h.type == AGS_MSG_HELLO) {
-            uint16_t tcp_port = AGS_TCP_PORT;
+        if (h.type == LGS_MSG_HELLO) {
+            uint16_t tcp_port = LGS_TCP_PORT;
             uint16_t caps = 0u;
-            char name[AGS_NAME_LEN];
-            if (ags_parse_hello(buf, (size_t)n, &h, &tcp_port, &caps, name) != 0) {
+            char name[LGS_NAME_LEN];
+            if (lgs_parse_hello(buf, (size_t)n, &h, &tcp_port, &caps, name) != 0) {
                 continue;
             }
-            if (ags_peers_find(&app->peers, h.sender) == NULL) {
-                ags_logf("peer %s joined", name);
+            if (lgs_peers_find(&app->peers, h.sender) == NULL) {
+                lgs_logf("peer %s joined", name);
             }
-            ags_peers_hello(&app->peers, h.sender, ip, tcp_port, caps, name, h.seq, now);
-            if ((h.flags & AGS_HDR_REPLY) == 0u) {
+            lgs_peers_hello(&app->peers, h.sender, ip, tcp_port, caps, name, h.seq, now);
+            if ((h.flags & LGS_HDR_REPLY) == 0u) {
                 send_hello(app, ip, port, 1);
                 send_inventory(app, ip, port);
             }
-        } else if (h.type == AGS_MSG_INVENTORY) {
-            ags_game games[AGS_INV_MAX];
+        } else if (h.type == LGS_MSG_INVENTORY) {
+            lgs_game games[LGS_INV_MAX];
             uint8_t page = 0;
             uint8_t pages = 0;
             size_t count = 0;
-            if (ags_parse_inventory(buf, (size_t)n, &h, &page, &pages, games, &count) != 0) {
+            if (lgs_parse_inventory(buf, (size_t)n, &h, &page, &pages, games, &count) != 0) {
                 continue;
             }
-            if (ags_peers_find(&app->peers, h.sender) == NULL) {
-                ags_peers_hello(&app->peers, h.sender, ip, AGS_TCP_PORT,
-                                AGS_CAP_SEEDER, "", h.seq, now);
+            if (lgs_peers_find(&app->peers, h.sender) == NULL) {
+                lgs_peers_hello(&app->peers, h.sender, ip, LGS_TCP_PORT,
+                                LGS_CAP_SEEDER, "", h.seq, now);
             }
-            ags_peers_games(&app->peers, h.sender, page, pages, games, count, now);
-        } else if (h.type == AGS_MSG_BYE) {
-            ags_peer *peer = ags_peers_find(&app->peers, h.sender);
+            lgs_peers_games(&app->peers, h.sender, page, pages, games, count, now);
+        } else if (h.type == LGS_MSG_BYE) {
+            lgs_peer *peer = lgs_peers_find(&app->peers, h.sender);
             if (peer != NULL) {
-                ags_logf("peer %s left", peer->name);
+                lgs_logf("peer %s left", peer->name);
                 peer->last_seen = 0;
             }
         }
@@ -1064,13 +1064,13 @@ static void handle_udp(ags_node *app)
 /* ---- connections ---- */
 
 /* Sends everything, waiting up to a second at a time for the socket to drain. */
-static int send_all(ags_sock s, const uint8_t *buf, size_t len)
+static int send_all(lgs_sock s, const uint8_t *buf, size_t len)
 {
     size_t off = 0;
 
     while (off < len) {
-        long n = ags_tcp_send(s, buf + off, len - off);
-        ags_pollent pe;
+        long n = lgs_tcp_send(s, buf + off, len - off);
+        lgs_pollent pe;
 
         if (n > 0) {
             off += (size_t)n;
@@ -1082,29 +1082,29 @@ static int send_all(ags_sock s, const uint8_t *buf, size_t len)
         pe.sock = s;
         pe.want_read = 0;
         pe.want_write = 1;
-        if (ags_poll(&pe, 1, 1000) <= 0) {
+        if (lgs_poll(&pe, 1, 1000) <= 0) {
             return -1;
         }
     }
     return 0;
 }
 
-static ags_conn *conn_add(ags_node *app, ags_sock fd, int role)
+static lgs_conn *conn_add(lgs_node *app, lgs_sock fd, int role)
 {
     size_t i;
 
-    for (i = 0; i < AGS_MAX_CONNS; i++) {
-        ags_conn *c;
+    for (i = 0; i < LGS_MAX_CONNS; i++) {
+        lgs_conn *c;
         if (app->conns[i] != NULL) {
             continue;
         }
-        c = (ags_conn *)ags_calloc(1, sizeof(*c));
+        c = (lgs_conn *)lgs_calloc(1, sizeof(*c));
         if (c == NULL) {
             return NULL;
         }
         c->sock = fd;
         c->role = role;
-        c->state = AGS_CONN_ACTIVE;
+        c->state = LGS_CONN_ACTIVE;
         c->source = -1;
         app->conns[i] = c;
         return c;
@@ -1112,104 +1112,104 @@ static ags_conn *conn_add(ags_node *app, ags_sock fd, int role)
     return NULL;
 }
 
-static void conn_close(ags_node *app, size_t index)
+static void conn_close(lgs_node *app, size_t index)
 {
-    ags_conn *c = app->conns[index];
+    lgs_conn *c = app->conns[index];
 
     if (c == NULL) {
         return;
     }
     if (c->source >= 0) {
-        ags_transfer_drop_source(&app->xfer, (unsigned)c->source);
+        lgs_transfer_drop_source(&app->xfer, (unsigned)c->source);
         app->sources_used = (uint16_t)(app->sources_used & ~(1u << c->source));
-        if (app->dl_state == AGS_DL_ACTIVE && c->have_ok) {
-            ags_logf("seeder %u dropped; its chunks are requeued", (unsigned)c->source);
+        if (app->dl_state == LGS_DL_ACTIVE && c->have_ok) {
+            lgs_logf("seeder %u dropped; its chunks are requeued", (unsigned)c->source);
         }
     }
-    ags_sock_close(c->sock);
-    ags_free(c->body);
-    ags_free(c);
+    lgs_sock_close(c->sock);
+    lgs_free(c->body);
+    lgs_free(c);
     app->conns[index] = NULL;
 }
 
-static void close_clients(ags_node *app)
+static void close_clients(lgs_node *app)
 {
     size_t i;
 
-    for (i = 0; i < AGS_MAX_CONNS; i++) {
-        if (app->conns[i] != NULL && app->conns[i]->role == AGS_ROLE_CLIENT) {
+    for (i = 0; i < LGS_MAX_CONNS; i++) {
+        if (app->conns[i] != NULL && app->conns[i]->role == LGS_ROLE_CLIENT) {
             conn_close(app, i);
         }
     }
 }
 
-static size_t client_count(const ags_node *app)
+static size_t client_count(const lgs_node *app)
 {
     size_t i;
     size_t n = 0;
 
-    for (i = 0; i < AGS_MAX_CONNS; i++) {
-        if (app->conns[i] != NULL && app->conns[i]->role == AGS_ROLE_CLIENT) {
+    for (i = 0; i < LGS_MAX_CONNS; i++) {
+        if (app->conns[i] != NULL && app->conns[i]->role == LGS_ROLE_CLIENT) {
             n++;
         }
     }
     return n;
 }
 
-static void accept_conns(ags_node *app)
+static void accept_conns(lgs_node *app)
 {
     for (;;) {
-        ags_sock fd = ags_tcp_accept(app->listener);
-        if (fd == AGS_SOCK_NONE) {
+        lgs_sock fd = lgs_tcp_accept(app->listener);
+        if (fd == LGS_SOCK_NONE) {
             return;
         }
-        if (conn_add(app, fd, AGS_ROLE_SERVER) == NULL) {
-            ags_sock_close(fd);
+        if (conn_add(app, fd, LGS_ROLE_SERVER) == NULL) {
+            lgs_sock_close(fd);
         }
     }
 }
 
-static void connect_seed(ags_node *app, const ags_seed *seed)
+static void connect_seed(lgs_node *app, const lgs_seed *seed)
 {
-    ags_conn *c;
-    ags_sock fd;
+    lgs_conn *c;
+    lgs_sock fd;
     int source;
 
-    for (source = 0; source < (int)AGS_MAX_SOURCES; source++) {
+    for (source = 0; source < (int)LGS_MAX_SOURCES; source++) {
         if ((app->sources_used & (1u << source)) == 0u) {
             break;
         }
     }
-    if (source == (int)AGS_MAX_SOURCES) {
+    if (source == (int)LGS_MAX_SOURCES) {
         return;
     }
-    fd = ags_tcp_connect(seed->ipv4, seed->port);
-    if (fd == AGS_SOCK_NONE) {
+    fd = lgs_tcp_connect(seed->ipv4, seed->port);
+    if (fd == LGS_SOCK_NONE) {
         return;
     }
-    c = conn_add(app, fd, AGS_ROLE_CLIENT);
+    c = conn_add(app, fd, LGS_ROLE_CLIENT);
     if (c == NULL) {
-        ags_sock_close(fd);
+        lgs_sock_close(fd);
         return;
     }
-    c->state = AGS_CONN_CONNECTING;
+    c->state = LGS_CONN_CONNECTING;
     c->peer_id = seed->id;
     c->source = source;
     app->sources_used = (uint16_t)(app->sources_used | (1u << source));
 }
 
-static int send_want(ags_node *app, ags_conn *c)
+static int send_want(lgs_node *app, lgs_conn *c)
 {
-    uint8_t buf[AGS_HEADER_LEN + AGS_WANT_PAYLOAD_LEN];
-    size_t len = ags_build_want(buf, sizeof(buf), app->id, app->seq++, app->want_id,
+    uint8_t buf[LGS_HEADER_LEN + LGS_WANT_PAYLOAD_LEN];
+    size_t len = lgs_build_want(buf, sizeof(buf), app->id, app->seq++, app->want_id,
                                 app->want.size, app->want.chunk_size, 0u);
     return len > 0u ? send_all(c->sock, buf, len) : -1;
 }
 
-static void send_cancel(ags_node *app, ags_conn *c, const uint8_t *id, uint32_t reason)
+static void send_cancel(lgs_node *app, lgs_conn *c, const uint8_t *id, uint32_t reason)
 {
-    uint8_t buf[AGS_HEADER_LEN + AGS_CANCEL_PAYLOAD_LEN];
-    size_t len = ags_build_cancel(buf, sizeof(buf), app->id, app->seq++, id, reason);
+    uint8_t buf[LGS_HEADER_LEN + LGS_CANCEL_PAYLOAD_LEN];
+    size_t len = lgs_build_cancel(buf, sizeof(buf), app->id, app->seq++, id, reason);
     if (len > 0u) {
         send_all(c->sock, buf, len);
     }
@@ -1217,62 +1217,62 @@ static void send_cancel(ags_node *app, ags_conn *c, const uint8_t *id, uint32_t 
 
 /* ---- seeder side ---- */
 
-static int serve_want(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+static int serve_want(lgs_node *app, lgs_conn *c, const uint8_t *buf, size_t len)
 {
     const uint8_t *id;
-    ags_header h;
-    ags_local *g;
+    lgs_header h;
+    lgs_local *g;
     uint8_t *out;
     uint8_t *bitmap;
     uint32_t count;
     size_t out_len;
     int rc;
 
-    if (ags_parse_want(buf, len, &h, &id, NULL, NULL, NULL) != 0) {
+    if (lgs_parse_want(buf, len, &h, &id, NULL, NULL, NULL) != 0) {
         return -1;
     }
     g = find_local(app, id);
     if (g == NULL) {
-        send_cancel(app, c, id, AGS_CANCEL_NOT_FOUND);
+        send_cancel(app, c, id, LGS_CANCEL_NOT_FOUND);
         return 0;
     }
-    out_len = ags_manifest_wire_len(&g->manifest);
-    out = (uint8_t *)ags_malloc(out_len);
+    out_len = lgs_manifest_wire_len(&g->manifest);
+    out = (uint8_t *)lgs_malloc(out_len);
     if (out == NULL) {
         return -1;
     }
-    out_len = ags_build_manifest(out, out_len, app->id, app->seq++, g->rec.id,
+    out_len = lgs_build_manifest(out, out_len, app->id, app->seq++, g->rec.id,
                                  g->rec.chunk_size, &g->manifest);
     rc = out_len > 0u ? send_all(c->sock, out, out_len) : -1;
-    ags_free(out);
+    lgs_free(out);
     if (rc != 0) {
         return -1;
     }
 
     count = (uint32_t)((g->rec.size + g->rec.chunk_size - 1u) / g->rec.chunk_size);
-    out_len = AGS_HEADER_LEN + AGS_HAVE_FIXED_LEN + ((size_t)count + 7u) / 8u;
-    bitmap = (uint8_t *)ags_malloc(((size_t)count + 7u) / 8u);
-    out = (uint8_t *)ags_malloc(out_len);
+    out_len = LGS_HEADER_LEN + LGS_HAVE_FIXED_LEN + ((size_t)count + 7u) / 8u;
+    bitmap = (uint8_t *)lgs_malloc(((size_t)count + 7u) / 8u);
+    out = (uint8_t *)lgs_malloc(out_len);
     if (bitmap == NULL || out == NULL) {
-        ags_free(bitmap);
-        ags_free(out);
+        lgs_free(bitmap);
+        lgs_free(out);
         return -1;
     }
     memset(bitmap, 0xff, ((size_t)count + 7u) / 8u);
-    out_len = ags_build_have(out, out_len, app->id, app->seq++, g->rec.id, g->rec.size,
+    out_len = lgs_build_have(out, out_len, app->id, app->seq++, g->rec.id, g->rec.size,
                              g->rec.chunk_size, bitmap, count);
     rc = out_len > 0u ? send_all(c->sock, out, out_len) : -1;
-    ags_free(bitmap);
-    ags_free(out);
+    lgs_free(bitmap);
+    lgs_free(out);
     return rc;
 }
 
-static int serve_chunk_req(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+static int serve_chunk_req(lgs_node *app, lgs_conn *c, const uint8_t *buf, size_t len)
 {
     const uint8_t *id;
     uint32_t index = 0;
-    ags_header h;
-    ags_local *g;
+    lgs_header h;
+    lgs_local *g;
     uint8_t *data;
     uint8_t *out;
     uint64_t offset;
@@ -1280,12 +1280,12 @@ static int serve_chunk_req(ags_node *app, ags_conn *c, const uint8_t *buf, size_
     size_t out_len;
     int rc;
 
-    if (ags_parse_chunk_req(buf, len, &h, &id, &index) != 0) {
+    if (lgs_parse_chunk_req(buf, len, &h, &id, &index) != 0) {
         return -1;
     }
     g = find_local(app, id);
     if (g == NULL) {
-        send_cancel(app, c, id, AGS_CANCEL_NOT_FOUND);
+        send_cancel(app, c, id, LGS_CANCEL_NOT_FOUND);
         return 0;
     }
     offset = (uint64_t)index * g->rec.chunk_size;
@@ -1294,53 +1294,53 @@ static int serve_chunk_req(ags_node *app, ags_conn *c, const uint8_t *buf, size_
     }
     want = g->rec.size - offset < g->rec.chunk_size ? (size_t)(g->rec.size - offset) :
            g->rec.chunk_size;
-    data = (uint8_t *)ags_malloc(want);
-    out = (uint8_t *)ags_malloc(AGS_HEADER_LEN + AGS_CHUNK_DATA_FIXED_LEN + want);
+    data = (uint8_t *)lgs_malloc(want);
+    out = (uint8_t *)lgs_malloc(LGS_HEADER_LEN + LGS_CHUNK_DATA_FIXED_LEN + want);
     if (data == NULL || out == NULL) {
-        ags_free(data);
-        ags_free(out);
+        lgs_free(data);
+        lgs_free(out);
         return -1;
     }
     if (span_io(g->dir, &g->manifest, offset, data, want, 0) != 0) {
-        ags_logf("read failed in %s", g->dir);
-        send_cancel(app, c, id, AGS_CANCEL_IO);
-        ags_free(data);
-        ags_free(out);
+        lgs_logf("read failed in %s", g->dir);
+        send_cancel(app, c, id, LGS_CANCEL_IO);
+        lgs_free(data);
+        lgs_free(out);
         return -1;
     }
     if (app->throttle_ms > 0u) {
-        ags_plat_sleep_ms(app->throttle_ms);
+        lgs_plat_sleep_ms(app->throttle_ms);
     }
-    out_len = ags_build_chunk_data(out, AGS_HEADER_LEN + AGS_CHUNK_DATA_FIXED_LEN + want,
+    out_len = lgs_build_chunk_data(out, LGS_HEADER_LEN + LGS_CHUNK_DATA_FIXED_LEN + want,
                                    app->id, app->seq++, g->rec.id, index, data, want);
     rc = out_len > 0u ? send_all(c->sock, out, out_len) : -1;
-    ags_free(data);
-    ags_free(out);
+    lgs_free(data);
+    lgs_free(out);
     return rc;
 }
 
 /* ---- covers ---- */
 
 /* covers_dir/<title ID>.jpg or .png, the one there is into path; 0 when there's one. */
-static int cover_path(const ags_node *app, uint32_t title_id, char *path, size_t cap, uint32_t *format)
+static int cover_path(const lgs_node *app, uint32_t title_id, char *path, size_t cap, uint32_t *format)
 {
     static const char *const EXTS[] = { ".jpg", ".png" };
     size_t e;
 
     for (e = 0; e < 2u; e++) {
         char name[16];
-        ags_snprintf(name, sizeof(name), "%08X%s", (unsigned)title_id, EXTS[e]);
-        if (ags_path_join(path, cap, app->covers_dir, name) == 0 && ags_path_kind(path, NULL) == AGS_KIND_FILE) {
-            *format = e == 0u ? AGS_COVER_JPEG : AGS_COVER_PNG;
+        lgs_snprintf(name, sizeof(name), "%08X%s", (unsigned)title_id, EXTS[e]);
+        if (lgs_path_join(path, cap, app->covers_dir, name) == 0 && lgs_path_kind(path, NULL) == LGS_KIND_FILE) {
+            *format = e == 0u ? LGS_COVER_JPEG : LGS_COVER_PNG;
             return 0;
         }
     }
     return -1;
 }
 
-static int cover_wanted(ags_node *app, uint32_t title_id, uint32_t now)
+static int cover_wanted(lgs_node *app, uint32_t title_id, uint32_t now)
 {
-    char path[AGS_PATH_CAP];
+    char path[LGS_PATH_CAP];
     uint32_t format;
     size_t i;
 
@@ -1355,28 +1355,28 @@ static int cover_wanted(ags_node *app, uint32_t title_id, uint32_t now)
     return 1;
 }
 
-static void cover_missed(ags_node *app, uint32_t title_id, uint32_t now)
+static void cover_missed(lgs_node *app, uint32_t title_id, uint32_t now)
 {
     size_t i;
 
     for (i = 0; i < app->cover_miss_count && app->cover_misses[i].title_id != title_id; i++) {
     }
     if (i == app->cover_miss_count) {
-        if (app->cover_miss_count == AGS_MAX_COVER_MISSES) {
-            i = (size_t)(now % AGS_MAX_COVER_MISSES);
+        if (app->cover_miss_count == LGS_MAX_COVER_MISSES) {
+            i = (size_t)(now % LGS_MAX_COVER_MISSES);
         } else {
             app->cover_miss_count++;
         }
     }
     app->cover_misses[i].title_id = title_id;
-    app->cover_misses[i].retry_ms = now + AGS_COVER_RETRY_MS;
+    app->cover_misses[i].retry_ms = now + LGS_COVER_RETRY_MS;
 }
 
-static void want_cover(ags_node *app, ags_conn *c, uint32_t title_id, uint32_t now)
+static void want_cover(lgs_node *app, lgs_conn *c, uint32_t title_id, uint32_t now)
 {
     uint32_t k;
 
-    if (c->covers_count == AGS_COVERS_PER_ASK || !cover_wanted(app, title_id, now)) {
+    if (c->covers_count == LGS_COVERS_PER_ASK || !cover_wanted(app, title_id, now)) {
         return;
     }
     for (k = 0; k < c->covers_count; k++) {
@@ -1389,24 +1389,24 @@ static void want_cover(ags_node *app, ags_conn *c, uint32_t title_id, uint32_t n
 
 /* Another console asked for the covers this one lacks, a few at a time: its own games' first, then the network's,
  * a console in turn, while no covers connection is open. */
-static void ask_covers(ags_node *app, uint32_t now)
+static void ask_covers(lgs_node *app, uint32_t now)
 {
-    ags_conn want;
+    lgs_conn want;
     size_t i;
     size_t tried;
-    ags_conn *c;
-    ags_sock fd;
+    lgs_conn *c;
+    lgs_sock fd;
 
     if (app->covers_dir[0] == '\0' || app->peers.count == 0u) {
         return;
     }
-    for (i = 0; i < AGS_MAX_CONNS; i++) {
-        if (app->conns[i] != NULL && app->conns[i]->role == AGS_ROLE_COVERS) {
+    for (i = 0; i < LGS_MAX_CONNS; i++) {
+        if (app->conns[i] != NULL && app->conns[i]->role == LGS_ROLE_COVERS) {
             return;
         }
     }
     for (tried = 0; tried < app->peers.count; tried++) {
-        const ags_peer *peer = &app->peers.peers[(app->cover_peer + tried) % app->peers.count];
+        const lgs_peer *peer = &app->peers.peers[(app->cover_peer + tried) % app->peers.count];
         size_t k;
 
         if (peer->id == 0u || peer->port == 0u) {
@@ -1417,7 +1417,7 @@ static void ask_covers(ags_node *app, uint32_t now)
             want_cover(app, &want, app->local[i]->rec.title_id, now);
         }
         for (k = 0; k < app->peers.count; k++) {
-            const ags_peer *other = &app->peers.peers[k];
+            const lgs_peer *other = &app->peers.peers[k];
             for (i = 0; other->id != 0u && i < other->game_count; i++) {
                 want_cover(app, &want, other->games[i].title_id, now);
             }
@@ -1426,16 +1426,16 @@ static void ask_covers(ags_node *app, uint32_t now)
         if (want.covers_count == 0u) {
             return;
         }
-        fd = ags_tcp_connect(peer->ipv4, peer->port);
-        if (fd == AGS_SOCK_NONE) {
+        fd = lgs_tcp_connect(peer->ipv4, peer->port);
+        if (fd == LGS_SOCK_NONE) {
             return;
         }
-        c = conn_add(app, fd, AGS_ROLE_COVERS);
+        c = conn_add(app, fd, LGS_ROLE_COVERS);
         if (c == NULL) {
-            ags_sock_close(fd);
+            lgs_sock_close(fd);
             return;
         }
-        c->state = AGS_CONN_CONNECTING;
+        c->state = LGS_CONN_CONNECTING;
         c->peer_id = peer->id;
         memcpy(c->covers, want.covers, sizeof(c->covers));
         c->covers_count = want.covers_count;
@@ -1444,13 +1444,13 @@ static void ask_covers(ags_node *app, uint32_t now)
     }
 }
 
-static int send_cover_reqs(ags_node *app, ags_conn *c)
+static int send_cover_reqs(lgs_node *app, lgs_conn *c)
 {
     uint32_t k;
 
     for (k = 0; k < c->covers_count; k++) {
-        uint8_t buf[AGS_HEADER_LEN + AGS_COVER_REQ_PAYLOAD_LEN];
-        size_t len = ags_build_cover_req(buf, sizeof(buf), app->id, app->seq++, c->covers[k]);
+        uint8_t buf[LGS_HEADER_LEN + LGS_COVER_REQ_PAYLOAD_LEN];
+        size_t len = lgs_build_cover_req(buf, sizeof(buf), app->id, app->seq++, c->covers[k]);
         if (len == 0u || send_all(c->sock, buf, len) != 0) {
             return -1;
         }
@@ -1460,12 +1460,12 @@ static int send_cover_reqs(ags_node *app, ags_conn *c)
 
 /* A cover as it came: only one asked for, only a JPEG or PNG that starts as one, written beside its name and moved
  * there, never over a cover there is. Returns -1 to close the connection, once every one asked for is answered. */
-static int on_cover_data(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+static int on_cover_data(lgs_node *app, lgs_conn *c, const uint8_t *buf, size_t len)
 {
     static const uint8_t JPEG[] = { 0xFF, 0xD8, 0xFF };
     static const uint8_t PNG[] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
-    uint32_t now = ags_plat_now_ms();
-    ags_header h;
+    uint32_t now = lgs_plat_now_ms();
+    lgs_header h;
     uint32_t title_id;
     uint32_t format;
     uint32_t existing;
@@ -1473,12 +1473,12 @@ static int on_cover_data(ags_node *app, ags_conn *c, const uint8_t *buf, size_t 
     size_t data_len;
     uint32_t k;
     char name[24];
-    char path[AGS_PATH_CAP];
-    char part[AGS_PATH_CAP];
-    ags_fh f;
+    char path[LGS_PATH_CAP];
+    char part[LGS_PATH_CAP];
+    lgs_fh f;
     int ok;
 
-    if (ags_parse_cover_data(buf, len, &h, &title_id, &format, &data, &data_len) != 0) {
+    if (lgs_parse_cover_data(buf, len, &h, &title_id, &format, &data, &data_len) != 0) {
         return -1;
     }
     for (k = 0; k < c->covers_count && c->covers[k] != title_id; k++) {
@@ -1488,105 +1488,105 @@ static int on_cover_data(ags_node *app, ags_conn *c, const uint8_t *buf, size_t 
     }
     c->covers[k] = 0u;
     c->covers_answered++;
-    if (format == AGS_COVER_NONE) {
+    if (format == LGS_COVER_NONE) {
         cover_missed(app, title_id, now);
-    } else if ((format == AGS_COVER_JPEG && data_len >= sizeof(JPEG) && memcmp(data, JPEG, sizeof(JPEG)) == 0) ||
-               (format == AGS_COVER_PNG && data_len >= sizeof(PNG) && memcmp(data, PNG, sizeof(PNG)) == 0)) {
-        if (cover_path(app, title_id, path, sizeof(path), &existing) != 0 && ags_mkdir(app->covers_dir) == 0) {
-            ags_snprintf(name, sizeof(name), ".%08X.part", (unsigned)title_id);
-            ok = ags_path_join(part, sizeof(part), app->covers_dir, name) == 0;
-            ags_snprintf(name, sizeof(name), "%08X%s", (unsigned)title_id, format == AGS_COVER_JPEG ? ".jpg" : ".png");
-            ok = ok && ags_path_join(path, sizeof(path), app->covers_dir, name) == 0;
-            f = ok ? ags_file_open(part, AGS_OPEN_WRITE) : AGS_FH_NONE;
-            if (f != AGS_FH_NONE) {
-                ok = ags_file_set_size(f, 0u) == 0 && ags_file_write_at(f, data, data_len, 0u) == 0;
-                ags_file_close(f);
-                if (ok && ags_rename(part, path) == 0) {
+    } else if ((format == LGS_COVER_JPEG && data_len >= sizeof(JPEG) && memcmp(data, JPEG, sizeof(JPEG)) == 0) ||
+               (format == LGS_COVER_PNG && data_len >= sizeof(PNG) && memcmp(data, PNG, sizeof(PNG)) == 0)) {
+        if (cover_path(app, title_id, path, sizeof(path), &existing) != 0 && lgs_mkdir(app->covers_dir) == 0) {
+            lgs_snprintf(name, sizeof(name), ".%08X.part", (unsigned)title_id);
+            ok = lgs_path_join(part, sizeof(part), app->covers_dir, name) == 0;
+            lgs_snprintf(name, sizeof(name), "%08X%s", (unsigned)title_id, format == LGS_COVER_JPEG ? ".jpg" : ".png");
+            ok = ok && lgs_path_join(path, sizeof(path), app->covers_dir, name) == 0;
+            f = ok ? lgs_file_open(part, LGS_OPEN_WRITE) : LGS_FH_NONE;
+            if (f != LGS_FH_NONE) {
+                ok = lgs_file_set_size(f, 0u) == 0 && lgs_file_write_at(f, data, data_len, 0u) == 0;
+                lgs_file_close(f);
+                if (ok && lgs_rename(part, path) == 0) {
                     app->covers_received++;
-                    ags_logf("cover %08X from another console, %zu bytes", (unsigned)title_id, data_len);
+                    lgs_logf("cover %08X from another console, %zu bytes", (unsigned)title_id, data_len);
                 } else {
-                    ags_unlink(part);
+                    lgs_unlink(part);
                 }
             }
         }
     } else {
-        ags_logf("cover %08X from another console isn't a JPEG or PNG; not kept", (unsigned)title_id);
+        lgs_logf("cover %08X from another console isn't a JPEG or PNG; not kept", (unsigned)title_id);
         cover_missed(app, title_id, now);
     }
     return c->covers_answered == c->covers_count ? -1 : 0;
 }
 
 /* A cover asked for, from the covers folder: the file as it is, or none. */
-static int serve_cover_req(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+static int serve_cover_req(lgs_node *app, lgs_conn *c, const uint8_t *buf, size_t len)
 {
-    ags_header h;
+    lgs_header h;
     uint32_t title_id;
-    uint32_t format = AGS_COVER_NONE;
-    char path[AGS_PATH_CAP];
+    uint32_t format = LGS_COVER_NONE;
+    char path[LGS_PATH_CAP];
     uint64_t size = 0;
     uint8_t *data = NULL;
     uint8_t *out;
     size_t out_len;
     int rc;
 
-    if (ags_parse_cover_req(buf, len, &h, &title_id) != 0) {
+    if (lgs_parse_cover_req(buf, len, &h, &title_id) != 0) {
         return -1;
     }
     if (app->covers_dir[0] != '\0' && title_id != 0u && cover_path(app, title_id, path, sizeof(path), &format) == 0 &&
-        ags_path_kind(path, &size) == AGS_KIND_FILE && size > 0u && size <= AGS_MAX_COVER &&
-        (data = (uint8_t *)ags_calloc(1, (size_t)size)) != NULL) {
-        ags_fh f = ags_file_open(path, AGS_OPEN_READ);
-        if (f == AGS_FH_NONE || ags_file_read_at(f, data, (size_t)size, 0u) != 0) {
-            format = AGS_COVER_NONE;
+        lgs_path_kind(path, &size) == LGS_KIND_FILE && size > 0u && size <= LGS_MAX_COVER &&
+        (data = (uint8_t *)lgs_calloc(1, (size_t)size)) != NULL) {
+        lgs_fh f = lgs_file_open(path, LGS_OPEN_READ);
+        if (f == LGS_FH_NONE || lgs_file_read_at(f, data, (size_t)size, 0u) != 0) {
+            format = LGS_COVER_NONE;
         }
-        if (f != AGS_FH_NONE) {
-            ags_file_close(f);
+        if (f != LGS_FH_NONE) {
+            lgs_file_close(f);
         }
     } else {
-        format = AGS_COVER_NONE;
+        format = LGS_COVER_NONE;
     }
-    out_len = AGS_HEADER_LEN + AGS_COVER_DATA_FIXED_LEN + (format != AGS_COVER_NONE ? (size_t)size : 0u);
-    out = (uint8_t *)ags_calloc(1, out_len);
+    out_len = LGS_HEADER_LEN + LGS_COVER_DATA_FIXED_LEN + (format != LGS_COVER_NONE ? (size_t)size : 0u);
+    out = (uint8_t *)lgs_calloc(1, out_len);
     if (out == NULL) {
-        ags_free(data);
+        lgs_free(data);
         return -1;
     }
-    out_len = ags_build_cover_data(out, out_len, app->id, app->seq++, title_id, format, data, (size_t)size);
+    out_len = lgs_build_cover_data(out, out_len, app->id, app->seq++, title_id, format, data, (size_t)size);
     rc = out_len > 0u ? send_all(c->sock, out, out_len) : -1;
-    ags_free(out);
-    ags_free(data);
+    lgs_free(out);
+    lgs_free(data);
     return rc;
 }
 
-uint32_t ags_node_covers_received(const ags_node *node)
+uint32_t lgs_node_covers_received(const lgs_node *node)
 {
     return node->covers_received;
 }
 
 /* ---- downloader side ---- */
 
-static int on_manifest(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+static int on_manifest(lgs_node *app, lgs_conn *c, const uint8_t *buf, size_t len)
 {
-    ags_manifest m;
-    ags_header h;
+    lgs_manifest m;
+    lgs_header h;
     const uint8_t *id;
     uint32_t chunk_size = 0;
 
-    if (app->dl_state != AGS_DL_ACTIVE) {
+    if (app->dl_state != LGS_DL_ACTIVE) {
         return 0;
     }
-    ags_manifest_init(&m);
-    if (ags_parse_manifest(buf, len, &h, &id, &chunk_size, &m) != 0) {
+    lgs_manifest_init(&m);
+    if (lgs_parse_manifest(buf, len, &h, &id, &chunk_size, &m) != 0) {
         return -1;
     }
-    if (!ags_id_equal(id, app->want_id) || chunk_size != app->want.chunk_size ||
+    if (!lgs_id_equal(id, app->want_id) || chunk_size != app->want.chunk_size ||
         m.total != app->want.size) {
-        ags_manifest_free(&m);
+        lgs_manifest_free(&m);
         return -1;
     }
     if (app->dl_have_manifest) {
         int same = manifest_equal(&m, &app->dl_manifest);
-        ags_manifest_free(&m);
+        lgs_manifest_free(&m);
         if (!same) {
             return -1;
         }
@@ -1596,27 +1596,27 @@ static int on_manifest(ags_node *app, ags_conn *c, const uint8_t *buf, size_t le
 
         app->dl_manifest = m;
         app->dl_have_manifest = 1;
-        ok = ags_transfer_start(&app->xfer, app->want_id, m.total, chunk_size) == 0 &&
+        ok = lgs_transfer_start(&app->xfer, app->want_id, m.total, chunk_size) == 0 &&
              place_partial(app, &app->dl_manifest) == 0;
         if (ok) {
             resumed = load_progress(app);
             ok = prepare_partial(app, &app->dl_manifest, resumed > 0) == 0;
         }
         if (!ok) {
-            ags_logf("cannot prepare %s", app->dl_dir);
-            ags_transfer_free(&app->xfer);
-            ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot create the download folder");
+            lgs_logf("cannot prepare %s", app->dl_dir);
+            lgs_transfer_free(&app->xfer);
+            lgs_snprintf(app->dl_error, sizeof(app->dl_error), "cannot create the download folder");
             dl_fail(app);
             return -1;
         }
-        ags_logf("receiving %zu file(s), %u chunks of %u bytes", m.count,
+        lgs_logf("receiving %zu file(s), %u chunks of %u bytes", m.count,
                app->xfer.chunk_count, chunk_size);
         if (resumed > 0) {
-            ags_logf("carrying on: %d of %u chunks had come before", resumed, app->xfer.chunk_count);
+            lgs_logf("carrying on: %d of %u chunks had come before", resumed, app->xfer.chunk_count);
             app->rate_mark_bytes = app->dl_received;
             app->progress_done = app->xfer.done_count;
-            if (ags_transfer_complete(&app->xfer)) {
-                app->dl_state = AGS_DL_VERIFYING;
+            if (lgs_transfer_complete(&app->xfer)) {
+                app->dl_state = LGS_DL_VERIFYING;
             }
         } else {
             app->dl_received = 0;
@@ -1627,7 +1627,7 @@ static int on_manifest(ags_node *app, ags_conn *c, const uint8_t *buf, size_t le
     return 0;
 }
 
-static int on_have(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+static int on_have(lgs_node *app, lgs_conn *c, const uint8_t *buf, size_t len)
 {
     const uint8_t *id;
     const uint8_t *bitmap;
@@ -1635,200 +1635,200 @@ static int on_have(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
     uint32_t chunk_size = 0;
     uint32_t count = 0;
     size_t bitmap_len = 0;
-    ags_header h;
+    lgs_header h;
 
-    if (app->dl_state != AGS_DL_ACTIVE) {
+    if (app->dl_state != LGS_DL_ACTIVE) {
         return 0;
     }
     if (!c->manifest_ok ||
-        ags_parse_have(buf, len, &h, &id, &size, &chunk_size, &count,
+        lgs_parse_have(buf, len, &h, &id, &size, &chunk_size, &count,
                        &bitmap, &bitmap_len) != 0 ||
-        !ags_id_equal(id, app->want_id) || size != app->xfer.size ||
+        !lgs_id_equal(id, app->want_id) || size != app->xfer.size ||
         chunk_size != app->xfer.chunk_size || count != app->xfer.chunk_count) {
         return -1;
     }
-    ags_transfer_add_source(&app->xfer, (unsigned)c->source, bitmap, bitmap_len);
+    lgs_transfer_add_source(&app->xfer, (unsigned)c->source, bitmap, bitmap_len);
     c->have_ok = 1;
     return 0;
 }
 
-static int on_chunk_data(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+static int on_chunk_data(lgs_node *app, lgs_conn *c, const uint8_t *buf, size_t len)
 {
     const uint8_t *id;
     const uint8_t *data;
     uint32_t index = 0;
     size_t data_len = 0;
-    ags_header h;
+    lgs_header h;
 
-    if (app->dl_state != AGS_DL_ACTIVE) {
+    if (app->dl_state != LGS_DL_ACTIVE) {
         return 0;
     }
     if (!c->have_ok ||
-        ags_parse_chunk_data(buf, len, &h, &id, &index, &data, &data_len) != 0 ||
-        !ags_id_equal(id, app->want_id) || index >= app->xfer.chunk_count ||
-        data_len != ags_transfer_chunk_len(&app->xfer, index)) {
+        lgs_parse_chunk_data(buf, len, &h, &id, &index, &data, &data_len) != 0 ||
+        !lgs_id_equal(id, app->want_id) || index >= app->xfer.chunk_count ||
+        data_len != lgs_transfer_chunk_len(&app->xfer, index)) {
         return -1;
     }
-    if (app->xfer.chunks[index].state == AGS_CHUNK_DONE) {
+    if (app->xfer.chunks[index].state == LGS_CHUNK_DONE) {
         return 0;
     }
     if (span_io(app->dl_dir, &app->dl_manifest, (uint64_t)index * app->xfer.chunk_size,
                 (uint8_t *)data, data_len, 1) != 0) {
-        ags_logf("write failed in %s", app->dl_dir);
-        ags_snprintf(app->dl_error, sizeof(app->dl_error), "write failed (disk full?)");
+        lgs_logf("write failed in %s", app->dl_dir);
+        lgs_snprintf(app->dl_error, sizeof(app->dl_error), "write failed (disk full?)");
         dl_fail(app);
         return -1;
     }
-    if (ags_transfer_done(&app->xfer, index) == 1) {
+    if (lgs_transfer_done(&app->xfer, index) == 1) {
         app->dl_received += data_len;
-        if (app->xfer.done_count % 64u == 0u || ags_transfer_complete(&app->xfer)) {
-            ags_logf("progress %u/%u chunks", app->xfer.done_count, app->xfer.chunk_count);
+        if (app->xfer.done_count % 64u == 0u || lgs_transfer_complete(&app->xfer)) {
+            lgs_logf("progress %u/%u chunks", app->xfer.done_count, app->xfer.chunk_count);
         }
     }
-    if (ags_transfer_complete(&app->xfer)) {
-        app->dl_state = AGS_DL_VERIFYING;
+    if (lgs_transfer_complete(&app->xfer)) {
+        app->dl_state = LGS_DL_VERIFYING;
     }
     return 0;
 }
 
-static int pick_final_dir(ags_node *app, char *out, size_t cap)
+static int pick_final_dir(lgs_node *app, char *out, size_t cap)
 {
-    char name[AGS_MAX_NAME + 1u];
-    char hex[AGS_GAME_ID_LEN * 2u + 1u];
+    char name[LGS_MAX_NAME + 1u];
+    char hex[LGS_GAME_ID_LEN * 2u + 1u];
     size_t n;
 
     safe_name(name, app->want.title, app->want_id);
-    if (ags_path_join(out, cap, app->share, name) != 0) {
+    if (lgs_path_join(out, cap, app->share, name) != 0) {
         return -1;
     }
-    if (ags_path_kind(out, NULL) == AGS_KIND_NONE) {
+    if (lgs_path_kind(out, NULL) == LGS_KIND_NONE) {
         return 0;
     }
-    ags_id_hex(hex, app->want_id);
+    lgs_id_hex(hex, app->want_id);
     n = strlen(name);
-    if (n > AGS_MAX_NAME - 9u) {
-        n = AGS_MAX_NAME - 9u;
+    if (n > LGS_MAX_NAME - 9u) {
+        n = LGS_MAX_NAME - 9u;
     }
     name[n] = ' ';
     memcpy(name + n + 1u, hex, 8u);
     name[n + 9u] = '\0';
-    if (ags_path_join(out, cap, app->share, name) != 0) {
+    if (lgs_path_join(out, cap, app->share, name) != 0) {
         return -1;
     }
-    return ags_path_kind(out, NULL) == AGS_KIND_NONE ? 0 : -1;
+    return lgs_path_kind(out, NULL) == LGS_KIND_NONE ? 0 : -1;
 }
 
 /* Shown once per failure; dl_error already says why. */
-static void dl_fail(ags_node *app)
+static void dl_fail(lgs_node *app)
 {
     char note[96];
 
-    app->dl_state = AGS_DL_FAILED;
-    ags_snprintf(note, sizeof(note), "Game Share: %s failed", app->want.title);
-    ags_plat_notify(note);
+    app->dl_state = LGS_DL_FAILED;
+    lgs_snprintf(note, sizeof(note), "Game Share: %s failed", app->want.title);
+    lgs_plat_notify(note);
     report_queue(app);
 }
 
 /* A downloaded content package's <title ID>/<type> folder moved from the partial folder into the content folder, as
  * the console keeps it; the title ID's folder made if it isn't there, as for a title with DLC and no game yet. */
-static int move_content(ags_node *app, char prefix[18], char *final_dir, size_t cap)
+static int move_content(lgs_node *app, char prefix[18], char *final_dir, size_t cap)
 {
     char title_id[9];
-    char title_dir[AGS_PATH_CAP];
-    char from[AGS_PATH_CAP];
+    char title_dir[LGS_PATH_CAP];
+    char from[LGS_PATH_CAP];
 
     if (content_prefix(&app->dl_manifest, prefix) != 0) {
-        ags_snprintf(app->dl_error, sizeof(app->dl_error), "the package's files aren't in one folder");
+        lgs_snprintf(app->dl_error, sizeof(app->dl_error), "the package's files aren't in one folder");
         return -1;
     }
     memcpy(title_id, prefix, 8);
     title_id[8] = '\0';
-    if (ags_path_join(title_dir, sizeof(title_dir), app->content, title_id) != 0 || ags_mkdir(title_dir) != 0 ||
-        ags_path_join(final_dir, cap, app->content, prefix) != 0 ||
-        ags_path_join(from, sizeof(from), app->dl_dir, prefix) != 0) {
-        ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot make the title's folder");
+    if (lgs_path_join(title_dir, sizeof(title_dir), app->content, title_id) != 0 || lgs_mkdir(title_dir) != 0 ||
+        lgs_path_join(final_dir, cap, app->content, prefix) != 0 ||
+        lgs_path_join(from, sizeof(from), app->dl_dir, prefix) != 0) {
+        lgs_snprintf(app->dl_error, sizeof(app->dl_error), "cannot make the title's folder");
         return -1;
     }
-    if (ags_path_kind(final_dir, NULL) != AGS_KIND_NONE) {
-        ags_logf("%s is there already; kept the download in %s", final_dir, app->dl_dir);
-        ags_snprintf(app->dl_error, sizeof(app->dl_error), "this console has that title's packages already");
+    if (lgs_path_kind(final_dir, NULL) != LGS_KIND_NONE) {
+        lgs_logf("%s is there already; kept the download in %s", final_dir, app->dl_dir);
+        lgs_snprintf(app->dl_error, sizeof(app->dl_error), "this console has that title's packages already");
         return -1;
     }
-    if (ags_rename(from, final_dir) != 0) {
-        ags_logf("cannot move %s to %s", from, final_dir);
-        ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot move the download into the content folder");
+    if (lgs_rename(from, final_dir) != 0) {
+        lgs_logf("cannot move %s to %s", from, final_dir);
+        lgs_snprintf(app->dl_error, sizeof(app->dl_error), "cannot move the download into the content folder");
         return -1;
     }
     /* The partial folder's title ID folder, then the partial folder, now empty. */
-    if (ags_path_join(from, sizeof(from), app->dl_dir, title_id) == 0) {
-        ags_rmdir(from);
+    if (lgs_path_join(from, sizeof(from), app->dl_dir, title_id) == 0) {
+        lgs_rmdir(from);
     }
-    ags_rmdir(app->dl_dir);
+    lgs_rmdir(app->dl_dir);
     return 0;
 }
 
 /* Recompute the id over what was written, then move the folder into the share (or a content package into the content
  * folder) and start seeding it. */
-static void finish_download(ags_node *app)
+static void finish_download(lgs_node *app)
 {
-    uint8_t id[AGS_GAME_ID_LEN];
-    char final_dir[AGS_PATH_CAP];
+    uint8_t id[LGS_GAME_ID_LEN];
+    char final_dir[LGS_PATH_CAP];
     char prefix[18] = "";
     dir_ctx ctx;
-    ags_local *g;
+    lgs_local *g;
 
     close_clients(app);
     ctx.dir = app->dl_dir;
     ctx.m = &app->dl_manifest;
-    if (ags_manifest_compute_id(&app->dl_manifest, dir_read, &ctx, id) != 0 ||
-        !ags_id_equal(id, app->want_id)) {
-        ags_logf("download failed verification; kept %s", app->dl_dir);
+    if (lgs_manifest_compute_id(&app->dl_manifest, dir_read, &ctx, id) != 0 ||
+        !lgs_id_equal(id, app->want_id)) {
+        lgs_logf("download failed verification; kept %s", app->dl_dir);
         /* Not carried on from: downloaded again, it starts from the beginning. */
         remove_progress(app);
-        ags_snprintf(app->dl_error, sizeof(app->dl_error), "downloaded files did not verify");
+        lgs_snprintf(app->dl_error, sizeof(app->dl_error), "downloaded files did not verify");
         dl_fail(app);
         return;
     }
-    if (app->want.flags & AGS_GAME_CONTENT) {
+    if (app->want.flags & LGS_GAME_CONTENT) {
         if (move_content(app, prefix, final_dir, sizeof(final_dir)) != 0) {
             dl_fail(app);
             return;
         }
     } else if (pick_final_dir(app, final_dir, sizeof(final_dir)) != 0 ||
-               ags_rename(app->dl_dir, final_dir) != 0) {
-        ags_logf("cannot move %s into the share", app->dl_dir);
-        ags_snprintf(app->dl_error, sizeof(app->dl_error), "cannot move the download into the share");
+               lgs_rename(app->dl_dir, final_dir) != 0) {
+        lgs_logf("cannot move %s into the share", app->dl_dir);
+        lgs_snprintf(app->dl_error, sizeof(app->dl_error), "cannot move the download into the share");
         dl_fail(app);
         return;
     }
     remove_progress(app);
-    ags_logf("download complete: %s", final_dir);
+    lgs_logf("download complete: %s", final_dir);
     {
         char note[96];
-        ags_snprintf(note, sizeof(note), "Game Share: %s downloaded", app->want.title);
-        ags_plat_notify(note);
+        lgs_snprintf(note, sizeof(note), "Game Share: %s downloaded", app->want.title);
+        lgs_plat_notify(note);
     }
-    ags_snprintf(app->dl_path, sizeof(app->dl_path), "%s", final_dir);
-    g = (app->want.flags & AGS_GAME_CONTENT) ?
-            scan_tree(app, app->content, prefix, app->want.title, AGS_GAME_CONTENT, app->want.title_id,
+    lgs_snprintf(app->dl_path, sizeof(app->dl_path), "%s", final_dir);
+    g = (app->want.flags & LGS_GAME_CONTENT) ?
+            scan_tree(app, app->content, prefix, app->want.title, LGS_GAME_CONTENT, app->want.title_id,
                       app->want.content_type) :
             scan_game(app, final_dir, app->want.title, app->want.title_id);
     if (g != NULL) {
         add_local(app, g);
         report_games(app);
     }
-    ags_manifest_free(&app->dl_manifest);
+    lgs_manifest_free(&app->dl_manifest);
     app->dl_have_manifest = 0;
-    app->dl_state = AGS_DL_DONE;
+    app->dl_state = LGS_DL_DONE;
     report_queue(app);
 }
 
 /* Forget the current download. Files are left alone; see remove_partial. */
-static void dl_reset(ags_node *app)
+static void dl_reset(lgs_node *app)
 {
     close_clients(app);
-    ags_transfer_free(&app->xfer);
-    ags_manifest_free(&app->dl_manifest);
+    lgs_transfer_free(&app->xfer);
+    lgs_manifest_free(&app->dl_manifest);
     app->dl_have_manifest = 0;
     memset(&app->want, 0, sizeof(app->want));
     memset(app->want_id, 0, sizeof(app->want_id));
@@ -1839,12 +1839,12 @@ static void dl_reset(ags_node *app)
     app->dl_rate = 0;
     app->rate_mark_bytes = 0;
     app->progress_done = 0;
-    app->dl_state = AGS_DL_IDLE;
+    app->dl_state = LGS_DL_IDLE;
 }
 
 /* Delete exactly the files the manifest names inside the partial folder, then any
  * directories that are left empty. Nothing outside dl_dir is touched. */
-static void remove_partial(ags_node *app)
+static void remove_partial(lgs_node *app)
 {
     size_t i;
 
@@ -1853,52 +1853,52 @@ static void remove_partial(ags_node *app)
     }
     remove_progress(app);
     for (i = 0; app->dl_have_manifest && i < app->dl_manifest.count; i++) {
-        const char *rel = ags_manifest_path(&app->dl_manifest, i);
-        char path[AGS_PATH_CAP];
-        char sub[AGS_MAX_PATH + 1u];
+        const char *rel = lgs_manifest_path(&app->dl_manifest, i);
+        char path[LGS_PATH_CAP];
+        char sub[LGS_MAX_PATH + 1u];
         size_t j;
 
-        if (ags_path_join(path, sizeof(path), app->dl_dir, rel) == 0) {
-            ags_unlink(path);
+        if (lgs_path_join(path, sizeof(path), app->dl_dir, rel) == 0) {
+            lgs_unlink(path);
         }
-        ags_snprintf(sub, sizeof(sub), "%s", rel);
+        lgs_snprintf(sub, sizeof(sub), "%s", rel);
         for (j = strlen(sub); j > 0u; j--) {
             if (sub[j - 1u] == '/') {
                 sub[j - 1u] = '\0';
-                if (ags_path_join(path, sizeof(path), app->dl_dir, sub) == 0) {
-                    ags_rmdir(path);
+                if (lgs_path_join(path, sizeof(path), app->dl_dir, sub) == 0) {
+                    lgs_rmdir(path);
                 }
             }
         }
     }
-    ags_rmdir(app->dl_dir);
+    lgs_rmdir(app->dl_dir);
 }
 
-static int dl_busy(const ags_node *app)
+static int dl_busy(const lgs_node *app)
 {
-    return app->dl_state == AGS_DL_SEARCHING || app->dl_state == AGS_DL_ACTIVE ||
-           app->dl_state == AGS_DL_VERIFYING;
+    return app->dl_state == LGS_DL_SEARCHING || app->dl_state == LGS_DL_ACTIVE ||
+           app->dl_state == LGS_DL_VERIFYING;
 }
 
-int ags_node_busy(const ags_node *node)
+int lgs_node_busy(const lgs_node *node)
 {
     return dl_busy(node);
 }
 
 /* ---- downloads to do: the one running, and those waiting their turn ---- */
 
-static void running_entry(const ags_node *app, ags_queued *q)
+static void running_entry(const lgs_node *app, lgs_queued *q)
 {
     memset(q, 0, sizeof(*q));
-    ags_id_copy(q->id, app->want_id);
-    ags_snprintf(q->title, sizeof(q->title), "%s", app->want.title);
+    lgs_id_copy(q->id, app->want_id);
+    lgs_snprintf(q->title, sizeof(q->title), "%s", app->want.title);
     q->size = app->want.size;
 }
 
 /* The downloads still to do told to the node's owner, to keep for its next run. */
-static void report_queue(ags_node *app)
+static void report_queue(lgs_node *app)
 {
-    ags_queued running;
+    lgs_queued running;
 
     if (app->queue_fn == NULL) {
         return;
@@ -1907,103 +1907,103 @@ static void report_queue(ags_node *app)
     app->queue_fn(app->queue_ctx, dl_busy(app) ? &running : NULL, app->queue, app->queue_count);
 }
 
-static int queued_at(const ags_node *app, const uint8_t *id)
+static int queued_at(const lgs_node *app, const uint8_t *id)
 {
     size_t i;
 
     for (i = 0; i < app->queue_count; i++) {
-        if (ags_id_equal(app->queue[i].id, id)) {
+        if (lgs_id_equal(app->queue[i].id, id)) {
             return (int)i;
         }
     }
     return -1;
 }
 
-static void unqueue_at(ags_node *app, size_t index)
+static void unqueue_at(lgs_node *app, size_t index)
 {
     memmove(&app->queue[index], &app->queue[index + 1u], (app->queue_count - index - 1u) * sizeof(app->queue[0]));
     app->queue_count--;
 }
 
 /* The game's title and size into q, when a console is seen sharing it. */
-static void describe(const ags_node *app, ags_queued *q)
+static void describe(const lgs_node *app, lgs_queued *q)
 {
-    ags_seed seeds[AGS_MAX_PEERS];
+    lgs_seed seeds[LGS_MAX_PEERS];
     size_t seed_count = 0;
-    const ags_game *game = ags_peers_game(&app->peers, q->id, seeds, &seed_count);
+    const lgs_game *game = lgs_peers_game(&app->peers, q->id, seeds, &seed_count);
 
     if (game != NULL) {
-        ags_snprintf(q->title, sizeof(q->title), "%s", game->title);
+        lgs_snprintf(q->title, sizeof(q->title), "%s", game->title);
         q->size = game->size;
     }
 }
 
 /* known: the game's title and size as the queue had them, for a game no console is seen sharing yet; NULL for none. */
-static int start_download(ags_node *app, const uint8_t *id, const ags_queued *known)
+static int start_download(lgs_node *app, const uint8_t *id, const lgs_queued *known)
 {
-    char hex[AGS_GAME_ID_LEN * 2u + 1u];
-    char name[AGS_GAME_ID_LEN * 2u + 16u];
-    ags_seed seeds[AGS_MAX_PEERS];
+    char hex[LGS_GAME_ID_LEN * 2u + 1u];
+    char name[LGS_GAME_ID_LEN * 2u + 16u];
+    lgs_seed seeds[LGS_MAX_PEERS];
     size_t seed_count = 0;
-    const ags_game *game;
+    const lgs_game *game;
     int at;
 
     if (dl_busy(app)) {
         return -1;
     }
     dl_reset(app);
-    ags_id_copy(app->want_id, id);
-    ags_id_hex(hex, id);
-    ags_snprintf(name, sizeof(name), ".%s.partial", hex);
-    if (ags_path_join(app->dl_dir, sizeof(app->dl_dir), app->share, name) != 0) {
+    lgs_id_copy(app->want_id, id);
+    lgs_id_hex(hex, id);
+    lgs_snprintf(name, sizeof(name), ".%s.partial", hex);
+    if (lgs_path_join(app->dl_dir, sizeof(app->dl_dir), app->share, name) != 0) {
         app->dl_dir[0] = '\0';
         return -1;
     }
-    game = ags_peers_game(&app->peers, id, seeds, &seed_count);
+    game = lgs_peers_game(&app->peers, id, seeds, &seed_count);
     if (game != NULL) {
         app->want = *game;
     } else if (known != NULL) {
-        ags_snprintf(app->want.title, sizeof(app->want.title), "%s", known->title);
+        lgs_snprintf(app->want.title, sizeof(app->want.title), "%s", known->title);
         app->want.size = known->size;
     }
     at = queued_at(app, id);
     if (at >= 0) {
         unqueue_at(app, (size_t)at);
     }
-    app->dl_state = AGS_DL_SEARCHING;
-    app->search_since = ags_plat_now_ms();
-    ags_logf("looking for seeders");
+    app->dl_state = LGS_DL_SEARCHING;
+    app->search_since = lgs_plat_now_ms();
+    lgs_logf("looking for seeders");
     report_queue(app);
     return 0;
 }
 
 /* A download put in the queue, behind the one running: 1, or -1 when it's there already or the queue is full. */
-static int enqueue(ags_node *app, const uint8_t *id)
+static int enqueue(lgs_node *app, const uint8_t *id)
 {
-    ags_queued *q;
+    lgs_queued *q;
 
-    if (app->queue_count == AGS_NODE_MAX_QUEUE || queued_at(app, id) >= 0) {
+    if (app->queue_count == LGS_NODE_MAX_QUEUE || queued_at(app, id) >= 0) {
         return -1;
     }
     q = &app->queue[app->queue_count++];
     memset(q, 0, sizeof(*q));
-    ags_id_copy(q->id, id);
+    lgs_id_copy(q->id, id);
     describe(app, q);
-    ags_logf("queued %s, %zu waiting", q->title[0] != '\0' ? q->title : "a game", app->queue_count);
+    lgs_logf("queued %s, %zu waiting", q->title[0] != '\0' ? q->title : "a game", app->queue_count);
     report_queue(app);
     return 1;
 }
 
 /* The next waiting started once the download before it is over: done, failed or stopped. A game shared here by now
  * (copied in another way, or downloaded by a run that ended before it could say) is skipped. */
-static void advance_queue(ags_node *app)
+static void advance_queue(lgs_node *app)
 {
     while (!dl_busy(app) && app->queue_count > 0u) {
-        ags_queued next = app->queue[0];
+        lgs_queued next = app->queue[0];
 
         unqueue_at(app, 0u);
         if (find_local(app, next.id) != NULL) {
-            ags_logf("%s is here already; not downloaded again", next.title[0] != '\0' ? next.title : "a queued game");
+            lgs_logf("%s is here already; not downloaded again", next.title[0] != '\0' ? next.title : "a queued game");
             report_queue(app);
             continue;
         }
@@ -2014,25 +2014,25 @@ static void advance_queue(ags_node *app)
 }
 
 /* A download no console shares (yet: one that's off, or a run's first seconds) doesn't hold up those waiting that one
- * does: looked for AGS_ROTATE_MS, it goes to the back of the queue and the first waiting that a console shares starts. */
-static void rotate_queue(ags_node *app, uint32_t now)
+ * does: looked for LGS_ROTATE_MS, it goes to the back of the queue and the first waiting that a console shares starts. */
+static void rotate_queue(lgs_node *app, uint32_t now)
 {
-    ags_seed seeds[AGS_MAX_PEERS];
+    lgs_seed seeds[LGS_MAX_PEERS];
     size_t seed_count = 0;
-    ags_queued next;
-    ags_queued back;
+    lgs_queued next;
+    lgs_queued back;
     size_t i;
 
-    if (app->dl_state != AGS_DL_SEARCHING || app->queue_count == 0u ||
-        (uint32_t)(now - app->search_since) < AGS_ROTATE_MS) {
+    if (app->dl_state != LGS_DL_SEARCHING || app->queue_count == 0u ||
+        (uint32_t)(now - app->search_since) < LGS_ROTATE_MS) {
         return;
     }
-    if (ags_peers_game(&app->peers, app->want_id, seeds, &seed_count) != NULL && seed_count > 0u) {
+    if (lgs_peers_game(&app->peers, app->want_id, seeds, &seed_count) != NULL && seed_count > 0u) {
         return;
     }
     for (i = 0; i < app->queue_count; i++) {
         seed_count = 0;
-        if (ags_peers_game(&app->peers, app->queue[i].id, seeds, &seed_count) != NULL && seed_count > 0u) {
+        if (lgs_peers_game(&app->peers, app->queue[i].id, seeds, &seed_count) != NULL && seed_count > 0u) {
             break;
         }
     }
@@ -2044,39 +2044,39 @@ static void rotate_queue(ags_node *app, uint32_t now)
     running_entry(app, &back);
     unqueue_at(app, i);
     app->queue[app->queue_count++] = back;
-    ags_logf("no console is sharing %s; %s goes first", back.title[0] != '\0' ? back.title : "the download",
+    lgs_logf("no console is sharing %s; %s goes first", back.title[0] != '\0' ? back.title : "the download",
              next.title[0] != '\0' ? next.title : "the next");
     dl_reset(app);
     start_download(app, next.id, &next);
 }
 
-static void cancel_download(ags_node *app)
+static void cancel_download(lgs_node *app)
 {
-    if (app->dl_state == AGS_DL_IDLE) {
+    if (app->dl_state == LGS_DL_IDLE) {
         return;
     }
     close_clients(app);
-    if (app->dl_state != AGS_DL_DONE) {
+    if (app->dl_state != LGS_DL_DONE) {
         remove_partial(app);
-        ags_logf("download cancelled");
+        lgs_logf("download cancelled");
     }
     dl_reset(app);
     report_queue(app);
 }
 
-void ags_node_cancel_download(ags_node *node)
+void lgs_node_cancel_download(lgs_node *node)
 {
     cancel_download(node);
 }
 
-static void update_rate(ags_node *app, uint32_t now)
+static void update_rate(lgs_node *app, uint32_t now)
 {
     uint32_t elapsed = now - app->rate_mark_ms;
 
-    if (elapsed < AGS_RATE_MS) {
+    if (elapsed < LGS_RATE_MS) {
         return;
     }
-    app->dl_rate = app->dl_state == AGS_DL_ACTIVE ?
+    app->dl_rate = app->dl_state == LGS_DL_ACTIVE ?
                    (app->dl_received - app->rate_mark_bytes) * 1000u / elapsed : 0u;
     app->rate_mark_bytes = app->dl_received;
     app->rate_mark_ms = now;
@@ -2084,34 +2084,34 @@ static void update_rate(ags_node *app, uint32_t now)
 
 /* Connect to every advertised seeder not already connected. Runs while searching and
  * during the transfer so new or returning seeders are picked up. */
-static void search_seeders(ags_node *app)
+static void search_seeders(lgs_node *app)
 {
-    ags_seed seeds[AGS_MAX_PEERS];
+    lgs_seed seeds[LGS_MAX_PEERS];
     size_t seed_count = 0;
-    const ags_game *game;
+    const lgs_game *game;
     size_t i;
 
-    game = ags_peers_game(&app->peers, app->want_id, seeds, &seed_count);
+    game = lgs_peers_game(&app->peers, app->want_id, seeds, &seed_count);
     if (game == NULL || seed_count == 0u) {
         return;
     }
-    if (app->dl_state == AGS_DL_SEARCHING) {
+    if (app->dl_state == LGS_DL_SEARCHING) {
         if (game->size == 0u || game->chunk_size == 0u ||
-            game->chunk_size > AGS_MAX_CHUNK_SIZE) {
+            game->chunk_size > LGS_MAX_CHUNK_SIZE) {
             return;
         }
         app->want = *game;
-        app->dl_state = AGS_DL_ACTIVE;
-        ags_logf("found \"%s\" (%llu bytes) on %zu seeder(s)", game->title,
+        app->dl_state = LGS_DL_ACTIVE;
+        lgs_logf("found \"%s\" (%llu bytes) on %zu seeder(s)", game->title,
                (unsigned long long)game->size, seed_count);
     }
     for (i = 0; i < seed_count; i++) {
         size_t j;
         int connected = 0;
 
-        for (j = 0; j < AGS_MAX_CONNS; j++) {
-            const ags_conn *c = app->conns[j];
-            if (c != NULL && c->role == AGS_ROLE_CLIENT && c->peer_id == seeds[i].id) {
+        for (j = 0; j < LGS_MAX_CONNS; j++) {
+            const lgs_conn *c = app->conns[j];
+            if (c != NULL && c->role == LGS_ROLE_CLIENT && c->peer_id == seeds[i].id) {
                 connected = 1;
                 break;
             }
@@ -2122,30 +2122,30 @@ static void search_seeders(ags_node *app)
     }
 }
 
-static void pump_download(ags_node *app)
+static void pump_download(lgs_node *app)
 {
     size_t i;
 
-    if (app->dl_state != AGS_DL_ACTIVE || app->xfer.chunks == NULL) {
+    if (app->dl_state != LGS_DL_ACTIVE || app->xfer.chunks == NULL) {
         return;
     }
-    for (i = 0; i < AGS_MAX_CONNS; i++) {
-        ags_conn *c = app->conns[i];
+    for (i = 0; i < LGS_MAX_CONNS; i++) {
+        lgs_conn *c = app->conns[i];
         uint32_t index;
 
-        if (c == NULL || c->role != AGS_ROLE_CLIENT || c->state != AGS_CONN_ACTIVE ||
+        if (c == NULL || c->role != LGS_ROLE_CLIENT || c->state != LGS_CONN_ACTIVE ||
             !c->have_ok) {
             continue;
         }
-        while (ags_transfer_next(&app->xfer, (unsigned)c->source, &index) == 0) {
-            uint8_t buf[AGS_HEADER_LEN + AGS_CHUNK_REQ_PAYLOAD_LEN];
-            size_t len = ags_build_chunk_req(buf, sizeof(buf), app->id,
+        while (lgs_transfer_next(&app->xfer, (unsigned)c->source, &index) == 0) {
+            uint8_t buf[LGS_HEADER_LEN + LGS_CHUNK_REQ_PAYLOAD_LEN];
+            size_t len = lgs_build_chunk_req(buf, sizeof(buf), app->id,
                                              app->seq++, app->want_id, index);
             if (len == 0u || send_all(c->sock, buf, len) != 0) {
                 conn_close(app, i);
                 break;
             }
-            ags_transfer_inflight(&app->xfer, index, (unsigned)c->source, ags_plat_now_ms());
+            lgs_transfer_inflight(&app->xfer, index, (unsigned)c->source, lgs_plat_now_ms());
         }
     }
 }
@@ -2153,20 +2153,20 @@ static void pump_download(ags_node *app)
 /* A seeder that misses the deadline is disconnected rather than handed more chunks, so a
  * hung or powered-off console cannot keep re-claiming the requeued work. It is reconnected
  * by search_seeders while it is still announcing itself. */
-static void check_timeouts(ags_node *app)
+static void check_timeouts(lgs_node *app)
 {
     uint16_t stale = 0;
     unsigned source;
     uint32_t index;
     size_t i;
 
-    while (app->dl_state == AGS_DL_ACTIVE &&
-           ags_transfer_timeout(&app->xfer, ags_plat_now_ms(), &source, &index) == 0) {
-        ags_logf("chunk %u timed out on seeder %u; requeued", index, source);
+    while (app->dl_state == LGS_DL_ACTIVE &&
+           lgs_transfer_timeout(&app->xfer, lgs_plat_now_ms(), &source, &index) == 0) {
+        lgs_logf("chunk %u timed out on seeder %u; requeued", index, source);
         stale = (uint16_t)(stale | (1u << source));
     }
-    for (i = 0; stale != 0u && i < AGS_MAX_CONNS; i++) {
-        const ags_conn *c = app->conns[i];
+    for (i = 0; stale != 0u && i < LGS_MAX_CONNS; i++) {
+        const lgs_conn *c = app->conns[i];
         if (c != NULL && c->source >= 0 && (stale & (1u << c->source)) != 0u) {
             conn_close(app, i);
         }
@@ -2175,36 +2175,36 @@ static void check_timeouts(ags_node *app)
 
 /* ---- framing ---- */
 
-static int handle_frame(ags_node *app, ags_conn *c, const uint8_t *buf, size_t len)
+static int handle_frame(lgs_node *app, lgs_conn *c, const uint8_t *buf, size_t len)
 {
-    ags_header h;
+    lgs_header h;
 
-    if (ags_header_read(buf, len, &h) != 0) {
+    if (lgs_header_read(buf, len, &h) != 0) {
         return -1;
     }
-    if (c->role == AGS_ROLE_SERVER) {
-        if (h.type == AGS_MSG_WANT) {
+    if (c->role == LGS_ROLE_SERVER) {
+        if (h.type == LGS_MSG_WANT) {
             return serve_want(app, c, buf, len);
         }
-        if (h.type == AGS_MSG_CHUNK_REQ) {
+        if (h.type == LGS_MSG_CHUNK_REQ) {
             return serve_chunk_req(app, c, buf, len);
         }
-        if (h.type == AGS_MSG_COVER_REQ) {
+        if (h.type == LGS_MSG_COVER_REQ) {
             return serve_cover_req(app, c, buf, len);
         }
-        return h.type == AGS_MSG_CANCEL ? -1 : 0;
+        return h.type == LGS_MSG_CANCEL ? -1 : 0;
     }
-    if (c->role == AGS_ROLE_COVERS) {
-        return h.type == AGS_MSG_COVER_DATA ? on_cover_data(app, c, buf, len) : 0;
+    if (c->role == LGS_ROLE_COVERS) {
+        return h.type == LGS_MSG_COVER_DATA ? on_cover_data(app, c, buf, len) : 0;
     }
     switch (h.type) {
-    case AGS_MSG_MANIFEST:
+    case LGS_MSG_MANIFEST:
         return on_manifest(app, c, buf, len);
-    case AGS_MSG_HAVE:
+    case LGS_MSG_HAVE:
         return on_have(app, c, buf, len);
-    case AGS_MSG_CHUNK_DATA:
+    case LGS_MSG_CHUNK_DATA:
         return on_chunk_data(app, c, buf, len);
-    case AGS_MSG_CANCEL:
+    case LGS_MSG_CANCEL:
         return -1;
     default:
         return 0;
@@ -2213,7 +2213,7 @@ static int handle_frame(ags_node *app, ags_conn *c, const uint8_t *buf, size_t l
 
 /* Returns -1 when the connection must be closed: EOF, socket error, bad framing or a
  * protocol violation. */
-static int conn_read(ags_node *app, ags_conn *c)
+static int conn_read(lgs_node *app, lgs_conn *c)
 {
     for (;;) {
         uint8_t *dst;
@@ -2222,47 +2222,47 @@ static int conn_read(ags_node *app, ags_conn *c)
 
         if (c->body == NULL) {
             dst = c->hdr + c->hdr_got;
-            want = AGS_HEADER_LEN - c->hdr_got;
+            want = LGS_HEADER_LEN - c->hdr_got;
         } else {
             dst = c->body + c->body_got;
             want = c->body_cap - c->body_got;
         }
-        n = ags_tcp_recv(c->sock, dst, want);
+        n = lgs_tcp_recv(c->sock, dst, want);
         if (n <= 0) {
             return (int)n;
         }
         /* A seeder is timed out for going quiet, not for being slow: over a slow link its fourth chunk in flight
          * comes well over 5 s after it was asked for, while data keeps coming. */
-        if (c->role == AGS_ROLE_CLIENT && c->source >= 0) {
-            ags_transfer_heard(&app->xfer, (unsigned)c->source, ags_plat_now_ms());
+        if (c->role == LGS_ROLE_CLIENT && c->source >= 0) {
+            lgs_transfer_heard(&app->xfer, (unsigned)c->source, lgs_plat_now_ms());
         }
         if (c->body == NULL) {
             uint32_t expected;
 
             c->hdr_got += (size_t)n;
-            if (c->hdr_got < AGS_HEADER_LEN) {
+            if (c->hdr_got < LGS_HEADER_LEN) {
                 continue;
             }
-            if (memcmp(c->hdr, "AGS1", 4) != 0 || c->hdr[4] != AGS_VERSION) {
+            if (memcmp(c->hdr, "LGS1", 4) != 0 || c->hdr[4] != LGS_VERSION) {
                 return -1;
             }
-            expected = ags_get32(c->hdr + 8);
-            if (expected < AGS_HEADER_LEN || expected > AGS_MAX_PACKET) {
+            expected = lgs_get32(c->hdr + 8);
+            if (expected < LGS_HEADER_LEN || expected > LGS_MAX_PACKET) {
                 return -1;
             }
-            c->body = (uint8_t *)ags_malloc(expected);
+            c->body = (uint8_t *)lgs_malloc(expected);
             if (c->body == NULL) {
                 return -1;
             }
-            memcpy(c->body, c->hdr, AGS_HEADER_LEN);
+            memcpy(c->body, c->hdr, LGS_HEADER_LEN);
             c->body_cap = expected;
-            c->body_got = AGS_HEADER_LEN;
+            c->body_got = LGS_HEADER_LEN;
         } else {
             c->body_got += (size_t)n;
         }
         if (c->body_got == c->body_cap) {
             int rc = handle_frame(app, c, c->body, c->body_cap);
-            ags_free(c->body);
+            lgs_free(c->body);
             c->body = NULL;
             c->body_got = 0;
             c->body_cap = 0;
@@ -2277,36 +2277,36 @@ static int conn_read(ags_node *app, ags_conn *c)
 /* ---- control API (docs/API.md) ---- */
 
 /* A native path as the user knows it: the share prefix replaced by share_display. */
-static void display_path(const ags_node *app, const char *native, char *out, size_t cap)
+static void display_path(const lgs_node *app, const char *native, char *out, size_t cap)
 {
     size_t n = strlen(app->share);
 
     if (app->share_display[0] != '\0' && strncmp(native, app->share, n) == 0) {
-        ags_snprintf(out, cap, "%s%s", app->share_display, native + n);
+        lgs_snprintf(out, cap, "%s%s", app->share_display, native + n);
     } else {
-        ags_snprintf(out, cap, "%s", native);
+        lgs_snprintf(out, cap, "%s", native);
     }
 }
 
 static const char *dl_state_name(int state)
 {
     switch (state) {
-    case AGS_DL_SEARCHING: return "searching";
-    case AGS_DL_ACTIVE: return "downloading";
-    case AGS_DL_VERIFYING: return "verifying";
-    case AGS_DL_DONE: return "done";
-    case AGS_DL_FAILED: return "failed";
+    case LGS_DL_SEARCHING: return "searching";
+    case LGS_DL_ACTIVE: return "downloading";
+    case LGS_DL_VERIFYING: return "verifying";
+    case LGS_DL_DONE: return "done";
+    case LGS_DL_FAILED: return "failed";
     default: return "idle";
     }
 }
 
-void ags_node_download(ags_node *app, ags_dl_status *st, char *path, size_t cap)
+void lgs_node_download(lgs_node *app, lgs_dl_status *st, char *path, size_t cap)
 {
     size_t i;
 
     memset(st, 0, sizeof(*st));
     st->state = dl_state_name(app->dl_state);
-    if (app->dl_state != AGS_DL_IDLE) {
+    if (app->dl_state != LGS_DL_IDLE) {
         st->id = app->want_id;
         st->title = app->want.title[0] != '\0' ? app->want.title : NULL;
         st->size = app->want.size;
@@ -2320,139 +2320,139 @@ void ags_node_download(ags_node *app, ags_dl_status *st, char *path, size_t cap)
         }
         st->error = app->dl_error[0] != '\0' ? app->dl_error : NULL;
     }
-    for (i = 0; i < AGS_MAX_CONNS; i++) {
-        const ags_conn *c = app->conns[i];
-        if (c != NULL && c->role == AGS_ROLE_CLIENT && c->have_ok) {
+    for (i = 0; i < LGS_MAX_CONNS; i++) {
+        const lgs_conn *c = app->conns[i];
+        if (c != NULL && c->role == LGS_ROLE_CLIENT && c->have_ok) {
             st->seeders++;
         }
     }
 }
 
-static void api_download(ags_node *app, ags_json *j)
+static void api_download(lgs_node *app, lgs_json *j)
 {
-    char path[AGS_PATH_CAP];
-    ags_dl_status st;
+    char path[LGS_PATH_CAP];
+    lgs_dl_status st;
 
-    ags_node_download(app, &st, path, sizeof(path));
-    ags_api_download(j, &st);
+    lgs_node_download(app, &st, path, sizeof(path));
+    lgs_api_download(j, &st);
 }
 
-static void queued_json(ags_json *j, const ags_queued *q)
+static void queued_json(lgs_json *j, const lgs_queued *q)
 {
-    char hex[AGS_GAME_ID_LEN * 2u + 1u];
+    char hex[LGS_GAME_ID_LEN * 2u + 1u];
 
-    ags_id_hex(hex, q->id);
-    ags_json_obj_begin(j);
-    ags_json_key(j, "id");
-    ags_json_str(j, hex);
-    ags_json_key(j, "title");
+    lgs_id_hex(hex, q->id);
+    lgs_json_obj_begin(j);
+    lgs_json_key(j, "id");
+    lgs_json_str(j, hex);
+    lgs_json_key(j, "title");
     if (q->title[0] != '\0') {
-        ags_json_str(j, q->title);
+        lgs_json_str(j, q->title);
     } else {
-        ags_json_null(j);
+        lgs_json_null(j);
     }
-    ags_json_key(j, "size");
-    ags_json_u64(j, q->size);
-    ags_json_obj_end(j);
+    lgs_json_key(j, "size");
+    lgs_json_u64(j, q->size);
+    lgs_json_obj_end(j);
 }
 
-static void api_queue(ags_node *app, ags_json *j)
+static void api_queue(lgs_node *app, lgs_json *j)
 {
     size_t i;
 
-    ags_json_obj_begin(j);
-    ags_json_key(j, "queue");
-    ags_json_arr_begin(j);
+    lgs_json_obj_begin(j);
+    lgs_json_key(j, "queue");
+    lgs_json_arr_begin(j);
     for (i = 0; i < app->queue_count; i++) {
         queued_json(j, &app->queue[i]);
     }
-    ags_json_arr_end(j);
-    ags_json_obj_end(j);
+    lgs_json_arr_end(j);
+    lgs_json_obj_end(j);
 }
 
 /* A download put in the queue: where it is in it (1 is next), and what it is. */
-static void api_queued(ags_node *app, ags_json *j, const uint8_t *id)
+static void api_queued(lgs_node *app, lgs_json *j, const uint8_t *id)
 {
     const int at = queued_at(app, id);
-    char hex[AGS_GAME_ID_LEN * 2u + 1u];
+    char hex[LGS_GAME_ID_LEN * 2u + 1u];
 
-    ags_id_hex(hex, id);
-    ags_json_obj_begin(j);
-    ags_json_key(j, "queued");
-    ags_json_u64(j, (uint64_t)(at + 1));
-    ags_json_key(j, "id");
-    ags_json_str(j, hex);
-    ags_json_key(j, "title");
+    lgs_id_hex(hex, id);
+    lgs_json_obj_begin(j);
+    lgs_json_key(j, "queued");
+    lgs_json_u64(j, (uint64_t)(at + 1));
+    lgs_json_key(j, "id");
+    lgs_json_str(j, hex);
+    lgs_json_key(j, "title");
     if (at >= 0 && app->queue[at].title[0] != '\0') {
-        ags_json_str(j, app->queue[at].title);
+        lgs_json_str(j, app->queue[at].title);
     } else {
-        ags_json_null(j);
+        lgs_json_null(j);
     }
-    ags_json_obj_end(j);
+    lgs_json_obj_end(j);
 }
 
-static void api_status(ags_node *app, ags_json *j)
+static void api_status(lgs_node *app, lgs_json *j)
 {
     char node[17];
-    const size_t peers = ags_node_peer_count(app);
+    const size_t peers = lgs_node_peer_count(app);
 
-    ags_snprintf(node, sizeof(node), "%016llx", (unsigned long long)app->id);
-    ags_json_obj_begin(j);
-    ags_json_key(j, "name");
-    ags_json_str(j, app->name);
-    ags_json_key(j, "node");
-    ags_json_str(j, node);
-    ags_json_key(j, "protocol");
-    ags_json_u64(j, AGS_VERSION);
-    ags_json_key(j, "share");
-    ags_json_str(j, app->share_display[0] != '\0' ? app->share_display : app->share);
-    ags_json_key(j, "games");
-    ags_json_u64(j, app->local_count);
-    ags_json_key(j, "peers");
-    ags_json_u64(j, peers);
-    ags_json_key(j, "download");
-    ags_json_str(j, dl_state_name(app->dl_state));
-    ags_json_key(j, "queued");
-    ags_json_u64(j, app->queue_count);
-    ags_json_obj_end(j);
+    lgs_snprintf(node, sizeof(node), "%016llx", (unsigned long long)app->id);
+    lgs_json_obj_begin(j);
+    lgs_json_key(j, "name");
+    lgs_json_str(j, app->name);
+    lgs_json_key(j, "node");
+    lgs_json_str(j, node);
+    lgs_json_key(j, "protocol");
+    lgs_json_u64(j, LGS_VERSION);
+    lgs_json_key(j, "share");
+    lgs_json_str(j, app->share_display[0] != '\0' ? app->share_display : app->share);
+    lgs_json_key(j, "games");
+    lgs_json_u64(j, app->local_count);
+    lgs_json_key(j, "peers");
+    lgs_json_u64(j, peers);
+    lgs_json_key(j, "download");
+    lgs_json_str(j, dl_state_name(app->dl_state));
+    lgs_json_key(j, "queued");
+    lgs_json_u64(j, app->queue_count);
+    lgs_json_obj_end(j);
 }
 
-static void api_local(ags_node *app, ags_json *j)
+static void api_local(lgs_node *app, lgs_json *j)
 {
     size_t i;
 
-    ags_json_obj_begin(j);
-    ags_json_key(j, "games");
-    ags_json_arr_begin(j);
+    lgs_json_obj_begin(j);
+    lgs_json_key(j, "games");
+    lgs_json_arr_begin(j);
     for (i = 0; i < app->local_count; i++) {
-        const ags_local *g = app->local[i];
-        char hex[AGS_GAME_ID_LEN * 2u + 1u];
-        char path[AGS_PATH_CAP];
+        const lgs_local *g = app->local[i];
+        char hex[LGS_GAME_ID_LEN * 2u + 1u];
+        char path[LGS_PATH_CAP];
 
-        ags_id_hex(hex, g->rec.id);
-        ags_json_obj_begin(j);
-        ags_json_key(j, "id");
-        ags_json_str(j, hex);
-        ags_json_key(j, "title");
-        ags_json_str(j, g->rec.title);
-        ags_json_key(j, "size");
-        ags_json_u64(j, g->rec.size);
-        ags_json_key(j, "files");
-        ags_json_u64(j, g->manifest.count);
-        ags_json_key(j, "path");
+        lgs_id_hex(hex, g->rec.id);
+        lgs_json_obj_begin(j);
+        lgs_json_key(j, "id");
+        lgs_json_str(j, hex);
+        lgs_json_key(j, "title");
+        lgs_json_str(j, g->rec.title);
+        lgs_json_key(j, "size");
+        lgs_json_u64(j, g->rec.size);
+        lgs_json_key(j, "files");
+        lgs_json_u64(j, g->manifest.count);
+        lgs_json_key(j, "path");
         display_path(app, g->dir, path, sizeof(path));
-        ags_json_str(j, path);
-        ags_json_obj_end(j);
+        lgs_json_str(j, path);
+        lgs_json_obj_end(j);
     }
-    ags_json_arr_end(j);
-    ags_json_obj_end(j);
+    lgs_json_arr_end(j);
+    lgs_json_obj_end(j);
 }
 
 /* The shared folders scanned again at once, every game found shared; a game whose files are as they were keeps its
  * id. */
-static void rescan(ags_node *app)
+static void rescan(lgs_node *app)
 {
-    ags_local *old[AGS_MAX_LOCAL * 2];
+    lgs_local *old[LGS_MAX_LOCAL * 2];
     const size_t old_count = app->local_count + app->pending_count;
     size_t i;
 
@@ -2470,17 +2470,17 @@ static void rescan(ags_node *app)
     }
 }
 
-void ags_node_rescan(ags_node *app)
+void lgs_node_rescan(lgs_node *app)
 {
     rescan(app);
 }
 
-static int has_id(ags_local *const *list, size_t count, const uint8_t *id)
+static int has_id(lgs_local *const *list, size_t count, const uint8_t *id)
 {
     size_t i;
 
     for (i = 0; i < count; i++) {
-        if (ags_id_equal(list[i]->rec.id, id)) {
+        if (lgs_id_equal(list[i]->rec.id, id)) {
             return 1;
         }
     }
@@ -2491,14 +2491,14 @@ static int has_id(ags_local *const *list, size_t count, const uint8_t *id)
  * scan found too, unchanged (shared then, or waiting), is shared; one found for the first time, or changed, waits for
  * the next scan, so a game still being copied in isn't shared half-copied. The inventory goes out with the next
  * announcement. */
-static void periodic_rescan(ags_node *app)
+static void periodic_rescan(lgs_node *app)
 {
     /* The last scan's games: those shared, then those waiting. */
-    ags_local *old[AGS_MAX_LOCAL * 2];
+    lgs_local *old[LGS_MAX_LOCAL * 2];
     const size_t was_shared = app->local_count;
     const size_t was_waiting = app->pending_count;
     const size_t old_count = was_shared + was_waiting;
-    ags_local *found[AGS_MAX_LOCAL];
+    lgs_local *found[LGS_MAX_LOCAL];
     size_t found_count;
     size_t shared = 0;
     size_t waiting = 0;
@@ -2519,21 +2519,21 @@ static void periodic_rescan(ags_node *app)
     found_count = app->local_count;
     memcpy(found, app->local, found_count * sizeof(found[0]));
     for (i = 0; i < found_count; i++) {
-        ags_local *g = found[i];
+        lgs_local *g = found[i];
         if (has_id(old, was_shared, g->rec.id)) {
             app->local[shared++] = g;
         } else if (has_id(old + was_shared, was_waiting, g->rec.id)) {
-            ags_logf("now sharing %s", g->rec.title);
+            lgs_logf("now sharing %s", g->rec.title);
             app->local[shared++] = g;
             changes++;
         } else {
-            ags_logf("found %s; shared once the next rescan finds it unchanged", g->rec.title);
+            lgs_logf("found %s; shared once the next rescan finds it unchanged", g->rec.title);
             app->pending[waiting++] = g;
         }
     }
     for (i = 0; i < was_shared; i++) {
         if (!has_id(app->local, shared, old[i]->rec.id)) {
-            ags_logf("no longer sharing %s", old[i]->rec.title);
+            lgs_logf("no longer sharing %s", old[i]->rec.title);
             changes++;
         }
     }
@@ -2543,7 +2543,7 @@ static void periodic_rescan(ags_node *app)
     app->local_count = shared;
     app->pending_count = waiting;
     if (changes) {
-        ags_logf("sharing %zu game(s) from %zu folder(s)", app->local_count, app->folder_count);
+        lgs_logf("sharing %zu game(s) from %zu folder(s)", app->local_count, app->folder_count);
         report_games(app);
     }
 }
@@ -2551,74 +2551,74 @@ static void periodic_rescan(ags_node *app)
 /* Fills `j` and returns the HTTP status. Every endpoint accepts GET and POST: POST is the
  * documented form for actions, GET is accepted for script hosts that only offer GET. The
  * listener is bound to 127.0.0.1, so only software on this machine can reach it. */
-static int route(ags_node *app, const ags_http_req *req, ags_json *j)
+static int route(lgs_node *app, const lgs_http_req *req, lgs_json *j)
 {
     const char *path = req->path;
 
     if (strcmp(req->method, "GET") != 0 && strcmp(req->method, "POST") != 0) {
-        ags_api_error(j, "use GET or POST");
+        lgs_api_error(j, "use GET or POST");
         return 405;
     }
     if (strcmp(path, "/api/status") == 0) {
         api_status(app, j);
     } else if (strcmp(path, "/api/peers") == 0) {
-        ags_api_peers(j, &app->peers, ags_plat_now_ms());
+        lgs_api_peers(j, &app->peers, lgs_plat_now_ms());
     } else if (strcmp(path, "/api/games") == 0) {
-        ags_game *recs = (ags_game *)ags_calloc(app->local_count ? app->local_count : 1u, sizeof(*recs));
+        lgs_game *recs = (lgs_game *)lgs_calloc(app->local_count ? app->local_count : 1u, sizeof(*recs));
         size_t i;
         if (recs == NULL) {
-            ags_api_error(j, "out of memory");
+            lgs_api_error(j, "out of memory");
             return 500;
         }
         for (i = 0; i < app->local_count; i++) {
             recs[i] = app->local[i]->rec;
         }
-        ags_api_catalog(j, &app->peers, recs, app->local_count,
+        lgs_api_catalog(j, &app->peers, recs, app->local_count,
                         dl_busy(app) ? app->want_id : NULL);
-        ags_free(recs);
+        lgs_free(recs);
     } else if (strcmp(path, "/api/local") == 0) {
         api_local(app, j);
     } else if (strcmp(path, "/api/download") == 0) {
         api_download(app, j);
     } else if (strcmp(path, "/api/download/start") == 0) {
-        char hex[AGS_GAME_ID_LEN * 2u + 1u];
-        uint8_t id[AGS_GAME_ID_LEN];
-        ags_seed seeds[AGS_MAX_PEERS];
+        char hex[LGS_GAME_ID_LEN * 2u + 1u];
+        uint8_t id[LGS_GAME_ID_LEN];
+        lgs_seed seeds[LGS_MAX_PEERS];
         size_t seed_count = 0;
-        const ags_game *game;
+        const lgs_game *game;
 
-        if (ags_http_param(req->params, "id", hex, sizeof(hex)) != 0 ||
-            ags_id_from_hex(id, hex) != 0) {
-            ags_api_error(j, "id must be a 32-character lowercase hex game id");
+        if (lgs_http_param(req->params, "id", hex, sizeof(hex)) != 0 ||
+            lgs_id_from_hex(id, hex) != 0) {
+            lgs_api_error(j, "id must be a 32-character lowercase hex game id");
             return 400;
         }
-        if (dl_busy(app) && ags_id_equal(app->want_id, id)) {
-            ags_api_error(j, "that game is downloading already");
+        if (dl_busy(app) && lgs_id_equal(app->want_id, id)) {
+            lgs_api_error(j, "that game is downloading already");
             return 409;
         }
         if (find_local(app, id) != NULL) {
-            ags_api_error(j, "that game is already in the share");
+            lgs_api_error(j, "that game is already in the share");
             return 409;
         }
-        game = ags_peers_game(&app->peers, id, seeds, &seed_count);
+        game = lgs_peers_game(&app->peers, id, seeds, &seed_count);
         if (game == NULL || seed_count == 0u) {
-            ags_api_error(j, "no console is sharing that game");
+            lgs_api_error(j, "no console is sharing that game");
             return 404;
         }
         if (dl_busy(app)) {
             if (queued_at(app, id) >= 0) {
-                ags_api_error(j, "that game is queued already");
+                lgs_api_error(j, "that game is queued already");
                 return 409;
             }
             if (enqueue(app, id) != 1) {
-                ags_api_error(j, "the queue is full");
+                lgs_api_error(j, "the queue is full");
                 return 409;
             }
             api_queued(app, j, id);
             return 200;
         }
         if (start_download(app, id, NULL) != 0) {
-            ags_api_error(j, "cannot start the download");
+            lgs_api_error(j, "cannot start the download");
             return 500;
         }
         api_download(app, j);
@@ -2628,15 +2628,15 @@ static int route(ags_node *app, const ags_http_req *req, ags_json *j)
     } else if (strcmp(path, "/api/queue") == 0) {
         api_queue(app, j);
     } else if (strcmp(path, "/api/queue/remove") == 0) {
-        char hex[AGS_GAME_ID_LEN * 2u + 1u];
-        uint8_t id[AGS_GAME_ID_LEN];
+        char hex[LGS_GAME_ID_LEN * 2u + 1u];
+        uint8_t id[LGS_GAME_ID_LEN];
 
-        if (ags_http_param(req->params, "id", hex, sizeof(hex)) != 0 || ags_id_from_hex(id, hex) != 0) {
-            ags_api_error(j, "id must be a 32-character lowercase hex game id");
+        if (lgs_http_param(req->params, "id", hex, sizeof(hex)) != 0 || lgs_id_from_hex(id, hex) != 0) {
+            lgs_api_error(j, "id must be a 32-character lowercase hex game id");
             return 400;
         }
-        if (ags_node_unqueue(app, id) != 0) {
-            ags_api_error(j, "that game isn't queued");
+        if (lgs_node_unqueue(app, id) != 0) {
+            lgs_api_error(j, "that game isn't queued");
             return 404;
         }
         api_queue(app, j);
@@ -2644,27 +2644,27 @@ static int route(ags_node *app, const ags_http_req *req, ags_json *j)
         rescan(app);
         api_local(app, j);
     } else {
-        ags_api_error(j, "unknown endpoint");
+        lgs_api_error(j, "unknown endpoint");
         return 404;
     }
     return 200;
 }
 
-static void http_close(ags_node *app, size_t index)
+static void http_close(lgs_node *app, size_t index)
 {
-    ags_http_conn *h = app->http[index];
+    lgs_http_conn *h = app->http[index];
 
     if (h == NULL) {
         return;
     }
-    ags_sock_close(h->sock);
-    ags_free(h->out);
-    ags_free(h);
+    lgs_sock_close(h->sock);
+    lgs_free(h->out);
+    lgs_free(h);
     app->http[index] = NULL;
 }
 
 /* Queues the whole response; it is written as the socket allows. */
-static void http_respond(ags_http_conn *h, int status, ags_json *j)
+static void http_respond(lgs_http_conn *h, int status, lgs_json *j)
 {
     static const char oom[] = "{\"error\":\"out of memory\"}";
     const char *body = j->buf;
@@ -2677,8 +2677,8 @@ static void http_respond(ags_http_conn *h, int status, ags_json *j)
         body = oom;
         body_len = sizeof(oom) - 1u;
     }
-    head_len = ags_http_head(head, sizeof(head), status, "application/json", body_len + 1u);
-    h->out = (char *)ags_malloc(head_len + body_len + 1u);
+    head_len = lgs_http_head(head, sizeof(head), status, "application/json", body_len + 1u);
+    h->out = (char *)lgs_malloc(head_len + body_len + 1u);
     if (h->out == NULL) {
         return;
     }
@@ -2690,37 +2690,37 @@ static void http_respond(ags_http_conn *h, int status, ags_json *j)
 }
 
 /* Returns -1 when the connection is finished or broken. */
-static int http_io(ags_node *app, ags_http_conn *h)
+static int http_io(lgs_node *app, lgs_http_conn *h)
 {
     if (h->out == NULL) {
-        ags_http_req req;
-        ags_json j;
-        long n = ags_tcp_recv(h->sock, h->in + h->in_len, sizeof(h->in) - h->in_len);
+        lgs_http_req req;
+        lgs_json j;
+        long n = lgs_tcp_recv(h->sock, h->in + h->in_len, sizeof(h->in) - h->in_len);
         int rc;
 
         if (n <= 0) {
             return (int)n;
         }
         h->in_len += (size_t)n;
-        rc = ags_http_parse(h->in, h->in_len, &req);
+        rc = lgs_http_parse(h->in, h->in_len, &req);
         if (rc == 0 && h->in_len < sizeof(h->in)) {
             return 0;
         }
-        ags_json_init(&j);
+        lgs_json_init(&j);
         if (rc <= 0) {
-            ags_api_error(&j, "malformed request");
+            lgs_api_error(&j, "malformed request");
             http_respond(h, 400, &j);
         } else {
             int status = route(app, &req, &j);
             http_respond(h, status, &j);
         }
-        ags_json_free(&j);
+        lgs_json_free(&j);
         if (h->out == NULL) {
             return -1;
         }
     }
     while (h->out_off < h->out_len) {
-        long n = ags_tcp_send(h->sock, h->out + h->out_off, h->out_len - h->out_off);
+        long n = lgs_tcp_send(h->sock, h->out + h->out_off, h->out_len - h->out_off);
         if (n <= 0) {
             return (int)n;
         }
@@ -2729,33 +2729,33 @@ static int http_io(ags_node *app, ags_http_conn *h)
     return -1;
 }
 
-static void http_accept(ags_node *app)
+static void http_accept(lgs_node *app)
 {
     for (;;) {
         uint32_t from = 0, to = 0;
-        ags_sock fd = ags_tcp_accept_from(app->http_sock, &from, &to);
+        lgs_sock fd = lgs_tcp_accept_from(app->http_sock, &from, &to);
         size_t i;
 
-        if (fd == AGS_SOCK_NONE) {
+        if (fd == LGS_SOCK_NONE) {
             return;
         }
         /* This machine's own connections come from 127.x, or from the address they reached. */
         if (app->http_loopback_check && (from >> 24) != 127u && from != to) {
-            ags_logf("control API: refused a connection from %u.%u.%u.%u", (unsigned)(from >> 24),
+            lgs_logf("control API: refused a connection from %u.%u.%u.%u", (unsigned)(from >> 24),
                      (unsigned)((from >> 16) & 0xffu), (unsigned)((from >> 8) & 0xffu), (unsigned)(from & 0xffu));
-            ags_sock_close(fd);
+            lgs_sock_close(fd);
             continue;
         }
-        for (i = 0; i < AGS_MAX_HTTP; i++) {
+        for (i = 0; i < LGS_MAX_HTTP; i++) {
             if (app->http[i] == NULL) {
                 break;
             }
         }
-        if (i == AGS_MAX_HTTP) {
+        if (i == LGS_MAX_HTTP) {
             /* Full: drop the oldest so stalled or leaked clients cannot lock out the UI. */
             size_t oldest = 0;
             size_t k;
-            for (k = 1; k < AGS_MAX_HTTP; k++) {
+            for (k = 1; k < LGS_MAX_HTTP; k++) {
                 if ((int32_t)(app->http[k]->start_ms - app->http[oldest]->start_ms) < 0) {
                     oldest = k;
                 }
@@ -2763,69 +2763,69 @@ static void http_accept(ags_node *app)
             http_close(app, oldest);
             i = oldest;
         }
-        app->http[i] = (ags_http_conn *)ags_calloc(1, sizeof(ags_http_conn));
+        app->http[i] = (lgs_http_conn *)lgs_calloc(1, sizeof(lgs_http_conn));
         if (app->http[i] == NULL) {
-            ags_sock_close(fd);
+            lgs_sock_close(fd);
             continue;
         }
         app->http[i]->sock = fd;
-        app->http[i]->start_ms = ags_plat_now_ms();
+        app->http[i]->start_ms = lgs_plat_now_ms();
     }
 }
 
-static int open_http(ags_node *app)
+static int open_http(lgs_node *app)
 {
     if (app->http_port == 0u) {
         return 0;
     }
-    app->http_sock = ags_tcp_listen(app->http_ip, app->http_port);
-    if (app->http_sock == AGS_SOCK_NONE && app->http_ip == AGS_LOOPBACK) {
+    app->http_sock = lgs_tcp_listen(app->http_ip, app->http_port);
+    if (app->http_sock == LGS_SOCK_NONE && app->http_ip == LGS_LOOPBACK) {
         /* Where 127.0.0.1 can't be bound, every address, taking only this machine's connections. */
-        app->http_sock = ags_tcp_listen(0u, app->http_port);
-        app->http_loopback_check = app->http_sock != AGS_SOCK_NONE;
+        app->http_sock = lgs_tcp_listen(0u, app->http_port);
+        app->http_loopback_check = app->http_sock != LGS_SOCK_NONE;
         if (app->http_loopback_check) {
-            ags_logf("control API: 127.0.0.1 can't be bound here, so it listens on every address, for this machine alone");
+            lgs_logf("control API: 127.0.0.1 can't be bound here, so it listens on every address, for this machine alone");
         }
     }
-    if (app->http_sock == AGS_SOCK_NONE) {
-        ags_logf("cannot listen on the control API port %u", (unsigned)app->http_port);
+    if (app->http_sock == LGS_SOCK_NONE) {
+        lgs_logf("cannot listen on the control API port %u", (unsigned)app->http_port);
         return -1;
     }
-    ags_logf("control API on http://127.0.0.1:%u/api/status", (unsigned)app->http_port);
+    lgs_logf("control API on http://127.0.0.1:%u/api/status", (unsigned)app->http_port);
     return 0;
 }
 
 /* ---- lifecycle ---- */
 
-void ags_logf(const char *fmt, ...)
+void lgs_logf(const char *fmt, ...)
 {
     char line[512];
     va_list ap;
 
     va_start(ap, fmt);
-    ags_vsnprintf(line, sizeof(line), fmt, ap);
+    lgs_vsnprintf(line, sizeof(line), fmt, ap);
     va_end(ap);
-    ags_plat_log(line);
+    lgs_plat_log(line);
 }
 
-void ags_node_config_defaults(ags_node_config *cfg)
+void lgs_node_config_defaults(lgs_node_config *cfg)
 {
     memset(cfg, 0, sizeof(*cfg));
-    ags_snprintf(cfg->name, sizeof(cfg->name), "ags");
-    ags_snprintf(cfg->share, sizeof(cfg->share), ".");
-    cfg->udp_port = AGS_UDP_PORT;
-    cfg->tcp_port = AGS_TCP_PORT;
-    cfg->http_port = AGS_HTTP_PORT;
-    cfg->http_ip = AGS_LOOPBACK;
+    lgs_snprintf(cfg->name, sizeof(cfg->name), "lgs");
+    lgs_snprintf(cfg->share, sizeof(cfg->share), ".");
+    cfg->udp_port = LGS_UDP_PORT;
+    cfg->tcp_port = LGS_TCP_PORT;
+    cfg->http_port = LGS_HTTP_PORT;
+    cfg->http_ip = LGS_LOOPBACK;
     cfg->broadcast = 0xffffffffu;
 }
 
 /* A folder to share, unless it's one already (or the list is full). */
-static void add_folder(ags_node *app, const char *folder)
+static void add_folder(lgs_node *app, const char *folder)
 {
     size_t i;
 
-    if (folder[0] == '\0' || app->folder_count >= AGS_NODE_MAX_FOLDERS) {
+    if (folder[0] == '\0' || app->folder_count >= LGS_NODE_MAX_FOLDERS) {
         return;
     }
     for (i = 0; i < app->folder_count; i++) {
@@ -2833,12 +2833,12 @@ static void add_folder(ags_node *app, const char *folder)
             return;
         }
     }
-    ags_snprintf(app->folders[app->folder_count++], AGS_PATH_CAP, "%s", folder);
+    lgs_snprintf(app->folders[app->folder_count++], LGS_PATH_CAP, "%s", folder);
 }
 
-static ags_node *node_alloc(const ags_node_config *cfg)
+static lgs_node *node_alloc(const lgs_node_config *cfg)
 {
-    ags_node *app = (ags_node *)ags_calloc(1, sizeof(*app));
+    lgs_node *app = (lgs_node *)lgs_calloc(1, sizeof(*app));
     size_t i;
 
     if (app == NULL) {
@@ -2848,10 +2848,10 @@ static ags_node *node_alloc(const ags_node_config *cfg)
     app->name[sizeof(app->name) - 1u] = '\0';
     memcpy(app->share, cfg->share, sizeof(app->share));
     memcpy(app->share_display, cfg->share_display, sizeof(app->share_display));
-    ags_snprintf(app->content, sizeof(app->content), "%s", cfg->content[0] != '\0' ? cfg->content : cfg->share);
+    lgs_snprintf(app->content, sizeof(app->content), "%s", cfg->content[0] != '\0' ? cfg->content : cfg->share);
     add_folder(app, app->share);
     add_folder(app, app->content);
-    for (i = 0; i < cfg->folder_count && i < AGS_NODE_MAX_FOLDERS; i++) {
+    for (i = 0; i < cfg->folder_count && i < LGS_NODE_MAX_FOLDERS; i++) {
         add_folder(app, cfg->folders[i]);
     }
     app->title_fn = cfg->title_fn;
@@ -2861,33 +2861,33 @@ static ags_node *node_alloc(const ags_node_config *cfg)
     app->scanned_fn = cfg->scanned_fn;
     app->scanned_ctx = cfg->scanned_ctx;
     if (cfg->known_count > 0u && cfg->known != NULL &&
-        (app->kept = (ags_known_game *)ags_calloc(cfg->known_count, sizeof(*app->kept))) != NULL) {
+        (app->kept = (lgs_known_game *)lgs_calloc(cfg->known_count, sizeof(*app->kept))) != NULL) {
         memcpy(app->kept, cfg->known, cfg->known_count * sizeof(*app->kept));
         app->kept_count = cfg->known_count;
     }
-    ags_snprintf(app->covers_dir, sizeof(app->covers_dir), "%s", cfg->covers);
+    lgs_snprintf(app->covers_dir, sizeof(app->covers_dir), "%s", cfg->covers);
     app->udp_port = cfg->udp_port;
     app->tcp_port = cfg->tcp_port;
     app->http_port = cfg->http_port;
     app->http_ip = cfg->http_ip;
     app->broadcast = cfg->broadcast;
-    app->seed_count = cfg->seed_count > AGS_MAX_SEEDS ? AGS_MAX_SEEDS : cfg->seed_count;
+    app->seed_count = cfg->seed_count > LGS_MAX_SEEDS ? LGS_MAX_SEEDS : cfg->seed_count;
     memcpy(app->seeds, cfg->seeds, app->seed_count * sizeof(app->seeds[0]));
     app->throttle_ms = cfg->throttle_ms;
     app->rescan_ms = cfg->rescan_ms;
-    app->next_rescan = ags_plat_now_ms() + cfg->rescan_ms;
+    app->next_rescan = lgs_plat_now_ms() + cfg->rescan_ms;
     app->isvr_port = cfg->isvr_port;
-    app->udp = AGS_SOCK_NONE;
-    app->listener = AGS_SOCK_NONE;
-    app->http_sock = AGS_SOCK_NONE;
+    app->udp = LGS_SOCK_NONE;
+    app->listener = LGS_SOCK_NONE;
+    app->http_sock = LGS_SOCK_NONE;
     app->id = make_id(app->name);
-    ags_peers_init(&app->peers);
-    ags_transfer_init(&app->xfer);
-    ags_manifest_init(&app->dl_manifest);
+    lgs_peers_init(&app->peers);
+    lgs_transfer_init(&app->xfer);
+    lgs_manifest_init(&app->dl_manifest);
     scan_share(app);
     app->queue_fn = cfg->queue_fn;
     app->queue_ctx = cfg->queue_ctx;
-    for (i = 0; cfg->queue != NULL && i < cfg->queue_count && app->queue_count < AGS_NODE_MAX_QUEUE; i++) {
+    for (i = 0; cfg->queue != NULL && i < cfg->queue_count && app->queue_count < LGS_NODE_MAX_QUEUE; i++) {
         if (find_local(app, cfg->queue[i].id) == NULL && queued_at(app, cfg->queue[i].id) < 0) {
             app->queue[app->queue_count++] = cfg->queue[i];
         }
@@ -2895,53 +2895,53 @@ static ags_node *node_alloc(const ags_node_config *cfg)
     return app;
 }
 
-ags_node *ags_node_create_offline(const ags_node_config *cfg)
+lgs_node *lgs_node_create_offline(const lgs_node_config *cfg)
 {
     return node_alloc(cfg);
 }
 
-ags_node *ags_node_create(const ags_node_config *cfg)
+lgs_node *lgs_node_create(const lgs_node_config *cfg)
 {
-    ags_node *app = node_alloc(cfg);
+    lgs_node *app = node_alloc(cfg);
 
     if (app == NULL) {
         return NULL;
     }
     if (stop_asked(app)) {
-        ags_node_destroy(app);
+        lgs_node_destroy(app);
         return NULL;
     }
-    app->udp = ags_udp_open(app->udp_port);
-    app->listener = ags_tcp_listen(0u, app->tcp_port);
-    if (app->udp == AGS_SOCK_NONE || app->listener == AGS_SOCK_NONE) {
-        ags_logf("cannot open the discovery (udp %u) or transfer (tcp %u) port",
+    app->udp = lgs_udp_open(app->udp_port);
+    app->listener = lgs_tcp_listen(0u, app->tcp_port);
+    if (app->udp == LGS_SOCK_NONE || app->listener == LGS_SOCK_NONE) {
+        lgs_logf("cannot open the discovery (udp %u) or transfer (tcp %u) port",
                  (unsigned)app->udp_port, (unsigned)app->tcp_port);
-        ags_node_destroy(app);
+        lgs_node_destroy(app);
         return NULL;
     }
     if (open_http(app) != 0) {
-        ags_node_destroy(app);
+        lgs_node_destroy(app);
         return NULL;
     }
     /* Net Disc is extra: without its port the rest runs. */
     if (app->isvr_port != 0u) {
-        app->isvr = ags_isvr_open((const char (*)[AGS_PATH_CAP])app->folders, app->folder_count, 0u, app->isvr_port);
+        app->isvr = lgs_isvr_open((const char (*)[LGS_PATH_CAP])app->folders, app->folder_count, 0u, app->isvr_port);
         if (app->isvr == NULL) {
-            ags_logf("net disc: cannot listen on tcp %u", (unsigned)app->isvr_port);
+            lgs_logf("net disc: cannot listen on tcp %u", (unsigned)app->isvr_port);
         }
     }
     return app;
 }
 
-int ags_node_start_download(ags_node *app, const uint8_t *id)
+int lgs_node_start_download(lgs_node *app, const uint8_t *id)
 {
     if (dl_busy(app)) {
-        return ags_id_equal(app->want_id, id) ? -1 : enqueue(app, id);
+        return lgs_id_equal(app->want_id, id) ? -1 : enqueue(app, id);
     }
     return start_download(app, id, NULL);
 }
 
-size_t ags_node_queue(const ags_node *app, ags_queued *out, size_t cap)
+size_t lgs_node_queue(const lgs_node *app, lgs_queued *out, size_t cap)
 {
     const size_t n = app->queue_count < cap ? app->queue_count : cap;
 
@@ -2949,20 +2949,20 @@ size_t ags_node_queue(const ags_node *app, ags_queued *out, size_t cap)
     return n;
 }
 
-int ags_node_unqueue(ags_node *app, const uint8_t *id)
+int lgs_node_unqueue(lgs_node *app, const uint8_t *id)
 {
     const int at = queued_at(app, id);
 
     if (at < 0) {
         return -1;
     }
-    ags_logf("%s taken out of the queue", app->queue[at].title[0] != '\0' ? app->queue[at].title : "a game");
+    lgs_logf("%s taken out of the queue", app->queue[at].title[0] != '\0' ? app->queue[at].title : "a game");
     unqueue_at(app, (size_t)at);
     report_queue(app);
     return 0;
 }
 
-size_t ags_node_peer_count(const ags_node *app)
+size_t lgs_node_peer_count(const lgs_node *app)
 {
     size_t peers = 0;
     size_t i;
@@ -2975,28 +2975,28 @@ size_t ags_node_peer_count(const ags_node *app)
     return peers;
 }
 
-const ags_game *ags_node_local_game(const ags_node *app, size_t index)
+const lgs_game *lgs_node_local_game(const lgs_node *app, size_t index)
 {
     return index < app->local_count ? &app->local[index]->rec : NULL;
 }
 
-size_t ags_node_network(const ags_node *app, ags_net_game *out, size_t cap)
+size_t lgs_node_network(const lgs_node *app, lgs_net_game *out, size_t cap)
 {
     size_t n = 0;
     size_t i;
 
     for (i = 0; i < app->peers.count; i++) {
-        const ags_peer *peer = &app->peers.peers[i];
+        const lgs_peer *peer = &app->peers.peers[i];
         size_t k;
 
-        if (peer->id == 0u || (peer->caps & AGS_CAP_SEEDER) == 0u) {
+        if (peer->id == 0u || (peer->caps & LGS_CAP_SEEDER) == 0u) {
             continue;
         }
         for (k = 0; k < peer->game_count; k++) {
-            const ags_game *game = &peer->games[k];
+            const lgs_game *game = &peer->games[k];
             size_t j;
 
-            for (j = 0; j < n && !ags_id_equal(out[j].game.id, game->id); j++) {
+            for (j = 0; j < n && !lgs_id_equal(out[j].game.id, game->id); j++) {
             }
             if (j < n) {
                 out[j].seeders++;
@@ -3007,7 +3007,7 @@ size_t ags_node_network(const ags_node *app, ags_net_game *out, size_t cap)
             }
             out[n].game = *game;
             out[n].seeders = 1u;
-            out[n].local = find_local((ags_node *)app, game->id) != NULL;
+            out[n].local = find_local((lgs_node *)app, game->id) != NULL;
             n++;
         }
     }
@@ -3015,69 +3015,69 @@ size_t ags_node_network(const ags_node *app, ags_net_game *out, size_t cap)
 }
 
 /* Timers first, then one wait for socket readiness, then the ready sockets. */
-void ags_node_step(ags_node *app, unsigned max_wait_ms)
+void lgs_node_step(lgs_node *app, unsigned max_wait_ms)
 {
-    ags_pollent ents[2 + AGS_MAX_CONNS + 1 + AGS_MAX_HTTP + 1 + AGS_ISVR_MAX_CONNS];
+    lgs_pollent ents[2 + LGS_MAX_CONNS + 1 + LGS_MAX_HTTP + 1 + LGS_ISVR_MAX_CONNS];
     size_t isvr_first;
     size_t isvr_count = 0;
-    size_t conn_slot[AGS_MAX_CONNS];
-    size_t http_slot[AGS_MAX_HTTP];
+    size_t conn_slot[LGS_MAX_CONNS];
+    size_t http_slot[LGS_MAX_HTTP];
     size_t conn_first;
     size_t conn_count = 0;
     size_t http_listen = (size_t)-1;
     size_t http_first;
     size_t http_count = 0;
     size_t n = 0;
-    uint32_t now = ags_plat_now_ms();
+    uint32_t now = lgs_plat_now_ms();
     size_t i;
 
-    ags_peers_prune(&app->peers, now, AGS_PEER_TIMEOUT_MS);
+    lgs_peers_prune(&app->peers, now, LGS_PEER_TIMEOUT_MS);
     /* Here, a step after one ended, so its end (done, failed) is seen before the next starts. */
     advance_queue(app);
     rotate_queue(app, now);
-    if (app->dl_state == AGS_DL_ACTIVE && app->xfer.done_count != app->progress_done &&
+    if (app->dl_state == LGS_DL_ACTIVE && app->xfer.done_count != app->progress_done &&
         (int32_t)(now - app->next_progress) >= 0) {
         save_progress(app);
-        app->next_progress = now + AGS_PROGRESS_MS;
+        app->next_progress = now + LGS_PROGRESS_MS;
     }
     if ((int32_t)(now - app->next_announce) >= 0) {
         announce(app);
-        app->next_announce = now + AGS_ANNOUNCE_MS;
+        app->next_announce = now + LGS_ANNOUNCE_MS;
     }
-    if ((app->dl_state == AGS_DL_SEARCHING || app->dl_state == AGS_DL_ACTIVE) &&
+    if ((app->dl_state == LGS_DL_SEARCHING || app->dl_state == LGS_DL_ACTIVE) &&
         (int32_t)(now - app->next_search) >= 0) {
         search_seeders(app);
-        app->next_search = now + AGS_SEARCH_MS;
+        app->next_search = now + LGS_SEARCH_MS;
     }
-    if (app->dl_state == AGS_DL_ACTIVE && (int32_t)(now - app->next_timeout_check) >= 0) {
+    if (app->dl_state == LGS_DL_ACTIVE && (int32_t)(now - app->next_timeout_check) >= 0) {
         check_timeouts(app);
-        app->next_timeout_check = now + AGS_TIMEOUT_CHECK_MS;
+        app->next_timeout_check = now + LGS_TIMEOUT_CHECK_MS;
     }
-    if (app->dl_state == AGS_DL_VERIFYING) {
+    if (app->dl_state == LGS_DL_VERIFYING) {
         finish_download(app);
-    } else if (app->dl_state == AGS_DL_FAILED && client_count(app) > 0u) {
+    } else if (app->dl_state == LGS_DL_FAILED && client_count(app) > 0u) {
         close_clients(app);
     }
     pump_download(app);
     update_rate(app, now);
-    for (i = 0; i < AGS_MAX_CONNS; i++) {
-        const ags_conn *c = app->conns[i];
-        if (c != NULL && c->role == AGS_ROLE_COVERS && (uint32_t)(now - c->started_ms) > AGS_COVER_CONN_MS) {
+    for (i = 0; i < LGS_MAX_CONNS; i++) {
+        const lgs_conn *c = app->conns[i];
+        if (c != NULL && c->role == LGS_ROLE_COVERS && (uint32_t)(now - c->started_ms) > LGS_COVER_CONN_MS) {
             conn_close(app, i);
         }
     }
     if (app->rescan_ms > 0u && (int32_t)(now - app->next_rescan) >= 0) {
         periodic_rescan(app);
-        app->next_rescan = ags_plat_now_ms() + app->rescan_ms;
+        app->next_rescan = lgs_plat_now_ms() + app->rescan_ms;
     }
     if ((int32_t)(now - app->next_cover) >= 0) {
         /* Soon again while no console is known yet, so the first covers don't wait a whole round. */
-        app->next_cover = now + (app->peers.count ? AGS_COVER_EVERY_MS : 1000u);
+        app->next_cover = now + (app->peers.count ? LGS_COVER_EVERY_MS : 1000u);
         ask_covers(app, now);
     }
-    for (i = 0; i < AGS_MAX_HTTP; i++) {
+    for (i = 0; i < LGS_MAX_HTTP; i++) {
         if (app->http[i] != NULL &&
-            (uint32_t)(now - app->http[i]->start_ms) > AGS_HTTP_TIMEOUT_MS) {
+            (uint32_t)(now - app->http[i]->start_ms) > LGS_HTTP_TIMEOUT_MS) {
             http_close(app, i);
         }
     }
@@ -3088,25 +3088,25 @@ void ags_node_step(ags_node *app, unsigned max_wait_ms)
     ents[n].sock = app->listener;
     ents[n++].want_read = 1;
     conn_first = n;
-    for (i = 0; i < AGS_MAX_CONNS; i++) {
-        const ags_conn *c = app->conns[i];
+    for (i = 0; i < LGS_MAX_CONNS; i++) {
+        const lgs_conn *c = app->conns[i];
         if (c == NULL) {
             continue;
         }
         ents[n].sock = c->sock;
-        ents[n].want_read = c->state != AGS_CONN_CONNECTING;
-        ents[n].want_write = c->state == AGS_CONN_CONNECTING;
+        ents[n].want_read = c->state != LGS_CONN_CONNECTING;
+        ents[n].want_write = c->state == LGS_CONN_CONNECTING;
         conn_slot[conn_count++] = i;
         n++;
     }
-    if (app->http_sock != AGS_SOCK_NONE) {
+    if (app->http_sock != LGS_SOCK_NONE) {
         http_listen = n;
         ents[n].sock = app->http_sock;
         ents[n++].want_read = 1;
     }
     http_first = n;
-    for (i = 0; i < AGS_MAX_HTTP; i++) {
-        const ags_http_conn *h = app->http[i];
+    for (i = 0; i < LGS_MAX_HTTP; i++) {
+        const lgs_http_conn *h = app->http[i];
         if (h == NULL) {
             continue;
         }
@@ -3118,15 +3118,15 @@ void ags_node_step(ags_node *app, unsigned max_wait_ms)
     }
     isvr_first = n;
     if (app->isvr != NULL) {
-        isvr_count = ags_isvr_poll_fill(app->isvr, ents + n, sizeof(ents) / sizeof(ents[0]) - n);
+        isvr_count = lgs_isvr_poll_fill(app->isvr, ents + n, sizeof(ents) / sizeof(ents[0]) - n);
         n += isvr_count;
     }
 
-    if (ags_poll(ents, n, max_wait_ms) <= 0) {
+    if (lgs_poll(ents, n, max_wait_ms) <= 0) {
         return;
     }
     if (app->isvr != NULL) {
-        ags_isvr_poll_done(app->isvr, ents + isvr_first, isvr_count);
+        lgs_isvr_poll_done(app->isvr, ents + isvr_first, isvr_count);
     }
     if (ents[0].readable) {
         handle_udp(app);
@@ -3135,20 +3135,20 @@ void ags_node_step(ags_node *app, unsigned max_wait_ms)
         accept_conns(app);
     }
     for (i = 0; i < conn_count; i++) {
-        const ags_pollent *e = &ents[conn_first + i];
+        const lgs_pollent *e = &ents[conn_first + i];
         size_t slot = conn_slot[i];
-        ags_conn *c = app->conns[slot];
+        lgs_conn *c = app->conns[slot];
 
         if (c == NULL || c->sock != e->sock || (!e->readable && !e->writable)) {
             continue;
         }
-        if (c->state == AGS_CONN_CONNECTING) {
-            if (ags_tcp_connect_result(c->sock) != 0) {
+        if (c->state == LGS_CONN_CONNECTING) {
+            if (lgs_tcp_connect_result(c->sock) != 0) {
                 conn_close(app, slot);
                 continue;
             }
-            c->state = AGS_CONN_ACTIVE;
-            if ((c->role == AGS_ROLE_COVERS ? send_cover_reqs(app, c) : send_want(app, c)) != 0) {
+            c->state = LGS_CONN_ACTIVE;
+            if ((c->role == LGS_ROLE_COVERS ? send_cover_reqs(app, c) : send_want(app, c)) != 0) {
                 conn_close(app, slot);
             }
         } else if (conn_read(app, c) != 0) {
@@ -3156,9 +3156,9 @@ void ags_node_step(ags_node *app, unsigned max_wait_ms)
         }
     }
     for (i = 0; i < http_count; i++) {
-        const ags_pollent *e = &ents[http_first + i];
+        const lgs_pollent *e = &ents[http_first + i];
         size_t slot = http_slot[i];
-        ags_http_conn *h = app->http[slot];
+        lgs_http_conn *h = app->http[slot];
 
         if (h != NULL && h->sock == e->sock && (e->readable || e->writable) &&
             http_io(app, h) != 0) {
@@ -3170,36 +3170,36 @@ void ags_node_step(ags_node *app, unsigned max_wait_ms)
     }
 }
 
-void ags_node_destroy(ags_node *app)
+void lgs_node_destroy(lgs_node *app)
 {
     size_t i;
 
     if (app == NULL) {
         return;
     }
-    if (app->dl_state == AGS_DL_ACTIVE && app->xfer.chunks != NULL) {
+    if (app->dl_state == LGS_DL_ACTIVE && app->xfer.chunks != NULL) {
         save_progress(app);
-        ags_logf("download stopped at %u of %u chunks; it carries on from there next time", app->xfer.done_count,
+        lgs_logf("download stopped at %u of %u chunks; it carries on from there next time", app->xfer.done_count,
                  app->xfer.chunk_count);
     }
-    if (app->udp != AGS_SOCK_NONE) {
+    if (app->udp != LGS_SOCK_NONE) {
         send_bye(app);
     }
-    for (i = 0; i < AGS_MAX_CONNS; i++) {
+    for (i = 0; i < LGS_MAX_CONNS; i++) {
         conn_close(app, i);
     }
-    for (i = 0; i < AGS_MAX_HTTP; i++) {
+    for (i = 0; i < LGS_MAX_HTTP; i++) {
         http_close(app, i);
     }
-    ags_isvr_close(app->isvr);
-    if (app->http_sock != AGS_SOCK_NONE) {
-        ags_sock_close(app->http_sock);
+    lgs_isvr_close(app->isvr);
+    if (app->http_sock != LGS_SOCK_NONE) {
+        lgs_sock_close(app->http_sock);
     }
-    if (app->listener != AGS_SOCK_NONE) {
-        ags_sock_close(app->listener);
+    if (app->listener != LGS_SOCK_NONE) {
+        lgs_sock_close(app->listener);
     }
-    if (app->udp != AGS_SOCK_NONE) {
-        ags_sock_close(app->udp);
+    if (app->udp != LGS_SOCK_NONE) {
+        lgs_sock_close(app->udp);
     }
     for (i = 0; i < app->local_count; i++) {
         free_local(app->local[i]);
@@ -3207,8 +3207,8 @@ void ags_node_destroy(ags_node *app)
     for (i = 0; i < app->pending_count; i++) {
         free_local(app->pending[i]);
     }
-    ags_transfer_free(&app->xfer);
-    ags_manifest_free(&app->dl_manifest);
-    ags_free(app->kept);
-    ags_free(app);
+    lgs_transfer_free(&app->xfer);
+    lgs_manifest_free(&app->dl_manifest);
+    lgs_free(app->kept);
+    lgs_free(app);
 }

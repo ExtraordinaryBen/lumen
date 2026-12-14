@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Net Disc's server (src/gameshare/ags_isvr.c) through NetISO's ISVR protocol, as a console's virtual disc drive
-speaks it, against agsd. Run by netdisc.sh:
+"""Net Disc's server (src/gameshare/lgs_isvr.c) through NetISO's ISVR protocol, as a console's virtual disc drive
+speaks it, against lgsd. Run by netdisc.sh:
   netdisc.py <port> <share folder>
 The share holds "Alpha Game.iso" (3 MB) at its top and "Beta Game.ISO" (1 MB) two folders down, made by netdisc.sh;
 each byte of each is a known function of its offset."""

@@ -4,7 +4,7 @@
 # file that claims to be another's cover but isn't a PNG, and a cover B has already; B asks A.
 set -euo pipefail
 
-AGSD=${1:?agsd}
+LGSD=${1:?lgsd}
 MAKE_STFS="python3 $(dirname "$0")/../make_stfs.py"
 TMP=$(mktemp -d)
 PIDS=()
@@ -37,10 +37,10 @@ head -c 4000 /dev/urandom >"$TMP/a/covers/4D5307E7.png"
 printf 'mine' >"$TMP/b/covers/4D5307E8.png"
 
 COMMON=(--netdisc-port 0 --broadcast 127.0.0.1 --http-port 0)
-"$AGSD" "${COMMON[@]}" --name a --share "$TMP/a/share" --covers "$TMP/a/covers" --udp-port 49790 --tcp-port 49791 \
+"$LGSD" "${COMMON[@]}" --name a --share "$TMP/a/share" --covers "$TMP/a/covers" --udp-port 49790 --tcp-port 49791 \
     --peer 127.0.0.1:49795 >"$TMP/a.log" 2>&1 &
 PIDS+=($!)
-"$AGSD" "${COMMON[@]}" --name b --share "$TMP/b/share" --covers "$TMP/b/covers" --udp-port 49795 --tcp-port 49796 \
+"$LGSD" "${COMMON[@]}" --name b --share "$TMP/b/share" --covers "$TMP/b/covers" --udp-port 49795 --tcp-port 49796 \
     --peer 127.0.0.1:49790 >"$TMP/b.log" 2>&1 &
 PIDS+=($!)
 

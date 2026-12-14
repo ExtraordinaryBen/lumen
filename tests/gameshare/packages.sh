@@ -5,7 +5,7 @@
 # leecher downloads each package into its content folder as <title ID>/<type>, and a folder game into its share.
 set -euo pipefail
 
-AGSD=${1:?agsd}
+LGSD=${1:?lgsd}
 MAKE_STFS="python3 $(dirname "$0")/../make_stfs.py"
 TMP=$(mktemp -d)
 PIDS=()
@@ -42,7 +42,7 @@ $MAKE_STFS "$SEED/games/Packs/58410001/000D0000/AA11BB22" 58410001 "Arcade Game"
 head -c 5000 /dev/urandom >"$CONTENT/4D530099/00007000/JUNK0001"
 head -c 1000 /dev/urandom >"$CONTENT/.0123.partial/4D530004/00005000/HALF"
 
-SCAN=$("$AGSD" --scan --share "$SEED/games" --folder "$CONTENT")
+SCAN=$("$LGSD" --scan --share "$SEED/games" --folder "$CONTENT")
 echo "$SCAN" | grep -q '^sharing 3 game(s) from 2 folder(s);' || { echo "$SCAN"; fail "expected 3 games from 2 folders"; }
 GOD=$(echo "$SCAN" | awk '$3 == "Demand" {print $1}')
 ARCADE=$(echo "$SCAN" | awk '$3 == "Arcade" {print $1}')
@@ -54,7 +54,7 @@ echo "$SCAN" | awk -v id="$GOD" -v n="$GOD_BYTES" '$1 == id {exit $2 == n ? 0 : 
 echo "$SCAN" | grep -q 'FFFE07DF\|4D530004\|4D530099' && fail "a title with no game, a partial download or a file that isn't a package was shared"
 
 COMMON=(--netdisc-port 0 --broadcast 127.0.0.1 --http-port 0)
-"$AGSD" "${COMMON[@]}" --name seed --share "$SEED/games" --folder "$CONTENT" --udp-port 49770 --tcp-port 49771 \
+"$LGSD" "${COMMON[@]}" --name seed --share "$SEED/games" --folder "$CONTENT" --udp-port 49770 --tcp-port 49771 \
     --peer 127.0.0.1:49780 >"$TMP/seed.log" 2>&1 &
 PIDS+=($!)
 
@@ -63,7 +63,7 @@ LEECH="$TMP/leech"
 mkdir -p "$LEECH/games" "$LEECH/content/4D5307E6/00000002"
 head -c 10 /dev/urandom >"$LEECH/content/4D5307E6/00000002/MINE"
 download() { # log name, game id
-    "$AGSD" "${COMMON[@]}" --name "$1" --share "$LEECH/games" --content "$LEECH/content" --udp-port 49780 \
+    "$LGSD" "${COMMON[@]}" --name "$1" --share "$LEECH/games" --content "$LEECH/content" --udp-port 49780 \
         --tcp-port 49781 --peer 127.0.0.1:49770 --request "$2" >"$TMP/$1.log" 2>&1 &
     local pid=$!
     PIDS+=($pid)
@@ -95,7 +95,7 @@ cmp "$SEED/games/Folder Game/default.xex" "$LEECH/games/Folder/default.xex" 2>/d
     fail "the folder game didn't arrive in the share"
 
 # What the leecher has now is shared as the seeder's was: the same three games, by the same ids.
-AFTER=$("$AGSD" --scan --share "$LEECH/games" --content "$LEECH/content")
+AFTER=$("$LGSD" --scan --share "$LEECH/games" --content "$LEECH/content")
 for id in "$GOD" "$ARCADE" "$FOLDER"; do
     echo "$AFTER" | grep -q "^$id " || { echo "$AFTER"; fail "a downloaded game has a different id"; }
 done

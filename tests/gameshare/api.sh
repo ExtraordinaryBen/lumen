@@ -4,7 +4,7 @@
 # on are queue.sh's.
 set -euo pipefail
 
-AGSD=${1:?agsd}
+LGSD=${1:?lgsd}
 for tool in curl jq; do command -v $tool >/dev/null || { echo "SKIP: needs $tool"; exit 77; }; done
 TMP=$(mktemp -d)
 PIDS=()
@@ -60,15 +60,15 @@ mkdir -p "$TMP/seed/Small Game/media" "$TMP/seed/Big Game" "$TMP/leech"
 head -c 3000000 /dev/urandom > "$TMP/seed/Small Game/default.xex"
 head -c 12345 /dev/urandom > "$TMP/seed/Small Game/media/title.png"
 head -c 24000000 /dev/urandom > "$TMP/seed/Big Game/default.xex"
-SMALL=$("$AGSD" --scan --share "$TMP/seed" | awk '$3 == "Small" {print $1}')
-BIG=$("$AGSD" --scan --share "$TMP/seed" | awk '$3 == "Big" {print $1}')
+SMALL=$("$LGSD" --scan --share "$TMP/seed" | awk '$3 == "Small" {print $1}')
+BIG=$("$LGSD" --scan --share "$TMP/seed" | awk '$3 == "Big" {print $1}')
 [ -n "$SMALL" ] && [ -n "$BIG" ] || fail "scan did not find both games"
 
-"$AGSD" --netdisc-port 0 --name seed --share "$TMP/seed" --udp-port 49750 --tcp-port 49751 \
+"$LGSD" --netdisc-port 0 --name seed --share "$TMP/seed" --udp-port 49750 --tcp-port 49751 \
     --http-port 49752 --peer 127.0.0.1:49760 --broadcast 127.0.0.1 --throttle-ms 30 \
     >"$TMP/seed.log" 2>&1 &
 PIDS+=($!)
-"$AGSD" --netdisc-port 0 --name leech --share "$TMP/leech" --udp-port 49760 --tcp-port 49761 \
+"$LGSD" --netdisc-port 0 --name leech --share "$TMP/leech" --udp-port 49760 --tcp-port 49761 \
     --http-port 49762 --peer 127.0.0.1:49750 --broadcast 127.0.0.1 \
     >"$TMP/leech.log" 2>&1 &
 PIDS+=($!)

@@ -8,8 +8,8 @@
 #include <sys/stat.h>
 #include <time.h>
 
-#include "../gameshare/ags_isvr.h"
-#include "../gameshare/ags_node.h"
+#include "../gameshare/lgs_isvr.h"
+#include "../gameshare/lgs_node.h"
 #include "lm_platform.h"
 #include "lm_stfs.h"
 
@@ -39,7 +39,7 @@ typedef struct game_ask {
 } game_ask;
 
 struct lm_gameshare {
-	ags_node_config config;
+	lgs_node_config config;
 	/* The library's names, sorted by path: a copy, so the node's thread never reads the library the dashboard changes.
 	 * Under lock. */
 	game_name *names;
@@ -56,7 +56,7 @@ struct lm_gameshare {
 	int rescan;
 	/* The downloads to carry on with, as the node takes them; those still to do as the node last said, until the
 	 * dashboard takes them (ready); and those waiting, for the dashboard to show, and their version. Under lock. */
-	ags_queued *queue;
+	lgs_queued *queue;
 	lm_download *downloads;
 	size_t download_count;
 	int downloads_ready;
@@ -73,7 +73,7 @@ struct lm_gameshare {
 	uint32_t covers;
 	/* The ids given at the start, as the node takes them; and the last scan's, until the dashboard takes them (ready).
 	 * scanned under lock. */
-	ags_known_game *known;
+	lgs_known_game *known;
 	lm_shared_id *scanned;
 	size_t scanned_count;
 	int scanned_ready;
@@ -88,14 +88,14 @@ struct lm_gameshare {
 	char state[64];
 };
 
-/* ags_plat.h's, for the node: its lines in Lumen's log. Notifications are the gameshare plugin's, so the node's are
+/* lgs_plat.h's, for the node: its lines in Lumen's log. Notifications are the gameshare plugin's, so the node's are
  * only logged. */
-void ags_plat_log(const char *line)
+void lgs_plat_log(const char *line)
 {
 	lm_log("gameshare: %s", line);
 }
 
-void ags_plat_notify(const char *text)
+void lgs_plat_notify(const char *text)
 {
 	lm_log("gameshare: %s", text);
 }
@@ -105,7 +105,7 @@ void lm_gameshare_config_init(lm_gameshare_config *config)
 	memset(config, 0, sizeof *config);
 	config->port = LM_GAMESHARE_PORT;
 	config->netdisc = 1;
-	config->netdisc_port = AGS_ISVR_PORT;
+	config->netdisc_port = LGS_ISVR_PORT;
 }
 
 /* "a.b.c.d", or "a.b.c.d:port" when port isn't NULL; 0 when it is one. */
@@ -149,7 +149,7 @@ int lm_gameshare_read(lm_gameshare_config *config, const char *key, const char *
 		if (port > 0 && port < 65536)
 			config->netdisc_port = (uint16_t)port;
 		else
-			lm_log("config: gameshare_netdisc_port = %s isn't a port; using %d", value, AGS_ISVR_PORT);
+			lm_log("config: gameshare_netdisc_port = %s isn't a port; using %d", value, LGS_ISVR_PORT);
 	} else if (strcmp(key, "gameshare_peer") == 0) {
 		if (config->peer_count == LM_GAMESHARE_MAX_PEERS)
 			lm_log("config: too many gameshare_peer lines, %s left out", value);
@@ -199,7 +199,7 @@ static int stopping(lm_gameshare *share)
 }
 
 /* For the node: a finished scan's games and their ids, for the dashboard to keep. */
-static void games_scanned(void *ctx, const ags_known_game *games, size_t count)
+static void games_scanned(void *ctx, const lgs_known_game *games, size_t count)
 {
 	lm_gameshare *share = ctx;
 	lm_shared_id *ids = count ? calloc(count, sizeof *ids) : NULL;
@@ -238,7 +238,7 @@ int lm_gameshare_take_ids(lm_gameshare *share, lm_shared_id **ids, size_t *count
 	return ready;
 }
 
-static void to_download(lm_download *out, const ags_queued *in)
+static void to_download(lm_download *out, const lgs_queued *in)
 {
 	memcpy(out->id, in->id, sizeof out->id);
 	snprintf(out->title, sizeof out->title, "%s", in->title);
@@ -246,11 +246,11 @@ static void to_download(lm_download *out, const ags_queued *in)
 }
 
 /* For the node: the downloads still to do, for the dashboard to keep in lumen.db and show. */
-static void queue_changed(void *ctx, const ags_queued *running, const ags_queued *waiting, size_t count)
+static void queue_changed(void *ctx, const lgs_queued *running, const lgs_queued *waiting, size_t count)
 {
 	lm_gameshare *share = ctx;
-	if (count > AGS_NODE_MAX_QUEUE)
-		count = AGS_NODE_MAX_QUEUE;
+	if (count > LGS_NODE_MAX_QUEUE)
+		count = LGS_NODE_MAX_QUEUE;
 	const size_t total = count + (running != NULL);
 	lm_download *all = total ? calloc(total, sizeof *all) : NULL;
 	lm_download *rest = count ? calloc(count, sizeof *rest) : NULL;
@@ -311,11 +311,11 @@ static int stop_wanted(void *ctx)
 }
 
 /* The network's games copied for the dashboard, its version moved on when they changed. */
-static void copy_network(lm_gameshare *share, ags_node *node, ags_net_game *scratch, size_t cap)
+static void copy_network(lm_gameshare *share, lgs_node *node, lgs_net_game *scratch, size_t cap)
 {
 	if (scratch == NULL)
 		return;
-	const size_t count = ags_node_network(node, scratch, cap);
+	const size_t count = lgs_node_network(node, scratch, cap);
 	lm_netgame *games = count ? calloc(count, sizeof *games) : NULL;
 	if (count && games == NULL)
 		return;
@@ -328,7 +328,7 @@ static void copy_network(lm_gameshare *share, ags_node *node, ags_net_game *scra
 		games[i].seeders = scratch[i].seeders;
 		games[i].local = scratch[i].local;
 	}
-	const unsigned peers = (unsigned)ags_node_peer_count(node);
+	const unsigned peers = (unsigned)lgs_node_peer_count(node);
 	pthread_mutex_lock(&share->lock);
 	/* The consoles seen changing count too: On the network says when there are none. */
 	const int same = count == share->network_count && peers == share->network_peers &&
@@ -348,8 +348,8 @@ static void *run(void *arg)
 {
 	lm_gameshare *share = arg;
 	/* For the node to list the network's games into, once a second. */
-	const size_t scratch_cap = (size_t)AGS_MAX_PEERS * AGS_MAX_GAMES;
-	ags_net_game *scratch = malloc(scratch_cap * sizeof *scratch);
+	const size_t scratch_cap = (size_t)LGS_MAX_PEERS * LGS_MAX_GAMES;
+	lgs_net_game *scratch = malloc(scratch_cap * sizeof *scratch);
 	/* The console's network comes up after Lumen starts; a PC's is up, or loopback will do. */
 	char address[64] = "";
 	while (lm_address(address, sizeof address) != 0) {
@@ -376,7 +376,7 @@ static void *run(void *arg)
 		share->config.name, share->config.share, share->config.content[0] ? ", packages to " : "", share->config.content);
 	while (!stopping(share)) {
 		set_scanning(share, 1);
-		ags_node *node = ags_node_create(&share->config);
+		lgs_node *node = lgs_node_create(&share->config);
 		if (node == NULL)
 			set_scanning(share, 0);
 		if (node == NULL && stopping(share))
@@ -393,11 +393,11 @@ static void *run(void *arg)
 		int seen_end = 0;
 		game_ask asks[ASKS];
 		while (!stopping(share)) {
-			ags_node_step(node, STEP_MS);
-			const int busy = ags_node_busy(node);
-			ags_dl_status status;
-			char path[AGS_PATH_CAP];
-			ags_node_download(node, &status, path, sizeof path);
+			lgs_node_step(node, STEP_MS);
+			const int busy = lgs_node_busy(node);
+			lgs_dl_status status;
+			char path[LGS_PATH_CAP];
+			lgs_node_download(node, &status, path, sizeof path);
 			pthread_mutex_lock(&share->lock);
 			share->busy = busy;
 			lm_gameshare_download *d = &share->download;
@@ -426,25 +426,25 @@ static void *run(void *arg)
 			memcpy(asks, share->asks, ask_count * sizeof asks[0]);
 			share->cancel = share->rescan = 0;
 			share->ask_count = 0;
-			share->covers = ags_node_covers_received(node);
-			share->peers = (unsigned)ags_node_peer_count(node);
+			share->covers = lgs_node_covers_received(node);
+			share->peers = (unsigned)lgs_node_peer_count(node);
 			pthread_mutex_unlock(&share->lock);
 			if (cancel)
-				ags_node_cancel_download(node);
+				lgs_node_cancel_download(node);
 			for (size_t i = 0; i < ask_count; i++) {
 				if (asks[i].unqueue)
-					ags_node_unqueue(node, asks[i].id);
-				else if (ags_node_start_download(node, asks[i].id) < 0)
+					lgs_node_unqueue(node, asks[i].id);
+				else if (lgs_node_start_download(node, asks[i].id) < 0)
 					lm_log("gameshare: that game is downloading or queued already, or the queue is full");
 			}
 			if (rescan)
-				ags_node_rescan(node);
+				lgs_node_rescan(node);
 			if (lm_now_ms() >= next_network) {
 				next_network = lm_now_ms() + NETWORK_EVERY_MS;
 				copy_network(share, node, scratch, scratch_cap);
 			}
 		}
-		ags_node_destroy(node);
+		lgs_node_destroy(node);
 	}
 	set_state(share, 0, "stopped");
 	free(scratch);
@@ -566,8 +566,8 @@ lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_lib
 	const char (*folders)[LM_PATH_BYTES] = library->root_count ? library->roots : (const char (*)[LM_PATH_BYTES])base;
 	const size_t count = library->root_count ? library->root_count : 1;
 	share->names = copy_names(library, &share->name_count);
-	ags_node_config *node = &share->config;
-	ags_node_config_defaults(node);
+	lgs_node_config *node = &share->config;
+	lgs_node_config_defaults(node);
 	snprintf(node->name, sizeof node->name, "%s", config->name);
 	/* Folder games are downloaded to the config's folder, or the first game folder that's there (the first made, when
 	 * none is). */
@@ -579,7 +579,7 @@ lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_lib
 		download = count ? folders[0] : ".";
 	snprintf(node->share, sizeof node->share, "%s", download);
 	/* Every game folder that's there is shared too, and content packages go where the console keeps them. */
-	for (size_t i = 0; i < count && node->folder_count < AGS_NODE_MAX_FOLDERS; i++)
+	for (size_t i = 0; i < count && node->folder_count < LGS_NODE_MAX_FOLDERS; i++)
 		if (is_folder(folders[i]))
 			snprintf(node->folders[node->folder_count++], sizeof node->folders[0], "%s", folders[i]);
 	if (strcmp(lm_platform_name, "xbox360") == 0)
@@ -608,7 +608,7 @@ lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_lib
 	if (config->broadcast)
 		node->broadcast = config->broadcast;
 	node->isvr_port = config->netdisc ? config->netdisc_port : 0;
-	for (size_t i = 0; i < config->peer_count && i < AGS_NODE_MAX_SEEDS; i++) {
+	for (size_t i = 0; i < config->peer_count && i < LGS_NODE_MAX_SEEDS; i++) {
 		node->seeds[i].ipv4 = config->peers[i];
 		node->seeds[i].port = config->peer_ports[i] ? config->peer_ports[i] : config->port;
 		node->seed_count++;

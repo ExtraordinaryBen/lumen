@@ -29,7 +29,7 @@ typedef struct lm_gameshare_config {
 	/* Where announcements go: the LAN's broadcast address unless set. */
 	uint32_t broadcast;
 	/* Net Disc: the shared folder's ISOs served to consoles' virtual disc drives, over NetISO's protocol on tcp 4323,
-	 * while Lumen runs (src/gameshare/ags_isvr.h). On unless gameshare_netdisc = no; gameshare_netdisc_port moves it,
+	 * while Lumen runs (src/gameshare/lgs_isvr.h). On unless gameshare_netdisc = no; gameshare_netdisc_port moves it,
 	 * though consoles' drives ask on 4323. */
 	int netdisc;
 	uint16_t netdisc_port;

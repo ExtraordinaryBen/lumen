@@ -4,7 +4,7 @@ LAN-only, unauthenticated, little-endian. Every packet starts with the same head
 
 | Offset | Type | Field |
 | --- | --- | --- |
-| 0 | `u8[4]` | magic `AGS1` |
+| 0 | `u8[4]` | magic `LGS1` |
 | 4 | `u8` | version = 5 |
 | 5 | `u8` | type |
 | 6 | `u16` | flags |
@@ -48,7 +48,7 @@ and doesn't overwrite a `<title ID>/<type>` folder it has.
 - **Chunk size** is the smallest power of two from 256 KiB up that keeps the game at
   65536 chunks or fewer, capped at 1 MiB. Every seeder computes the same value from the
   total size. An 8.7 GB XGD3 image uses 256 KiB chunks (33,337 of them).
-- **Game id** = first 16 bytes of SHA-256 over: `"AGSID2"`, `u32 file_count`, then for
+- **Game id** = first 16 bytes of SHA-256 over: `"LGSID2"`, `u32 file_count`, then for
   each file `u16 path_len`, path bytes, `u64 size`, then for each file its first and last
   64 KiB (fewer if the file is smaller; head and tail never overlap). This reads a few MB
   per game instead of hashing all of it, which matters on the console's CPU, and still
@@ -130,16 +130,16 @@ for again 3 minutes on, of the next console. A node answers COVER_REQ from its c
 none. The asker keeps only covers it asked for that start as their format says (JPEG `FF D8 FF`, PNG's signature),
 writes each beside its name and moves it there, and never replaces a cover it has.
 
-## agsd, and the tests
+## lgsd, and the tests
 
-`tests/gameshare/agsd.c` runs the same node as Lumen from the command line, on a PC. Every
+`tests/gameshare/lgsd.c` runs the same node as Lumen from the command line, on a PC. Every
 non-hidden subdirectory of `--share` is one game; downloads are written to
 `<share>/.<id>.partial/` and renamed to `<share>/<title>` once verified.
 
 ```bash
-build/host/gameshare/agsd --scan --share ./share-a     # print "<id> <size> <title>" and exit
-build/host/gameshare/agsd --name console-a --share ./share-a
-build/host/gameshare/agsd --name console-b --share ./share-b --request <id>
+build/host/gameshare/lgsd --scan --share ./share-a     # print "<id> <size> <title>" and exit
+build/host/gameshare/lgsd --name console-a --share ./share-a
+build/host/gameshare/lgsd --name console-b --share ./share-b --request <id>
 ```
 
 On one machine, give each instance its own `--udp-port`/`--tcp-port` and point them at
@@ -153,5 +153,5 @@ The control API (`API.md`) listens on `127.0.0.1:49702`; give each instance its 
 - `tests/gameshare/discovery.sh`: two seeders and two downloaders. It kills one seeder and
   freezes another mid-transfer, then checks both downloads byte for byte.
 - `tests/gameshare/api.sh`: a download, a cancel and a rescan through the control API.
-- `tests/run_host.sh`: Lumen's own node and the gameshare plugin, with `agsd` as the
+- `tests/run_host.sh`: Lumen's own node and the gameshare plugin, with `lgsd` as the
   other console.

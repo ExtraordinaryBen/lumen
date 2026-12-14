@@ -1,8 +1,8 @@
-#include "ags_sha256.h"
+#include "lgs_sha256.h"
 
 #include <string.h>
 
-static const uint32_t ags_sha256_k[64] = {
+static const uint32_t lgs_sha256_k[64] = {
     0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u,
     0x923f82a4u, 0xab1c5ed5u, 0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u,
     0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u, 0xe49b69c1u, 0xefbe4786u,
@@ -16,12 +16,12 @@ static const uint32_t ags_sha256_k[64] = {
     0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
 };
 
-static uint32_t ags_rotr(uint32_t x, unsigned n)
+static uint32_t lgs_rotr(uint32_t x, unsigned n)
 {
     return (x >> n) | (x << (32u - n));
 }
 
-static void ags_sha256_block(ags_sha256 *s, const uint8_t *p)
+static void lgs_sha256_block(lgs_sha256 *s, const uint8_t *p)
 {
     uint32_t w[64];
     uint32_t a, b, c, d, e, f, g, h;
@@ -32,8 +32,8 @@ static void ags_sha256_block(ags_sha256 *s, const uint8_t *p)
                ((uint32_t)p[i * 4u + 2u] << 8) | (uint32_t)p[i * 4u + 3u];
     }
     for (i = 16; i < 64u; i++) {
-        uint32_t s0 = ags_rotr(w[i - 15u], 7) ^ ags_rotr(w[i - 15u], 18) ^ (w[i - 15u] >> 3);
-        uint32_t s1 = ags_rotr(w[i - 2u], 17) ^ ags_rotr(w[i - 2u], 19) ^ (w[i - 2u] >> 10);
+        uint32_t s0 = lgs_rotr(w[i - 15u], 7) ^ lgs_rotr(w[i - 15u], 18) ^ (w[i - 15u] >> 3);
+        uint32_t s1 = lgs_rotr(w[i - 2u], 17) ^ lgs_rotr(w[i - 2u], 19) ^ (w[i - 2u] >> 10);
         w[i] = w[i - 16u] + s0 + w[i - 7u] + s1;
     }
     a = s->state[0];
@@ -45,9 +45,9 @@ static void ags_sha256_block(ags_sha256 *s, const uint8_t *p)
     g = s->state[6];
     h = s->state[7];
     for (i = 0; i < 64u; i++) {
-        uint32_t t1 = h + (ags_rotr(e, 6) ^ ags_rotr(e, 11) ^ ags_rotr(e, 25)) +
-                      ((e & f) ^ (~e & g)) + ags_sha256_k[i] + w[i];
-        uint32_t t2 = (ags_rotr(a, 2) ^ ags_rotr(a, 13) ^ ags_rotr(a, 22)) +
+        uint32_t t1 = h + (lgs_rotr(e, 6) ^ lgs_rotr(e, 11) ^ lgs_rotr(e, 25)) +
+                      ((e & f) ^ (~e & g)) + lgs_sha256_k[i] + w[i];
+        uint32_t t2 = (lgs_rotr(a, 2) ^ lgs_rotr(a, 13) ^ lgs_rotr(a, 22)) +
                       ((a & b) ^ (a & c) ^ (b & c));
         h = g;
         g = f;
@@ -68,7 +68,7 @@ static void ags_sha256_block(ags_sha256 *s, const uint8_t *p)
     s->state[7] += h;
 }
 
-void ags_sha256_init(ags_sha256 *s)
+void lgs_sha256_init(lgs_sha256 *s)
 {
     static const uint32_t iv[8] = {
         0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
@@ -80,7 +80,7 @@ void ags_sha256_init(ags_sha256 *s)
     s->used = 0;
 }
 
-void ags_sha256_update(ags_sha256 *s, const void *data, size_t len)
+void lgs_sha256_update(lgs_sha256 *s, const void *data, size_t len)
 {
     const uint8_t *p = (const uint8_t *)data;
 
@@ -95,13 +95,13 @@ void ags_sha256_update(ags_sha256 *s, const void *data, size_t len)
         p += n;
         len -= n;
         if (s->used == 64u) {
-            ags_sha256_block(s, s->block);
+            lgs_sha256_block(s, s->block);
             s->used = 0;
         }
     }
 }
 
-void ags_sha256_final(ags_sha256 *s, uint8_t out[AGS_SHA256_LEN])
+void lgs_sha256_final(lgs_sha256 *s, uint8_t out[LGS_SHA256_LEN])
 {
     uint64_t bits = s->bits;
     unsigned i;
@@ -109,14 +109,14 @@ void ags_sha256_final(ags_sha256 *s, uint8_t out[AGS_SHA256_LEN])
     s->block[s->used++] = 0x80u;
     if (s->used > 56u) {
         memset(s->block + s->used, 0, 64u - s->used);
-        ags_sha256_block(s, s->block);
+        lgs_sha256_block(s, s->block);
         s->used = 0;
     }
     memset(s->block + s->used, 0, 56u - s->used);
     for (i = 0; i < 8u; i++) {
         s->block[56u + i] = (uint8_t)(bits >> (56u - i * 8u));
     }
-    ags_sha256_block(s, s->block);
+    lgs_sha256_block(s, s->block);
     for (i = 0; i < 8u; i++) {
         out[i * 4u] = (uint8_t)(s->state[i] >> 24);
         out[i * 4u + 1u] = (uint8_t)(s->state[i] >> 16);

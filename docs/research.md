@@ -194,7 +194,7 @@ What follows: the console needs a **system DLL** that stays loaded through the g
 
 ### Net Disc, Lumen's way
 
-- **Serving:** an ISVR server in Game Share's node, so `agsd` on a PC or NAS, and a console sitting in Lumen, serve;
+- **Serving:** an ISVR server in Game Share's node, so `lgsd` on a PC or NAS, and a console sitting in Lumen, serve;
   servers and plugins that exist (netiso-srv, NetDisc360, NetISO) work with Lumen's side and Lumen's with theirs.
   ISOs first, extracted folders as a disc built on the fly later, Games on Demand after.
 - **Lumen:** network games in the games list ("Network"), with covers by title ID; A offers to play over the network
@@ -209,7 +209,7 @@ What follows: the console needs a **system DLL** that stays loaded through the g
 ### Where it stands (2026-12-10): paused
 
 **Done: the server half.** Game Share's node serves the ISOs in every shared game folder (and folders in them, three
-deep) over ISVR on TCP 4323: a console while it sits in Lumen, and `agsd` on a PC or NAS all the time (`--share`,
+deep) over ISVR on TCP 4323: a console while it sits in Lumen, and `lgsd` on a PC or NAS all the time (`--share`,
 `--netdisc-port 0` to turn it off). As the protocol is NetISO's, NetISO.xex and NetDisc360 play from it today, given
 the server's address. `tests/gameshare/netdisc.sh` speaks it as a drive does, and a host test has Lumen serving an
 ISO. Not yet tried on a console: the log should say `gameshare: net disc: serving 1 ISO(s) on tcp 4323`, and
@@ -232,7 +232,7 @@ NetDisc360 on another console play from it.
    both; its docs/how-it-works.md is the guide).
 
 **First step when it's taken up again:** a small proof on the console, an xsdk plugin that takes over
-`\Device\Cdrom0` and answers its reads from memory. Until then, NetDisc360 is the drive and Lumen or `agsd` the server.
+`\Device\Cdrom0` and answers its reads from memory. Until then, NetDisc360 is the drive and Lumen or `lgsd` the server.
 
 ### A console playing and serving at once: no
 
@@ -252,7 +252,7 @@ first serve the second its disc while playing?
 
 Judged, not measured: for Halo: Combat Evolved, which loads each map into memory and reads little after, served at a
 few MB/s, probably playable with slower loads and a hitch or two; for 360 games that stream all the time (Halo 3, GTA
-IV and V), poor; from a dedicated server, good. So **Net Disc serves only from a dedicated source**: `agsd` on a PC or
+IV and V), poor; from a dedicated server, good. So **Net Disc serves only from a dedicated source**: `lgsd` on a PC or
 NAS, or a console in Lumen and not playing. For two consoles and one game, Game Share's download first (a few GB, a
 few minutes at ~11 MB/s, the first console waiting in Lumen), then both play from their own drives. Serving while
 playing, if ever, comes later: off unless chosen, held to a few MB/s, and only once a console run shows system link's

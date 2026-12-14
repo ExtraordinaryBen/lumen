@@ -1,15 +1,15 @@
-#include "ags_http.h"
+#include "lgs_http.h"
 
-#include "ags_port.h"
+#include "lgs_port.h"
 #include <string.h>
 
-static int ags_lower(int c)
+static int lgs_lower(int c)
 {
     return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
 }
 
 /* Case-insensitive match of `name` at the start of a header line, followed by ':'. */
-static const char *ags_header_value(const char *line, const char *end, const char *name)
+static const char *lgs_header_value(const char *line, const char *end, const char *name)
 {
     size_t n = strlen(name);
     size_t i;
@@ -18,7 +18,7 @@ static const char *ags_header_value(const char *line, const char *end, const cha
         return NULL;
     }
     for (i = 0; i < n; i++) {
-        if (ags_lower((unsigned char)line[i]) != name[i]) {
+        if (lgs_lower((unsigned char)line[i]) != name[i]) {
             return NULL;
         }
     }
@@ -29,7 +29,7 @@ static const char *ags_header_value(const char *line, const char *end, const cha
     return line;
 }
 
-int ags_http_parse(const char *buf, size_t len, ags_http_req *req)
+int lgs_http_parse(const char *buf, size_t len, lgs_http_req *req)
 {
     const char *head_end = NULL;
     const char *line;
@@ -42,14 +42,14 @@ int ags_http_parse(const char *buf, size_t len, ags_http_req *req)
     size_t i;
     size_t n;
 
-    for (i = 3; i < len && i < AGS_HTTP_MAX_HEAD; i++) {
+    for (i = 3; i < len && i < LGS_HTTP_MAX_HEAD; i++) {
         if (memcmp(buf + i - 3u, "\r\n\r\n", 4u) == 0) {
             head_end = buf + i + 1u;
             break;
         }
     }
     if (head_end == NULL) {
-        return len >= AGS_HTTP_MAX_HEAD ? -1 : 0;
+        return len >= LGS_HTTP_MAX_HEAD ? -1 : 0;
     }
     head_len = (size_t)(head_end - buf);
 
@@ -88,22 +88,22 @@ int ags_http_parse(const char *buf, size_t len, ags_http_req *req)
         if (eol == NULL) {
             return -1;
         }
-        if (ags_header_value(line, eol, "transfer-encoding") != NULL) {
+        if (lgs_header_value(line, eol, "transfer-encoding") != NULL) {
             return -1;
         }
-        v = ags_header_value(line, eol, "content-length");
+        v = lgs_header_value(line, eol, "content-length");
         if (v != NULL) {
             body_len = 0;
             if (v == eol) {
                 return -1;
             }
             for (; v < eol; v++) {
-                if (*v < '0' || *v > '9' || body_len > AGS_HTTP_MAX_BODY) {
+                if (*v < '0' || *v > '9' || body_len > LGS_HTTP_MAX_BODY) {
                     return -1;
                 }
                 body_len = body_len * 10u + (size_t)(*v - '0');
             }
-            if (body_len > AGS_HTTP_MAX_BODY) {
+            if (body_len > LGS_HTTP_MAX_BODY) {
                 return -1;
             }
         }
@@ -125,16 +125,16 @@ int ags_http_parse(const char *buf, size_t len, ags_http_req *req)
     return 1;
 }
 
-static int ags_hexval(int c)
+static int lgs_hexval(int c)
 {
     if (c >= '0' && c <= '9') {
         return c - '0';
     }
-    c = ags_lower(c);
+    c = lgs_lower(c);
     return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
-int ags_http_param(const char *params, const char *key, char *out, size_t cap)
+int lgs_http_param(const char *params, const char *key, char *out, size_t cap)
 {
     size_t klen = strlen(key);
     const char *p = params;
@@ -159,8 +159,8 @@ int ags_http_param(const char *params, const char *key, char *out, size_t cap)
                     if (end - v < 3) {
                         return -1;
                     }
-                    hi = ags_hexval((unsigned char)v[1]);
-                    lo = ags_hexval((unsigned char)v[2]);
+                    hi = lgs_hexval((unsigned char)v[1]);
+                    lo = lgs_hexval((unsigned char)v[2]);
                     if (hi < 0 || lo < 0) {
                         return -1;
                     }
@@ -182,7 +182,7 @@ int ags_http_param(const char *params, const char *key, char *out, size_t cap)
     return -1;
 }
 
-const char *ags_http_reason(int status)
+const char *lgs_http_reason(int status)
 {
     switch (status) {
     case 200: return "OK";
@@ -195,16 +195,16 @@ const char *ags_http_reason(int status)
     }
 }
 
-size_t ags_http_head(char *out, size_t cap, int status, const char *content_type,
+size_t lgs_http_head(char *out, size_t cap, int status, const char *content_type,
                      size_t body_len)
 {
-    int n = ags_snprintf(out, cap,
+    int n = lgs_snprintf(out, cap,
                      "HTTP/1.1 %d %s\r\n"
                      "Content-Type: %s\r\n"
                      "Content-Length: %lu\r\n"
                      "Cache-Control: no-store\r\n"
                      "Connection: close\r\n"
                      "\r\n",
-                     status, ags_http_reason(status), content_type, (unsigned long)body_len);
+                     status, lgs_http_reason(status), content_type, (unsigned long)body_len);
     return n < 0 || (size_t)n >= cap ? 0u : (size_t)n;
 }

@@ -7,7 +7,7 @@
 # move to the other.
 set -euo pipefail
 
-AGSD=${1:?agsd}
+LGSD=${1:?lgsd}
 TMP=$(mktemp -d)
 PIDS=()
 cleanup() {
@@ -38,19 +38,19 @@ head -c 15000017 /dev/urandom > "$GAME/Media/Videos/intro.bmv"
 head -c 9123457 /dev/urandom > "$GAME/Content/0000000000000000/4D5307E6/00007000/ABCDEF01"
 cp -r "$GAME" "$TMP/share-c/"
 
-read -r ID _ < <("$AGSD" --scan --share "$TMP/share-a" | grep -v '^sharing')
-read -r ID_C _ < <("$AGSD" --scan --share "$TMP/share-c" | grep -v '^sharing')
+read -r ID _ < <("$LGSD" --scan --share "$TMP/share-a" | grep -v '^sharing')
+read -r ID_C _ < <("$LGSD" --scan --share "$TMP/share-c" | grep -v '^sharing')
 [ "$ID" = "$ID_C" ] || fail "identical folders produced different ids"
 
 COMMON=(--broadcast 127.0.0.1 --throttle-ms 30 --http-port 0)
-"$AGSD" --netdisc-port 0 --name seed-a --share "$TMP/share-a" --udp-port 49710 --tcp-port 49711 \
+"$LGSD" --netdisc-port 0 --name seed-a --share "$TMP/share-a" --udp-port 49710 --tcp-port 49711 \
     --peer 127.0.0.1:49720 --peer 127.0.0.1:49730 "${COMMON[@]}" >"$TMP/seed-a.log" 2>&1 &
 PIDS+=($!)
-"$AGSD" --netdisc-port 0 --name seed-c --share "$TMP/share-c" --udp-port 49730 --tcp-port 49731 \
+"$LGSD" --netdisc-port 0 --name seed-c --share "$TMP/share-c" --udp-port 49730 --tcp-port 49731 \
     --peer 127.0.0.1:49720 --peer 127.0.0.1:49710 "${COMMON[@]}" >"$TMP/seed-c.log" 2>&1 &
 SEED_C=$!
 PIDS+=($SEED_C)
-"$AGSD" --netdisc-port 0 --name leech --share "$TMP/share-b" --udp-port 49720 --tcp-port 49721 \
+"$LGSD" --netdisc-port 0 --name leech --share "$TMP/share-b" --udp-port 49720 --tcp-port 49721 \
     --peer 127.0.0.1:49710 --peer 127.0.0.1:49730 "${COMMON[@]}" \
     --request "$ID" >"$TMP/leech.log" 2>&1 &
 PIDS+=($!)
@@ -75,11 +75,11 @@ grep -q 'dropped; its chunks are requeued' "$TMP/leech.log" || fail "seeder drop
 diff -r "$GAME" "$TMP/share-b/Game One" >/dev/null || fail "downloaded folder differs"
 [ -f "$TMP/share-b/Game One/empty.txt" ] || fail "empty file missing"
 ls -A "$TMP/share-b" | grep -q '\.partial$' && fail "partial folder left behind"
-read -r ID_B _ < <("$AGSD" --scan --share "$TMP/share-b" | grep -v '^sharing')
+read -r ID_B _ < <("$LGSD" --scan --share "$TMP/share-b" | grep -v '^sharing')
 [ "$ID" = "$ID_B" ] || fail "downloaded game has a different id"
 
 mkdir -p "$TMP/share-d"
-"$AGSD" --netdisc-port 0 --name leech2 --share "$TMP/share-d" --udp-port 49740 --tcp-port 49741 \
+"$LGSD" --netdisc-port 0 --name leech2 --share "$TMP/share-d" --udp-port 49740 --tcp-port 49741 \
     --peer 127.0.0.1:49710 --peer 127.0.0.1:49720 --broadcast 127.0.0.1 --http-port 0 \
     --request "$ID" >"$TMP/leech2.log" 2>&1 &
 PIDS+=($!)

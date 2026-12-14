@@ -173,7 +173,7 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
     and System's Disc drive row gives its title ID. Choose it: the game should start from the disc. Take it out: "The
     disc is out". Try an original Xbox disc too, which should give its name, and a DVD or data disc ("isn't a game").
     Send the log's `disc:` and `launch:` lines, and say how long the disc took to show.
-15. **Game Share.** Needs a second console running Lumen, or a PC running `agsd` (docs/GAMESHARE.md), on the LAN.
+15. **Game Share.** Needs a second console running Lumen, or a PC running `lgsd` (docs/GAMESHARE.md), on the LAN.
     Turn Game Share on (Menu > Game Share, its first row): the log says `gameshare: sharing <n> game folder(s) as <name>; downloads to
     <folder>, packages to hdd:\Content\0000000000000000`, then `sharing <n> game(s) from <n> folder(s); <n> id(s)
     worked out, <n> kept from before (of <n> known)` and `control API on ...`. The first time, every game's id is worked out, and a

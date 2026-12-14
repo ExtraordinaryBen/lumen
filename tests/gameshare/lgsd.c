@@ -1,12 +1,12 @@
 #define _POSIX_C_SOURCE 200809L
 
-/* agsd: a Game Share node on a PC, from the command line, for Lumen's tests and as another
- * console to share with. The node itself (src/gameshare/ags_node.c) is the one Lumen runs. */
+/* lgsd: a Game Share node on a PC, from the command line, for Lumen's tests and as another
+ * console to share with. The node itself (src/gameshare/lgs_node.c) is the one Lumen runs. */
 
-#include "ags_isvr.h"
-#include "ags_node.h"
-#include "ags_port.h"
-#include "ags_wire.h"
+#include "lgs_isvr.h"
+#include "lgs_node.h"
+#include "lgs_port.h"
+#include "lgs_wire.h"
 #include "lm_stfs.h"
 
 #include <arpa/inet.h>
@@ -24,12 +24,12 @@ static void on_signal(int sig)
     g_stop = 1;
 }
 
-void ags_plat_log(const char *line)
+void lgs_plat_log(const char *line)
 {
     printf("%s\n", line);
 }
 
-void ags_plat_notify(const char *text)
+void lgs_plat_notify(const char *text)
 {
     printf("notify: %s\n", text);
 }
@@ -80,7 +80,7 @@ static int game_title(void *ctx, const char *path, char *title, size_t cap, uint
 
 static void usage(void)
 {
-    printf("usage: agsd [--name N] [--share DIR] [--content DIR] [--folder DIR]...\n"
+    printf("usage: lgsd [--name N] [--share DIR] [--content DIR] [--folder DIR]...\n"
            "            [--covers DIR] [--rescan SECONDS]\n"
            "            [--peer IP[:UDPPORT]]...\n"
            "            [--udp-port P] [--tcp-port P] [--broadcast IP]\n"
@@ -105,10 +105,10 @@ static void usage(void)
 
 int main(int argc, char **argv)
 {
-    ags_node_config cfg;
-    ags_node *node;
+    lgs_node_config cfg;
+    lgs_node *node;
     /* Downloads to start, in turn: each after the first queued behind it. */
-    uint8_t want[AGS_NODE_MAX_QUEUE + 1][AGS_GAME_ID_LEN];
+    uint8_t want[LGS_NODE_MAX_QUEUE + 1][LGS_GAME_ID_LEN];
     int request = 0;
     int scan_only = 0;
     int i;
@@ -117,12 +117,12 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
-    ags_node_config_defaults(&cfg);
+    lgs_node_config_defaults(&cfg);
     cfg.title_fn = game_title;
     /* A server's folders are added to while it runs: scanned again every minute unless --rescan says otherwise. */
     cfg.rescan_ms = 60000u;
-    cfg.isvr_port = AGS_ISVR_PORT;
-    snprintf(cfg.name, sizeof(cfg.name), "ags-%ld", (long)getpid());
+    cfg.isvr_port = LGS_ISVR_PORT;
+    snprintf(cfg.name, sizeof(cfg.name), "lgs-%ld", (long)getpid());
 
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--name") == 0 && i + 1 < argc) {
@@ -136,7 +136,7 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--content") == 0 && i + 1 < argc) {
             snprintf(cfg.content, sizeof(cfg.content), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--folder") == 0 && i + 1 < argc) {
-            if (cfg.folder_count == AGS_NODE_MAX_FOLDERS) {
+            if (cfg.folder_count == LGS_NODE_MAX_FOLDERS) {
                 fprintf(stderr, "too many --folder options\n");
                 return 2;
             }
@@ -163,18 +163,18 @@ int main(int argc, char **argv)
                 fprintf(stderr, "bad peer address\n");
                 return 1;
             }
-            if (cfg.seed_count < AGS_NODE_MAX_SEEDS) {
-                ags_seed *seed = &cfg.seeds[cfg.seed_count++];
+            if (cfg.seed_count < LGS_NODE_MAX_SEEDS) {
+                lgs_seed *seed = &cfg.seeds[cfg.seed_count++];
                 memset(seed, 0, sizeof(*seed));
                 seed->ipv4 = ip;
                 seed->port = port;
             }
         } else if (strcmp(argv[i], "--request") == 0 && i + 1 < argc) {
-            if (request == AGS_NODE_MAX_QUEUE + 1) {
+            if (request == LGS_NODE_MAX_QUEUE + 1) {
                 fprintf(stderr, "too many --request options\n");
                 return 2;
             }
-            if (ags_id_from_hex(want[request], argv[++i]) != 0) {
+            if (lgs_id_from_hex(want[request], argv[++i]) != 0) {
                 fprintf(stderr, "bad game id\n");
                 return 1;
             }
@@ -195,32 +195,32 @@ int main(int argc, char **argv)
     }
 
     if (scan_only) {
-        const ags_game *g;
+        const lgs_game *g;
         size_t k;
 
-        node = ags_node_create_offline(&cfg);
+        node = lgs_node_create_offline(&cfg);
         if (node == NULL) {
             return 1;
         }
-        for (k = 0; (g = ags_node_local_game(node, k)) != NULL; k++) {
-            char hex[AGS_GAME_ID_LEN * 2u + 1u];
-            ags_id_hex(hex, g->id);
+        for (k = 0; (g = lgs_node_local_game(node, k)) != NULL; k++) {
+            char hex[LGS_GAME_ID_LEN * 2u + 1u];
+            lgs_id_hex(hex, g->id);
             printf("%s %llu %s\n", hex, (unsigned long long)g->size, g->title);
         }
-        ags_node_destroy(node);
+        lgs_node_destroy(node);
         return 0;
     }
 
-    node = ags_node_create(&cfg);
+    node = lgs_node_create(&cfg);
     if (node == NULL) {
         return 1;
     }
     for (i = 0; i < request; i++) {
-        ags_node_start_download(node, want[i]);
+        lgs_node_start_download(node, want[i]);
     }
     while (!g_stop) {
-        ags_node_step(node, 100);
+        lgs_node_step(node, 100);
     }
-    ags_node_destroy(node);
+    lgs_node_destroy(node);
     return 0;
 }

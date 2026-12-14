@@ -49,7 +49,7 @@ int lm_db_cd(lm_db *db, const char *disc_id, lm_cd_info *info);
 /* Stores a music CD's details, replacing what was known; 0 on success. */
 int lm_db_set_cd(lm_db *db, const lm_cd_info *info);
 
-/* A shared game's id as Game Share worked it out (src/gameshare/ags_node.h's ags_known_game): kept so the next start
+/* A shared game's id as Game Share worked it out (src/gameshare/lgs_node.h's lgs_known_game): kept so the next start
  * needn't read every file's ends again, while the game's files are as they were (stamp). */
 typedef struct lm_shared_id {
 	char dir[LM_PATH_BYTES];
@@ -65,7 +65,7 @@ int lm_db_set_shared_ids(lm_db *db, const lm_shared_id *ids, size_t count);
 /* Whether a and b hold the same ids, in any order: for not writing what's kept already. */
 int lm_shared_ids_equal(const lm_shared_id *a, size_t a_count, const lm_shared_id *b, size_t b_count);
 
-/* A Game Share download still to do (src/gameshare/ags_node.h's ags_queued): its game's id, and its title and size as
+/* A Game Share download still to do (src/gameshare/lgs_node.h's lgs_queued): its game's id, and its title and size as
  * far as they were known. */
 typedef struct lm_download {
 	uint8_t id[16];

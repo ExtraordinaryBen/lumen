@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Lumen on a PC (lumen_host): navigation, launching, the library, the plugin API (including a plugin that fails, one
 # stuck in a loop, and one that won't parse), and the UI drawn in software. Run by ctest, or:
-#   tests/run_host.sh <lumen_host> <dist/Lumen> [<native plugins built for the tests> [<agsd>]]
+#   tests/run_host.sh <lumen_host> <dist/Lumen> [<native plugins built for the tests> [<lgsd>]]
 set -uo pipefail
 HOST=${1:?lumen_host}
 DIST=${2:?dist/Lumen}
 NATIVE=${3:-}
-AGSD=${4:-}
-AGS_PIDS=""
+LGSD=${4:-}
+LGS_PIDS=""
 WORK=$(mktemp -d)
 SERVER_PID=""
-trap '[ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; [ -n "$AGS_PIDS" ] && kill $AGS_PIDS 2>/dev/null; rm -rf "$WORK"' EXIT
+trap '[ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; [ -n "$LGS_PIDS" ] && kill $LGS_PIDS 2>/dev/null; rm -rf "$WORK"' EXIT
 failures=0
 
 check() { # name, then a command that must succeed
@@ -920,9 +920,9 @@ else
 	echo "SKIP: lumen.http's tests need openssl"
 fi
 
-# Game Share: Lumen's own node, and the bundled gameshare plugin as its UI, with agsd on loopback as the other console,
+# Game Share: Lumen's own node, and the bundled gameshare plugin as its UI, with lgsd on loopback as the other console,
 # sharing two games.
-if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
+if [ -n "$LGSD" ] && [ -x "$LGSD" ]; then
 	GS="$WORK/gameshare"
 	mkdir -p "$GS/seed/Small Game/media" "$GS/seed/Big Game" "$GS/share" "$GS/elsewhere" "$GS/plugins/gameshare"
 	cp -r "$DIST/lib" "$GS/"
@@ -930,7 +930,7 @@ if [ -n "$AGSD" ] && [ -x "$AGSD" ]; then
 	head -c 3000000 /dev/urandom >"$GS/seed/Small Game/default.xex"
 	head -c 12345 /dev/urandom >"$GS/seed/Small Game/media/title.png"
 	head -c 24000000 /dev/urandom >"$GS/seed/Big Game/default.xex"
-	BIG=$("$AGSD" --scan --share "$GS/seed" | awk '$3 == "Big" {print $1}')
+	BIG=$("$LGSD" --scan --share "$GS/seed" | awk '$3 == "Big" {print $1}')
 	rungs() { HOST_BASE="$GS" runlib_base "$@"; }
 	# Lumen's node on ports 49895-49897, announcing to the seed and broadcasting only on loopback.
 	gs_ini() {
@@ -984,9 +984,9 @@ gameshare_netdisc = no
 check "and says all of it, not cut short" has "a firewall may be blocking it (docs/GAMESHARE.md)."
 
 	# The seed serves each chunk 30 ms late, so a download of Big Game lasts long enough to stop.
-	"$AGSD" --name seed --share "$GS/seed" --udp-port 49890 --tcp-port 49891 --http-port 0 --netdisc-port 0 \
+	"$LGSD" --name seed --share "$GS/seed" --udp-port 49890 --tcp-port 49891 --http-port 0 --netdisc-port 0 \
 		--peer 127.0.0.1:49895 --broadcast 127.0.0.1 --throttle-ms 30 >"$GS/seed.log" 2>&1 &
-	AGS_PIDS="$!"
+	LGS_PIDS="$!"
 
 	rungs start pick:"Game Share" real:1500 screen pick:"Consoles on the network" real:800 screen b pick:"Games on the network" real:800 screen
 	check "Game Share's page has the plugin's pages and this console's name" bash -c "grep -qE '^\\|  Games on the network' '$WORK/out' && grep -qE '^\\|  My shared games' '$WORK/out' && grep -qE '^\\|  Name +beside' '$WORK/out'"
@@ -1018,11 +1018,11 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 	# Asked for during a download, a game waits its turn: Download next on its page, listed on the Download page,
 	# where A takes it out of the queue. The seed 120 ms a chunk for these, so a download lasts long enough.
 	gs_seed() {
-		kill $AGS_PIDS 2>/dev/null
-		wait $AGS_PIDS 2>/dev/null
-		"$AGSD" --name seed --share "$GS/seed" --udp-port 49890 --tcp-port 49891 --http-port 0 --netdisc-port 0 \
+		kill $LGS_PIDS 2>/dev/null
+		wait $LGS_PIDS 2>/dev/null
+		"$LGSD" --name seed --share "$GS/seed" --udp-port 49890 --tcp-port 49891 --http-port 0 --netdisc-port 0 \
 			--peer 127.0.0.1:49895 --broadcast 127.0.0.1 --throttle-ms "$1" >>"$GS/seed.log" 2>&1 &
-		AGS_PIDS="$!"
+		LGS_PIDS="$!"
 	}
 	gs_seed 120
 	rungs real:1500 rb real:300 a real:300 a real:300 down a real:300 screen a real:500 screen up a real:300 screen down down down down down down a real:500 screen a real:800
@@ -1107,17 +1107,17 @@ end) end)" real:3000
 	check "Net Disc serves the shared folder's ISOs while Lumen runs" bash -c "grep -qF 'gameshare: net disc: serving 1 ISO(s) on tcp 49898' '$WORK/out' && grep -qF 'netdisc connected ISVRokOK Disc Game.iso' '$WORK/out'"
 	rm -f "$GS/share/Disc Game.iso"
 
-	# Covers between consoles: Lumen shares its covers folder, and another console (agsd) without Alpha Demand's cover
+	# Covers between consoles: Lumen shares its covers folder, and another console (lgsd) without Alpha Demand's cover
 	# asks Lumen for it while it's on the network.
 	ls "$PKG/covers/58410001."* >/dev/null 2>&1 || { mkdir -p "$PKG/covers"; { printf '\xff\xd8\xff\xe0'; head -c 2000 /dev/urandom; } >"$PKG/covers/58410001.jpg"; }
 	PKG_COVER=$(ls "$PKG/covers/58410001."* | head -1)
 	mkdir -p "$WORK/taker/share" "$WORK/taker/covers"
 	cp "$PKG/lumen.ini" "$WORK/pkg.ini"
 	printf 'scan = %s\ngameshare = on\ngameshare_port = 49875\ngameshare_peer = 127.0.0.1:49870\ngameshare_broadcast = 127.0.0.1\ngameshare_netdisc = no\n' "$G" >"$PKG/lumen.ini"
-	"$AGSD" --name taker --share "$WORK/taker/share" --covers "$WORK/taker/covers" --udp-port 49870 --tcp-port 49871 \
+	"$LGSD" --name taker --share "$WORK/taker/share" --covers "$WORK/taker/covers" --udp-port 49870 --tcp-port 49871 \
 		--http-port 0 --netdisc-port 0 --peer 127.0.0.1:49875 --broadcast 127.0.0.1 >"$WORK/taker.log" 2>&1 &
 	TAKER=$!
-	AGS_PIDS="$AGS_PIDS $TAKER"
+	LGS_PIDS="$LGS_PIDS $TAKER"
 	runpkg real:4000
 	kill "$TAKER" 2>/dev/null
 	cp "$WORK/pkg.ini" "$PKG/lumen.ini"
@@ -1138,10 +1138,10 @@ end)" real:3000
 	check "a game started during a download asks to be started again" has "first nil a download is running. Start it again to pause it until you're back in Lumen"
 	check "and is, the node stopped first" bash -c "grep -qF 'second true' '$WORK/out' && grep -n 'gameshare: stopped\|launched:' '$WORK/out' | head -1 | grep -q 'gameshare: stopped'"
 
-	kill $AGS_PIDS 2>/dev/null
-	AGS_PIDS=""
+	kill $LGS_PIDS 2>/dev/null
+	LGS_PIDS=""
 else
-	echo "SKIP: Game Share's tests need agsd, which the build makes"
+	echo "SKIP: Game Share's tests need lgsd, which the build makes"
 fi
 
 fi

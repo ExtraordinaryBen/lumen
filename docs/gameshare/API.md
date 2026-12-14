@@ -1,11 +1,11 @@
 # Control API v1
 
 Game Share's node serves a small HTTP/1.1 JSON API, which the gameshare plugin
-(`plugins/gameshare`) drives. The node in Lumen (`src/core/lm_gameshare.c`) and `agsd`
-(`tests/gameshare/agsd.c`) serve the same API, so the plugin is tested on a PC.
+(`plugins/gameshare`) drives. The node in Lumen (`src/core/lm_gameshare.c`) and `lgsd`
+(`tests/gameshare/lgsd.c`) serve the same API, so the plugin is tested on a PC.
 
 - Address: `http://127.0.0.1:49702` in Lumen (`gameshare_port` + 2 in `lumen.ini`, and
-  `lumen.gameshare().api` to plugins); `agsd --http-port`, where `0` disables it. It is
+  `lumen.gameshare().api` to plugins); `lgsd --http-port`, where `0` disables it. It is
   bound to loopback only, so only software on the same machine can reach it.
 - One request per connection; responses carry `Connection: close` and
   `Content-Length`. No chunked bodies, no keep-alive.
@@ -87,10 +87,10 @@ The current (or last) download.
 
 `seeders` counts the consoles currently sending.
 
-A download stopped by the node's end (Lumen ending for a game, or agsd stopped) keeps its
+A download stopped by the node's end (Lumen ending for a game, or lgsd stopped) keeps its
 partial folder and a note beside it, `.<id>.progress`, of the chunks that had come: started
 again, it carries on from them, `received` and `chunks_done` counting them from the start.
-Lumen starts again the downloads it had still to do; agsd starts what `--request` asks for.
+Lumen starts again the downloads it had still to do; lgsd starts what `--request` asks for.
 
 ## `POST /api/download/start` — `id=<game id>`
 

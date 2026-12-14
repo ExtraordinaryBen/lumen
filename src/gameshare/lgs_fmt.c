@@ -1,4 +1,4 @@
-#include "ags_port.h"
+#include "lgs_port.h"
 
 #include <string.h>
 
@@ -6,9 +6,9 @@ typedef struct {
     char *out;
     size_t cap;
     size_t len;
-} ags_fmt_buf;
+} lgs_fmt_buf;
 
-static void ags_fmt_put(ags_fmt_buf *b, char c)
+static void lgs_fmt_put(lgs_fmt_buf *b, char c)
 {
     if (b->len + 1u < b->cap) {
         b->out[b->len] = c;
@@ -16,14 +16,14 @@ static void ags_fmt_put(ags_fmt_buf *b, char c)
     b->len++;
 }
 
-static void ags_fmt_pad(ags_fmt_buf *b, char c, size_t n)
+static void lgs_fmt_pad(lgs_fmt_buf *b, char c, size_t n)
 {
     while (n-- > 0u) {
-        ags_fmt_put(b, c);
+        lgs_fmt_put(b, c);
     }
 }
 
-static void ags_fmt_num(ags_fmt_buf *b, unsigned long long v, int negative, unsigned base,
+static void lgs_fmt_num(lgs_fmt_buf *b, unsigned long long v, int negative, unsigned base,
                         int upper, size_t width, char pad)
 {
     const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
@@ -37,22 +37,22 @@ static void ags_fmt_num(ags_fmt_buf *b, unsigned long long v, int negative, unsi
     } while (v != 0u);
     len = n + (negative ? 1u : 0u);
     if (negative && pad == '0') {
-        ags_fmt_put(b, '-');
+        lgs_fmt_put(b, '-');
     }
     if (width > len) {
-        ags_fmt_pad(b, pad, width - len);
+        lgs_fmt_pad(b, pad, width - len);
     }
     if (negative && pad != '0') {
-        ags_fmt_put(b, '-');
+        lgs_fmt_put(b, '-');
     }
     while (n > 0u) {
-        ags_fmt_put(b, tmp[--n]);
+        lgs_fmt_put(b, tmp[--n]);
     }
 }
 
-int ags_vsnprintf(char *out, size_t cap, const char *fmt, va_list ap)
+int lgs_vsnprintf(char *out, size_t cap, const char *fmt, va_list ap)
 {
-    ags_fmt_buf b;
+    lgs_fmt_buf b;
     const char *p;
 
     b.out = out;
@@ -65,7 +65,7 @@ int ags_vsnprintf(char *out, size_t cap, const char *fmt, va_list ap)
         int size_t_arg = 0;
 
         if (*p != '%') {
-            ags_fmt_put(&b, *p);
+            lgs_fmt_put(&b, *p);
             continue;
         }
         p++;
@@ -91,7 +91,7 @@ int ags_vsnprintf(char *out, size_t cap, const char *fmt, va_list ap)
                           lng >= 2 ? va_arg(ap, long long) :
                           lng == 1 ? (long long)va_arg(ap, long) : (long long)va_arg(ap, int);
             unsigned long long mag = v < 0 ? 0ull - (unsigned long long)v : (unsigned long long)v;
-            ags_fmt_num(&b, mag, v < 0, 10u, 0, width, pad);
+            lgs_fmt_num(&b, mag, v < 0, 10u, 0, width, pad);
             break;
         }
         case 'u':
@@ -101,7 +101,7 @@ int ags_vsnprintf(char *out, size_t cap, const char *fmt, va_list ap)
                                    lng >= 2 ? va_arg(ap, unsigned long long) :
                                    lng == 1 ? (unsigned long long)va_arg(ap, unsigned long) :
                                    (unsigned long long)va_arg(ap, unsigned int);
-            ags_fmt_num(&b, v, 0, *p == 'u' ? 10u : 16u, *p == 'X', width, pad);
+            lgs_fmt_num(&b, v, 0, *p == 'u' ? 10u : 16u, *p == 'X', width, pad);
             break;
         }
         case 's': {
@@ -112,26 +112,26 @@ int ags_vsnprintf(char *out, size_t cap, const char *fmt, va_list ap)
             }
             n = strlen(s);
             if (width > n) {
-                ags_fmt_pad(&b, ' ', width - n);
+                lgs_fmt_pad(&b, ' ', width - n);
             }
             while (*s != '\0') {
-                ags_fmt_put(&b, *s++);
+                lgs_fmt_put(&b, *s++);
             }
             break;
         }
         case 'c':
-            ags_fmt_put(&b, (char)va_arg(ap, int));
+            lgs_fmt_put(&b, (char)va_arg(ap, int));
             break;
         case '%':
-            ags_fmt_put(&b, '%');
+            lgs_fmt_put(&b, '%');
             break;
         default:
             /* unsupported conversion: emit it literally so the mistake is visible */
-            ags_fmt_put(&b, '%');
+            lgs_fmt_put(&b, '%');
             if (*p == '\0') {
                 p--;
             } else {
-                ags_fmt_put(&b, *p);
+                lgs_fmt_put(&b, *p);
             }
             break;
         }
@@ -142,13 +142,13 @@ int ags_vsnprintf(char *out, size_t cap, const char *fmt, va_list ap)
     return (int)b.len;
 }
 
-int ags_snprintf(char *out, size_t cap, const char *fmt, ...)
+int lgs_snprintf(char *out, size_t cap, const char *fmt, ...)
 {
     va_list ap;
     int n;
 
     va_start(ap, fmt);
-    n = ags_vsnprintf(out, cap, fmt, ap);
+    n = lgs_vsnprintf(out, cap, fmt, ap);
     va_end(ap);
     return n;
 }

@@ -125,7 +125,7 @@ void lm_netgames_fill(lm_app *app, lm_page *page)
 	else if (app->gameshare && status.peers == 0)
 		snprintf(page->empty, sizeof page->empty,
 			"No other console can be seen. Game Share finds consoles on this network running Lumen with Game Share on, "
-			"and agsd on a PC. If one is, a firewall may be blocking it (docs/GAMESHARE.md).");
+			"and lgsd on a PC. If one is, a firewall may be blocking it (docs/GAMESHARE.md).");
 	else if (app->gameshare)
 		snprintf(page->empty, sizeof page->empty, "Nothing on the network this console hasn't got: %u console%s share%s "
 			"only games it has.", status.peers, status.peers == 1 ? "" : "s", status.peers == 1 ? "s" : "");

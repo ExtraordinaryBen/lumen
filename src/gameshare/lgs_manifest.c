@@ -1,29 +1,29 @@
-#include "ags_manifest.h"
-#include "ags_sha256.h"
+#include "lgs_manifest.h"
+#include "lgs_sha256.h"
 
-#include "ags_port.h"
+#include "lgs_port.h"
 #include <string.h>
 
-void ags_manifest_init(ags_manifest *m)
+void lgs_manifest_init(lgs_manifest *m)
 {
     memset(m, 0, sizeof(*m));
 }
 
-void ags_manifest_free(ags_manifest *m)
+void lgs_manifest_free(lgs_manifest *m)
 {
-    ags_free(m->files);
-    ags_free(m->names);
+    lgs_free(m->files);
+    lgs_free(m->names);
     memset(m, 0, sizeof(*m));
 }
 
 /* Relative, '/'-separated, FATX-compatible: no empty, "." or ".." components, no drive or
- * backslash, printable ASCII only, components no longer than AGS_MAX_NAME. */
-int ags_path_safe(const char *path, size_t len)
+ * backslash, printable ASCII only, components no longer than LGS_MAX_NAME. */
+int lgs_path_safe(const char *path, size_t len)
 {
     size_t i;
     size_t start = 0;
 
-    if (path == NULL || len == 0u || len > AGS_MAX_PATH) {
+    if (path == NULL || len == 0u || len > LGS_MAX_PATH) {
         return 0;
     }
     for (i = 0; i <= len; i++) {
@@ -38,7 +38,7 @@ int ags_path_safe(const char *path, size_t len)
             continue;
         }
         n = i - start;
-        if (n == 0u || n > AGS_MAX_NAME ||
+        if (n == 0u || n > LGS_MAX_NAME ||
             (n == 1u && path[start] == '.') ||
             (n == 2u && path[start] == '.' && path[start + 1u] == '.')) {
             return 0;
@@ -48,16 +48,16 @@ int ags_path_safe(const char *path, size_t len)
     return 1;
 }
 
-int ags_manifest_add(ags_manifest *m, const char *path, size_t path_len, uint64_t size)
+int lgs_manifest_add(lgs_manifest *m, const char *path, size_t path_len, uint64_t size)
 {
-    ags_file *f;
+    lgs_file *f;
 
-    if (!ags_path_safe(path, path_len) || m->count >= AGS_MAX_FILES) {
+    if (!lgs_path_safe(path, path_len) || m->count >= LGS_MAX_FILES) {
         return -1;
     }
     if (m->count == m->cap) {
         size_t cap = m->cap == 0u ? 64u : m->cap * 2u;
-        ags_file *files = (ags_file *)ags_realloc(m->files, cap * sizeof(*files));
+        lgs_file *files = (lgs_file *)lgs_realloc(m->files, cap * sizeof(*files));
         if (files == NULL) {
             return -1;
         }
@@ -70,7 +70,7 @@ int ags_manifest_add(ags_manifest *m, const char *path, size_t path_len, uint64_
         while (m->names_len + path_len + 1u > cap) {
             cap *= 2u;
         }
-        names = (char *)ags_realloc(m->names, cap);
+        names = (char *)lgs_realloc(m->names, cap);
         if (names == NULL) {
             return -1;
         }
@@ -88,36 +88,36 @@ int ags_manifest_add(ags_manifest *m, const char *path, size_t path_len, uint64_
     return 0;
 }
 
-const char *ags_manifest_path(const ags_manifest *m, size_t index)
+const char *lgs_manifest_path(const lgs_manifest *m, size_t index)
 {
     return m->names + m->files[index].path;
 }
 
-static int ags_fold(int c)
+static int lgs_fold(int c)
 {
     return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
 }
 
 /* Canonical order: ASCII case-folded bytes. FATX is case-insensitive, so paths that differ
  * only by case are duplicates. */
-static int ags_path_cmp(const ags_manifest *m, const ags_file *a, const ags_file *b)
+static int lgs_path_cmp(const lgs_manifest *m, const lgs_file *a, const lgs_file *b)
 {
     const char *pa = m->names + a->path;
     const char *pb = m->names + b->path;
     size_t i;
 
     for (i = 0;; i++) {
-        int ca = ags_fold((unsigned char)pa[i]);
-        int cb = ags_fold((unsigned char)pb[i]);
+        int ca = lgs_fold((unsigned char)pa[i]);
+        int cb = lgs_fold((unsigned char)pb[i]);
         if (ca != cb || ca == 0) {
             return ca - cb;
         }
     }
 }
 
-int ags_manifest_finish(ags_manifest *m)
+int lgs_manifest_finish(lgs_manifest *m)
 {
-    ags_file *tmp;
+    lgs_file *tmp;
     size_t width;
     size_t i;
     uint64_t offset = 0;
@@ -125,7 +125,7 @@ int ags_manifest_finish(ags_manifest *m)
     if (m->count == 0u) {
         return -1;
     }
-    tmp = (ags_file *)ags_malloc(m->count * sizeof(*tmp));
+    tmp = (lgs_file *)lgs_malloc(m->count * sizeof(*tmp));
     if (tmp == NULL) {
         return -1;
     }
@@ -138,7 +138,7 @@ int ags_manifest_finish(ags_manifest *m)
             size_t b = mid;
             size_t k = lo;
             while (a < mid && b < hi) {
-                tmp[k++] = ags_path_cmp(m, &m->files[b], &m->files[a]) < 0 ?
+                tmp[k++] = lgs_path_cmp(m, &m->files[b], &m->files[a]) < 0 ?
                            m->files[b++] : m->files[a++];
             }
             while (a < mid) {
@@ -150,9 +150,9 @@ int ags_manifest_finish(ags_manifest *m)
         }
         memcpy(m->files, tmp, m->count * sizeof(*tmp));
     }
-    ags_free(tmp);
+    lgs_free(tmp);
     for (i = 0; i < m->count; i++) {
-        if (i > 0u && ags_path_cmp(m, &m->files[i - 1u], &m->files[i]) == 0) {
+        if (i > 0u && lgs_path_cmp(m, &m->files[i - 1u], &m->files[i]) == 0) {
             return -1;
         }
         if (m->files[i].size > UINT64_MAX - offset) {
@@ -165,7 +165,7 @@ int ags_manifest_finish(ags_manifest *m)
     return 0;
 }
 
-int ags_manifest_locate(const ags_manifest *m, uint64_t offset,
+int lgs_manifest_locate(const lgs_manifest *m, uint64_t offset,
                         size_t *index, uint64_t *file_offset)
 {
     size_t lo = 0;
@@ -188,113 +188,113 @@ int ags_manifest_locate(const ags_manifest *m, uint64_t offset,
     return 0;
 }
 
-/* id = SHA-256("AGSID2" | file list | first and last AGS_ID_SAMPLE bytes of each file)[0:16].
+/* id = SHA-256("LGSID2" | file list | first and last LGS_ID_SAMPLE bytes of each file)[0:16].
  * Cheap enough for the console (a few MB read per game) and distinguishes builds whose
  * file names and sizes match. The CRC32 per chunk covers transport corruption. */
-int ags_manifest_compute_id(const ags_manifest *m, ags_read_fn read, void *ctx,
-                            uint8_t id[AGS_GAME_ID_LEN])
+int lgs_manifest_compute_id(const lgs_manifest *m, lgs_read_fn read, void *ctx,
+                            uint8_t id[LGS_GAME_ID_LEN])
 {
-    ags_sha256 sha;
-    uint8_t digest[AGS_SHA256_LEN];
+    lgs_sha256 sha;
+    uint8_t digest[LGS_SHA256_LEN];
     uint8_t tmp[8];
     uint8_t *buf;
     size_t i;
 
-    buf = (uint8_t *)ags_malloc(AGS_ID_SAMPLE);
+    buf = (uint8_t *)lgs_malloc(LGS_ID_SAMPLE);
     if (buf == NULL) {
         return -1;
     }
-    ags_sha256_init(&sha);
-    ags_sha256_update(&sha, "AGSID2", 6u);
-    ags_put32(tmp, (uint32_t)m->count);
-    ags_sha256_update(&sha, tmp, 4u);
+    lgs_sha256_init(&sha);
+    lgs_sha256_update(&sha, "LGSID2", 6u);
+    lgs_put32(tmp, (uint32_t)m->count);
+    lgs_sha256_update(&sha, tmp, 4u);
     for (i = 0; i < m->count; i++) {
-        const ags_file *f = &m->files[i];
-        ags_put16(tmp, f->path_len);
-        ags_sha256_update(&sha, tmp, 2u);
-        ags_sha256_update(&sha, m->names + f->path, f->path_len);
-        ags_put64(tmp, f->size);
-        ags_sha256_update(&sha, tmp, 8u);
+        const lgs_file *f = &m->files[i];
+        lgs_put16(tmp, f->path_len);
+        lgs_sha256_update(&sha, tmp, 2u);
+        lgs_sha256_update(&sha, m->names + f->path, f->path_len);
+        lgs_put64(tmp, f->size);
+        lgs_sha256_update(&sha, tmp, 8u);
     }
     for (i = 0; i < m->count; i++) {
         uint64_t size = m->files[i].size;
-        size_t head = size < AGS_ID_SAMPLE ? (size_t)size : AGS_ID_SAMPLE;
-        size_t tail = size - head < AGS_ID_SAMPLE ? (size_t)(size - head) : AGS_ID_SAMPLE;
+        size_t head = size < LGS_ID_SAMPLE ? (size_t)size : LGS_ID_SAMPLE;
+        size_t tail = size - head < LGS_ID_SAMPLE ? (size_t)(size - head) : LGS_ID_SAMPLE;
 
         if (head > 0u) {
             if (read(ctx, i, 0u, buf, head) != 0) {
-                ags_free(buf);
+                lgs_free(buf);
                 return -1;
             }
-            ags_sha256_update(&sha, buf, head);
+            lgs_sha256_update(&sha, buf, head);
         }
         if (tail > 0u) {
             if (read(ctx, i, size - tail, buf, tail) != 0) {
-                ags_free(buf);
+                lgs_free(buf);
                 return -1;
             }
-            ags_sha256_update(&sha, buf, tail);
+            lgs_sha256_update(&sha, buf, tail);
         }
     }
-    ags_free(buf);
-    ags_sha256_final(&sha, digest);
-    memcpy(id, digest, AGS_GAME_ID_LEN);
+    lgs_free(buf);
+    lgs_sha256_final(&sha, digest);
+    memcpy(id, digest, LGS_GAME_ID_LEN);
     return 0;
 }
 
-/* Smallest power-of-two chunk >= AGS_MIN_CHUNK_SIZE that keeps the count at or below
- * AGS_TARGET_CHUNKS; capped at AGS_MAX_CHUNK_SIZE so a CHUNK_DATA frame fits. */
-uint32_t ags_chunk_size_for(uint64_t total)
+/* Smallest power-of-two chunk >= LGS_MIN_CHUNK_SIZE that keeps the count at or below
+ * LGS_TARGET_CHUNKS; capped at LGS_MAX_CHUNK_SIZE so a CHUNK_DATA frame fits. */
+uint32_t lgs_chunk_size_for(uint64_t total)
 {
-    uint32_t size = AGS_MIN_CHUNK_SIZE;
+    uint32_t size = LGS_MIN_CHUNK_SIZE;
 
-    while (size < AGS_MAX_CHUNK_SIZE && (total + size - 1u) / size > AGS_TARGET_CHUNKS) {
+    while (size < LGS_MAX_CHUNK_SIZE && (total + size - 1u) / size > LGS_TARGET_CHUNKS) {
         size *= 2u;
     }
     return size;
 }
 
-size_t ags_manifest_wire_len(const ags_manifest *m)
+size_t lgs_manifest_wire_len(const lgs_manifest *m)
 {
-    size_t len = AGS_HEADER_LEN + AGS_MANIFEST_FIXED_LEN;
+    size_t len = LGS_HEADER_LEN + LGS_MANIFEST_FIXED_LEN;
     size_t i;
 
     for (i = 0; i < m->count; i++) {
-        len += AGS_MANIFEST_ENTRY_LEN + m->files[i].path_len;
+        len += LGS_MANIFEST_ENTRY_LEN + m->files[i].path_len;
     }
     return len;
 }
 
-size_t ags_build_manifest(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq,
-                          const uint8_t *id, uint32_t chunk_size, const ags_manifest *m)
+size_t lgs_build_manifest(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq,
+                          const uint8_t *id, uint32_t chunk_size, const lgs_manifest *m)
 {
-    uint8_t *p = ags_packet_init(buf, cap, AGS_MSG_MANIFEST, sender, seq);
-    size_t len = ags_manifest_wire_len(m);
+    uint8_t *p = lgs_packet_init(buf, cap, LGS_MSG_MANIFEST, sender, seq);
+    size_t len = lgs_manifest_wire_len(m);
     size_t i;
 
-    if (p == NULL || id == NULL || len > cap || len > AGS_MAX_PACKET) {
+    if (p == NULL || id == NULL || len > cap || len > LGS_MAX_PACKET) {
         return 0;
     }
-    memcpy(p, id, AGS_GAME_ID_LEN);
-    ags_put64(p + 16, m->total);
-    ags_put32(p + 24, chunk_size);
-    ags_put32(p + 28, (uint32_t)m->count);
-    p += AGS_MANIFEST_FIXED_LEN;
+    memcpy(p, id, LGS_GAME_ID_LEN);
+    lgs_put64(p + 16, m->total);
+    lgs_put32(p + 24, chunk_size);
+    lgs_put32(p + 28, (uint32_t)m->count);
+    p += LGS_MANIFEST_FIXED_LEN;
     for (i = 0; i < m->count; i++) {
-        const ags_file *f = &m->files[i];
-        ags_put64(p, f->size);
-        ags_put16(p + 8, f->path_len);
-        memcpy(p + AGS_MANIFEST_ENTRY_LEN, m->names + f->path, f->path_len);
-        p += AGS_MANIFEST_ENTRY_LEN + f->path_len;
+        const lgs_file *f = &m->files[i];
+        lgs_put64(p, f->size);
+        lgs_put16(p + 8, f->path_len);
+        memcpy(p + LGS_MANIFEST_ENTRY_LEN, m->names + f->path, f->path_len);
+        p += LGS_MANIFEST_ENTRY_LEN + f->path_len;
     }
-    ags_packet_finish(buf, len);
+    lgs_packet_finish(buf, len);
     return len;
 }
 
 /* Fills an initialised, empty manifest. Paths are validated and the declared total must
  * match the sum of file sizes. */
-int ags_parse_manifest(const uint8_t *buf, size_t len, ags_header *h, const uint8_t **id,
-                       uint32_t *chunk_size, ags_manifest *m)
+int lgs_parse_manifest(const uint8_t *buf, size_t len, lgs_header *h, const uint8_t **id,
+                       uint32_t *chunk_size, lgs_manifest *m)
 {
     const uint8_t *p;
     const uint8_t *end = buf + len;
@@ -302,43 +302,43 @@ int ags_parse_manifest(const uint8_t *buf, size_t len, ags_header *h, const uint
     uint32_t count;
     uint32_t i;
 
-    if (ags_header_read(buf, len, h) != 0 || h->type != AGS_MSG_MANIFEST ||
-        len < AGS_HEADER_LEN + AGS_MANIFEST_FIXED_LEN) {
+    if (lgs_header_read(buf, len, h) != 0 || h->type != LGS_MSG_MANIFEST ||
+        len < LGS_HEADER_LEN + LGS_MANIFEST_FIXED_LEN) {
         return -1;
     }
-    p = buf + AGS_HEADER_LEN;
-    total = ags_get64(p + 16);
-    count = ags_get32(p + 28);
-    if (count == 0u || count > AGS_MAX_FILES) {
+    p = buf + LGS_HEADER_LEN;
+    total = lgs_get64(p + 16);
+    count = lgs_get32(p + 28);
+    if (count == 0u || count > LGS_MAX_FILES) {
         return -1;
     }
     if (id != NULL) {
         *id = p;
     }
     if (chunk_size != NULL) {
-        *chunk_size = ags_get32(p + 24);
+        *chunk_size = lgs_get32(p + 24);
     }
-    p += AGS_MANIFEST_FIXED_LEN;
+    p += LGS_MANIFEST_FIXED_LEN;
     for (i = 0; i < count; i++) {
         uint64_t size;
         uint16_t path_len;
 
-        if ((size_t)(end - p) < AGS_MANIFEST_ENTRY_LEN) {
-            ags_manifest_free(m);
+        if ((size_t)(end - p) < LGS_MANIFEST_ENTRY_LEN) {
+            lgs_manifest_free(m);
             return -1;
         }
-        size = ags_get64(p);
-        path_len = ags_get16(p + 8);
-        p += AGS_MANIFEST_ENTRY_LEN;
+        size = lgs_get64(p);
+        path_len = lgs_get16(p + 8);
+        p += LGS_MANIFEST_ENTRY_LEN;
         if ((size_t)(end - p) < path_len ||
-            ags_manifest_add(m, (const char *)p, path_len, size) != 0) {
-            ags_manifest_free(m);
+            lgs_manifest_add(m, (const char *)p, path_len, size) != 0) {
+            lgs_manifest_free(m);
             return -1;
         }
         p += path_len;
     }
-    if (p != end || ags_manifest_finish(m) != 0 || m->total != total) {
-        ags_manifest_free(m);
+    if (p != end || lgs_manifest_finish(m) != 0 || m->total != total) {
+        lgs_manifest_free(m);
         return -1;
     }
     return 0;

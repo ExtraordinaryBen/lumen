@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# A server's rescans (agsd --rescan): a game added while it runs is shared once a second rescan finds it unchanged; one
+# A server's rescans (lgsd --rescan): a game added while it runs is shared once a second rescan finds it unchanged; one
 # still being copied in, its files growing, isn't shared until it stops changing; one taken away stops being shared; one
 # left alone keeps its id, rather than being read again.
 set -euo pipefail
 
-AGSD=${1:?agsd}
+LGSD=${1:?lgsd}
 TMP=$(mktemp -d)
 PIDS=()
 cleanup() {
@@ -35,7 +35,7 @@ mkdir -p "$TMP/share/Game One" "$TMP/share/Game Two" "$TMP/share/Copying"
 head -c 300000 /dev/urandom >"$TMP/share/Game One/default.xex"
 rmdir "$TMP/share/Game Two" "$TMP/share/Copying"
 
-"$AGSD" --name server --share "$TMP/share" --udp-port 49810 --tcp-port 49811 --http-port 49812 --netdisc-port 0 \
+"$LGSD" --name server --share "$TMP/share" --udp-port 49810 --tcp-port 49811 --http-port 49812 --netdisc-port 0 \
     --broadcast 127.0.0.1 --rescan 1 >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
 wait_for "control API on" || fail "the server didn't start"

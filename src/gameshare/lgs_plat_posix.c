@@ -1,10 +1,10 @@
 #define _POSIX_C_SOURCE 200809L
 
-/* ags_plat.h for POSIX systems: Linux, and the console through xsdk's sockets and files.
- * ags_plat_log and ags_plat_notify are the program's. */
+/* lgs_plat.h for POSIX systems: Linux, and the console through xsdk's sockets and files.
+ * lgs_plat_log and lgs_plat_notify are the program's. */
 
-#include "ags_plat.h"
-#include "ags_port.h"
+#include "lgs_plat.h"
+#include "lgs_port.h"
 
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -22,14 +22,14 @@
 
 /* ---- time and logging ---- */
 
-uint32_t ags_plat_now_ms(void)
+uint32_t lgs_plat_now_ms(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint32_t)((uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u);
 }
 
-void ags_plat_sleep_ms(unsigned ms)
+void lgs_plat_sleep_ms(unsigned ms)
 {
     struct timespec ts;
     ts.tv_sec = (time_t)(ms / 1000u);
@@ -45,9 +45,9 @@ void ags_plat_sleep_ms(unsigned ms)
 #ifdef __XSDK__
 /* xsdk has no links, so stat is lstat. */
 #define lstat stat
-#define AGS_SEP "\\"
+#define LGS_SEP "\\"
 #else
-#define AGS_SEP "/"
+#define LGS_SEP "/"
 #endif
 
 static void set_nonblock(int fd)
@@ -71,27 +71,27 @@ static int would_block(void)
     return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
 }
 
-ags_sock ags_udp_open(uint16_t port)
+lgs_sock lgs_udp_open(uint16_t port)
 {
     struct sockaddr_in addr;
     int one = 1;
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
 
     if (fd < 0) {
-        return AGS_SOCK_NONE;
+        return LGS_SOCK_NONE;
     }
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
     setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
     make_addr(&addr, 0u, port);
     if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
         close(fd);
-        return AGS_SOCK_NONE;
+        return LGS_SOCK_NONE;
     }
     set_nonblock(fd);
     return fd;
 }
 
-int ags_udp_send(ags_sock s, uint32_t ip, uint16_t port, const void *buf, size_t len)
+int lgs_udp_send(lgs_sock s, uint32_t ip, uint16_t port, const void *buf, size_t len)
 {
     struct sockaddr_in addr;
 
@@ -100,7 +100,7 @@ int ags_udp_send(ags_sock s, uint32_t ip, uint16_t port, const void *buf, size_t
            0 : -1;
 }
 
-int ags_udp_recv(ags_sock s, void *buf, size_t cap, uint32_t *ip, uint16_t *port)
+int lgs_udp_recv(lgs_sock s, void *buf, size_t cap, uint32_t *ip, uint16_t *port)
 {
     struct sockaddr_in from;
     socklen_t from_len = sizeof(from);
@@ -114,26 +114,26 @@ int ags_udp_recv(ags_sock s, void *buf, size_t cap, uint32_t *ip, uint16_t *port
     return (int)n;
 }
 
-ags_sock ags_tcp_listen(uint32_t ip, uint16_t port)
+lgs_sock lgs_tcp_listen(uint32_t ip, uint16_t port)
 {
     struct sockaddr_in addr;
     int one = 1;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
 
     if (fd < 0) {
-        return AGS_SOCK_NONE;
+        return LGS_SOCK_NONE;
     }
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
     make_addr(&addr, ip, port);
     if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 16) != 0) {
         close(fd);
-        return AGS_SOCK_NONE;
+        return LGS_SOCK_NONE;
     }
     set_nonblock(fd);
     return fd;
 }
 
-ags_sock ags_tcp_accept_from(ags_sock listener, uint32_t *peer, uint32_t *local)
+lgs_sock lgs_tcp_accept_from(lgs_sock listener, uint32_t *peer, uint32_t *local)
 {
     struct sockaddr_in addr;
     socklen_t addr_len = sizeof(addr);
@@ -142,7 +142,7 @@ ags_sock ags_tcp_accept_from(ags_sock listener, uint32_t *peer, uint32_t *local)
     memset(&addr, 0, sizeof(addr));
     fd = accept((int)listener, (struct sockaddr *)&addr, &addr_len);
     if (fd < 0) {
-        return AGS_SOCK_NONE;
+        return LGS_SOCK_NONE;
     }
     set_nonblock(fd);
     *peer = ntohl(addr.sin_addr.s_addr);
@@ -152,31 +152,31 @@ ags_sock ags_tcp_accept_from(ags_sock listener, uint32_t *peer, uint32_t *local)
     return fd;
 }
 
-ags_sock ags_tcp_accept(ags_sock listener)
+lgs_sock lgs_tcp_accept(lgs_sock listener)
 {
     uint32_t peer, local;
 
-    return ags_tcp_accept_from(listener, &peer, &local);
+    return lgs_tcp_accept_from(listener, &peer, &local);
 }
 
-ags_sock ags_tcp_connect(uint32_t ip, uint16_t port)
+lgs_sock lgs_tcp_connect(uint32_t ip, uint16_t port)
 {
     struct sockaddr_in addr;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
 
     if (fd < 0) {
-        return AGS_SOCK_NONE;
+        return LGS_SOCK_NONE;
     }
     set_nonblock(fd);
     make_addr(&addr, ip, port);
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 && errno != EINPROGRESS) {
         close(fd);
-        return AGS_SOCK_NONE;
+        return LGS_SOCK_NONE;
     }
     return fd;
 }
 
-int ags_tcp_connect_result(ags_sock s)
+int lgs_tcp_connect_result(lgs_sock s)
 {
     int error = 0;
     socklen_t len = sizeof(error);
@@ -184,7 +184,7 @@ int ags_tcp_connect_result(ags_sock s)
     return getsockopt((int)s, SOL_SOCKET, SO_ERROR, &error, &len) == 0 && error == 0 ? 0 : -1;
 }
 
-long ags_tcp_recv(ags_sock s, void *buf, size_t cap)
+long lgs_tcp_recv(lgs_sock s, void *buf, size_t cap)
 {
     ssize_t n = recv((int)s, buf, cap, 0);
 
@@ -197,7 +197,7 @@ long ags_tcp_recv(ags_sock s, void *buf, size_t cap)
     return (long)n;
 }
 
-long ags_tcp_send(ags_sock s, const void *buf, size_t len)
+long lgs_tcp_send(lgs_sock s, const void *buf, size_t len)
 {
     ssize_t n = send((int)s, buf, len, MSG_NOSIGNAL);
 
@@ -207,14 +207,14 @@ long ags_tcp_send(ags_sock s, const void *buf, size_t len)
     return (long)n;
 }
 
-void ags_sock_close(ags_sock s)
+void lgs_sock_close(lgs_sock s)
 {
-    if (s != AGS_SOCK_NONE) {
+    if (s != LGS_SOCK_NONE) {
         close((int)s);
     }
 }
 
-int ags_poll(ags_pollent *ents, size_t count, unsigned timeout_ms)
+int lgs_poll(lgs_pollent *ents, size_t count, unsigned timeout_ms)
 {
     struct pollfd fds[64];
     size_t i;
@@ -249,31 +249,31 @@ int ags_poll(ags_pollent *ents, size_t count, unsigned timeout_ms)
 
 /* ---- files ---- */
 
-int ags_path_join(char *out, size_t cap, const char *dir, const char *rel)
+int lgs_path_join(char *out, size_t cap, const char *dir, const char *rel)
 {
     size_t i;
     size_t dir_len = strlen(dir);
-    int n = ags_snprintf(out, cap, "%s%s%s", dir,
-                         dir_len > 0u && (dir[dir_len - 1u] == '/' || dir[dir_len - 1u] == '\\') ? "" : AGS_SEP,
+    int n = lgs_snprintf(out, cap, "%s%s%s", dir,
+                         dir_len > 0u && (dir[dir_len - 1u] == '/' || dir[dir_len - 1u] == '\\') ? "" : LGS_SEP,
                          rel);
     if (n < 0 || (size_t)n >= cap) {
         return -1;
     }
     for (i = dir_len; out[i] != '\0'; i++) {
         if (out[i] == '/') {
-            out[i] = AGS_SEP[0];
+            out[i] = LGS_SEP[0];
         }
     }
     return 0;
 }
 
-ags_fh ags_file_open(const char *path, int mode)
+lgs_fh lgs_file_open(const char *path, int mode)
 {
-    int fd = open(path, mode == AGS_OPEN_WRITE ? O_WRONLY | O_CREAT : O_RDONLY, 0644);
-    return fd < 0 ? AGS_FH_NONE : (ags_fh)fd;
+    int fd = open(path, mode == LGS_OPEN_WRITE ? O_WRONLY | O_CREAT : O_RDONLY, 0644);
+    return fd < 0 ? LGS_FH_NONE : (lgs_fh)fd;
 }
 
-int ags_file_read_at(ags_fh f, void *buf, size_t len, uint64_t offset)
+int lgs_file_read_at(lgs_fh f, void *buf, size_t len, uint64_t offset)
 {
     uint8_t *p = (uint8_t *)buf;
 
@@ -292,7 +292,7 @@ int ags_file_read_at(ags_fh f, void *buf, size_t len, uint64_t offset)
     return 0;
 }
 
-int ags_file_write_at(ags_fh f, const void *buf, size_t len, uint64_t offset)
+int lgs_file_write_at(lgs_fh f, const void *buf, size_t len, uint64_t offset)
 {
     const uint8_t *p = (const uint8_t *)buf;
 
@@ -311,61 +311,61 @@ int ags_file_write_at(ags_fh f, const void *buf, size_t len, uint64_t offset)
     return 0;
 }
 
-int ags_file_set_size(ags_fh f, uint64_t size)
+int lgs_file_set_size(lgs_fh f, uint64_t size)
 {
     return ftruncate((int)f, (off_t)size) == 0 ? 0 : -1;
 }
 
-void ags_file_close(ags_fh f)
+void lgs_file_close(lgs_fh f)
 {
-    if (f != AGS_FH_NONE) {
+    if (f != LGS_FH_NONE) {
         close((int)f);
     }
 }
 
-int ags_path_info(const char *path, uint64_t *size, int64_t *mtime)
+int lgs_path_info(const char *path, uint64_t *size, int64_t *mtime)
 {
     struct stat st;
 
     if (lstat(path, &st) != 0) {
-        return AGS_KIND_NONE;
+        return LGS_KIND_NONE;
     }
     if (mtime != NULL) {
         *mtime = (int64_t)st.st_mtime;
     }
     if (S_ISDIR(st.st_mode)) {
-        return AGS_KIND_DIR;
+        return LGS_KIND_DIR;
     }
     if (S_ISREG(st.st_mode)) {
         if (size != NULL) {
             *size = (uint64_t)st.st_size;
         }
-        return AGS_KIND_FILE;
+        return LGS_KIND_FILE;
     }
-    return AGS_KIND_OTHER;
+    return LGS_KIND_OTHER;
 }
 
-int ags_path_kind(const char *path, uint64_t *size)
+int lgs_path_kind(const char *path, uint64_t *size)
 {
-    return ags_path_info(path, size, NULL);
+    return lgs_path_info(path, size, NULL);
 }
 
-int ags_mkdir(const char *path)
+int lgs_mkdir(const char *path)
 {
     return mkdir(path, 0755) == 0 || errno == EEXIST ? 0 : -1;
 }
 
-int ags_rmdir(const char *path)
+int lgs_rmdir(const char *path)
 {
     return rmdir(path) == 0 ? 0 : -1;
 }
 
-int ags_unlink(const char *path)
+int lgs_unlink(const char *path)
 {
     return unlink(path) == 0 ? 0 : -1;
 }
 
-int ags_rename(const char *from, const char *to)
+int lgs_rename(const char *from, const char *to)
 {
     struct stat st;
 
@@ -375,19 +375,19 @@ int ags_rename(const char *from, const char *to)
     return rename(from, to) == 0 ? 0 : -1;
 }
 
-struct ags_dir {
+struct lgs_dir {
     DIR *dir;
 };
 
-ags_dir *ags_dir_open(const char *path)
+lgs_dir *lgs_dir_open(const char *path)
 {
-    ags_dir *d;
+    lgs_dir *d;
     DIR *dir = opendir(path);
 
     if (dir == NULL) {
         return NULL;
     }
-    d = (ags_dir *)malloc(sizeof(*d));
+    d = (lgs_dir *)malloc(sizeof(*d));
     if (d == NULL) {
         closedir(dir);
         return NULL;
@@ -396,7 +396,7 @@ ags_dir *ags_dir_open(const char *path)
     return d;
 }
 
-int ags_dir_next(ags_dir *d, char *name, size_t cap)
+int lgs_dir_next(lgs_dir *d, char *name, size_t cap)
 {
     for (;;) {
         struct dirent *e;
@@ -412,14 +412,14 @@ int ags_dir_next(ags_dir *d, char *name, size_t cap)
         }
         n = strlen(e->d_name);
         if (n >= cap) {
-            return AGS_DIR_LONG_NAME;
+            return LGS_DIR_LONG_NAME;
         }
         memcpy(name, e->d_name, n + 1u);
         return 1;
     }
 }
 
-void ags_dir_close(ags_dir *d)
+void lgs_dir_close(lgs_dir *d)
 {
     if (d != NULL) {
         closedir(d->dir);

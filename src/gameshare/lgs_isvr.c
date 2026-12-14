@@ -1,9 +1,9 @@
-#include "ags_isvr.h"
+#include "lgs_isvr.h"
 
 #include <string.h>
 
-#include "ags_node.h"
-#include "ags_port.h"
+#include "lgs_node.h"
+#include "lgs_port.h"
 
 #define ISVR_REQUEST 20u
 #define ISVR_SECTOR 2048u
@@ -17,13 +17,13 @@
 enum { CMD_PING = 0, CMD_SIZE = 1, CMD_TYPE1 = 2, CMD_READ = 3, CMD_NAME = 4, CMD_MOUNT = 5 };
 
 typedef struct {
-    char path[AGS_PATH_CAP];
+    char path[LGS_PATH_CAP];
     char name[ISVR_NAME_CAP];
     uint64_t size;
 } isvr_iso;
 
 typedef struct {
-    ags_sock sock;
+    lgs_sock sock;
     uint8_t in[ISVR_REQUEST];
     size_t in_len;
     /* A mount's name, its length from the request, as it comes. */
@@ -32,7 +32,7 @@ typedef struct {
     size_t mount_got;
     int mounting;
     /* The ISO this connection has mounted. */
-    ags_fh iso;
+    lgs_fh iso;
     uint64_t iso_size;
     /* The reply going out: small ones whole in out; a read's bytes come from the ISO, a chunk at a time. */
     uint8_t *out;
@@ -43,13 +43,13 @@ typedef struct {
     uint32_t last_ms;
 } isvr_conn;
 
-struct ags_isvr {
-    char folders[AGS_ISVR_MAX_FOLDERS][AGS_PATH_CAP];
+struct lgs_isvr {
+    char folders[LGS_ISVR_MAX_FOLDERS][LGS_PATH_CAP];
     size_t folder_count;
-    ags_sock listener;
+    lgs_sock listener;
     isvr_iso *isos;
     size_t iso_count;
-    isvr_conn *conns[AGS_ISVR_MAX_CONNS];
+    isvr_conn *conns[LGS_ISVR_MAX_CONNS];
 };
 
 static void put_u32(uint8_t *p, uint32_t v)
@@ -76,41 +76,41 @@ static int is_iso(const char *name)
 }
 
 /* The ISOs under dir, depth folders deep, appended to the list. */
-static void scan_dir(ags_isvr *s, const char *dir, int depth)
+static void scan_dir(lgs_isvr *s, const char *dir, int depth)
 {
-    ags_dir *d = ags_dir_open(dir);
+    lgs_dir *d = lgs_dir_open(dir);
     char name[ISVR_NAME_CAP];
     int rc;
 
     if (d == NULL) {
         return;
     }
-    while ((rc = ags_dir_next(d, name, sizeof(name))) != 0) {
-        char path[AGS_PATH_CAP];
+    while ((rc = lgs_dir_next(d, name, sizeof(name))) != 0) {
+        char path[LGS_PATH_CAP];
         uint64_t size = 0;
         int kind;
 
-        if (rc < 0 || name[0] == '.' || ags_path_join(path, sizeof(path), dir, name) != 0) {
+        if (rc < 0 || name[0] == '.' || lgs_path_join(path, sizeof(path), dir, name) != 0) {
             if (rc == -1) {
                 break;
             }
             continue;
         }
-        kind = ags_path_kind(path, &size);
-        if (kind == AGS_KIND_DIR && depth < ISVR_DEPTH) {
+        kind = lgs_path_kind(path, &size);
+        if (kind == LGS_KIND_DIR && depth < ISVR_DEPTH) {
             scan_dir(s, path, depth + 1);
-        } else if (kind == AGS_KIND_FILE && is_iso(name) && s->iso_count < ISVR_MAX_ISOS) {
+        } else if (kind == LGS_KIND_FILE && is_iso(name) && s->iso_count < ISVR_MAX_ISOS) {
             isvr_iso *iso = &s->isos[s->iso_count++];
             memcpy(iso->path, path, sizeof(iso->path));
-            ags_snprintf(iso->name, sizeof(iso->name), "%s", name);
+            lgs_snprintf(iso->name, sizeof(iso->name), "%s", name);
             iso->size = size;
         }
     }
-    ags_dir_close(d);
+    lgs_dir_close(d);
 }
 
 /* The ISO list made again, for games added to or taken from the folders; at each connection, as netiso-srv does. */
-static void rescan(ags_isvr *s)
+static void rescan(lgs_isvr *s)
 {
     size_t i;
 
@@ -120,59 +120,59 @@ static void rescan(ags_isvr *s)
     }
 }
 
-ags_isvr *ags_isvr_open(const char (*folders)[AGS_PATH_CAP], size_t count, uint32_t ip, uint16_t port)
+lgs_isvr *lgs_isvr_open(const char (*folders)[LGS_PATH_CAP], size_t count, uint32_t ip, uint16_t port)
 {
     size_t i;
-    ags_isvr *s = (ags_isvr *)ags_calloc(1, sizeof(*s));
+    lgs_isvr *s = (lgs_isvr *)lgs_calloc(1, sizeof(*s));
 
     if (s == NULL) {
         return NULL;
     }
-    s->isos = (isvr_iso *)ags_calloc(ISVR_MAX_ISOS, sizeof(isvr_iso));
-    s->listener = ags_tcp_listen(ip, port);
-    if (s->isos == NULL || s->listener == AGS_SOCK_NONE) {
-        ags_isvr_close(s);
+    s->isos = (isvr_iso *)lgs_calloc(ISVR_MAX_ISOS, sizeof(isvr_iso));
+    s->listener = lgs_tcp_listen(ip, port);
+    if (s->isos == NULL || s->listener == LGS_SOCK_NONE) {
+        lgs_isvr_close(s);
         return NULL;
     }
-    for (i = 0; i < count && i < AGS_ISVR_MAX_FOLDERS; i++) {
-        ags_snprintf(s->folders[i], sizeof(s->folders[i]), "%s", folders[i]);
+    for (i = 0; i < count && i < LGS_ISVR_MAX_FOLDERS; i++) {
+        lgs_snprintf(s->folders[i], sizeof(s->folders[i]), "%s", folders[i]);
     }
     s->folder_count = i;
     rescan(s);
-    ags_logf("net disc: serving %u ISO(s) on tcp %u", (unsigned)s->iso_count, (unsigned)port);
+    lgs_logf("net disc: serving %u ISO(s) on tcp %u", (unsigned)s->iso_count, (unsigned)port);
     return s;
 }
 
-static void conn_close(ags_isvr *s, size_t i)
+static void conn_close(lgs_isvr *s, size_t i)
 {
     isvr_conn *c = s->conns[i];
 
     if (c == NULL) {
         return;
     }
-    ags_sock_close(c->sock);
-    ags_file_close(c->iso);
-    ags_free(c->out);
-    ags_free(c);
+    lgs_sock_close(c->sock);
+    lgs_file_close(c->iso);
+    lgs_free(c->out);
+    lgs_free(c);
     s->conns[i] = NULL;
 }
 
-void ags_isvr_close(ags_isvr *s)
+void lgs_isvr_close(lgs_isvr *s)
 {
     size_t i;
 
     if (s == NULL) {
         return;
     }
-    for (i = 0; i < AGS_ISVR_MAX_CONNS; i++) {
+    for (i = 0; i < LGS_ISVR_MAX_CONNS; i++) {
         conn_close(s, i);
     }
-    ags_sock_close(s->listener);
-    ags_free(s->isos);
-    ags_free(s);
+    lgs_sock_close(s->listener);
+    lgs_free(s->isos);
+    lgs_free(s);
 }
 
-size_t ags_isvr_count(const ags_isvr *s)
+size_t lgs_isvr_count(const lgs_isvr *s)
 {
     return s->iso_count;
 }
@@ -180,7 +180,7 @@ size_t ags_isvr_count(const ags_isvr *s)
 /* A small reply, whole, to go out. */
 static int reply(isvr_conn *c, const void *bytes, size_t len)
 {
-    c->out = (uint8_t *)ags_malloc(len ? len : 1u);
+    c->out = (uint8_t *)lgs_malloc(len ? len : 1u);
     if (c->out == NULL) {
         return -1;
     }
@@ -192,13 +192,13 @@ static int reply(isvr_conn *c, const void *bytes, size_t len)
 
 static void unmount(isvr_conn *c)
 {
-    ags_file_close(c->iso);
-    c->iso = AGS_FH_NONE;
+    lgs_file_close(c->iso);
+    c->iso = LGS_FH_NONE;
     c->iso_size = 0;
 }
 
 /* A mount's name in full: "\Mount", backslashes and NULs taken out, then matched against the ISOs' names' ends. */
-static int finish_mount(ags_isvr *s, isvr_conn *c)
+static int finish_mount(lgs_isvr *s, isvr_conn *c)
 {
     char name[ISVR_NAME_CAP];
     size_t n = 0;
@@ -220,7 +220,7 @@ static int finish_mount(ags_isvr *s, isvr_conn *c)
     c->mounting = 0;
     if (strcmp(name, "[Disable Current ISO]") == 0) {
         unmount(c);
-        ags_logf("net disc: unmounted");
+        lgs_logf("net disc: unmounted");
         put_u32(answer, 0);
         return reply(c, answer, 4);
     }
@@ -228,25 +228,25 @@ static int finish_mount(ags_isvr *s, isvr_conn *c)
     for (i = 0; n > 0u && i < s->iso_count; i++) {
         size_t len = strlen(s->isos[i].name);
         if (len >= n && strcmp(s->isos[i].name + len - n, name) == 0) {
-            ags_fh f = ags_file_open(s->isos[i].path, AGS_OPEN_READ);
-            if (f != AGS_FH_NONE) {
+            lgs_fh f = lgs_file_open(s->isos[i].path, LGS_OPEN_READ);
+            if (f != LGS_FH_NONE) {
                 unmount(c);
                 c->iso = f;
                 c->iso_size = s->isos[i].size;
                 put_u32(answer, 1);
-                ags_logf("net disc: mounted %s", s->isos[i].name);
+                lgs_logf("net disc: mounted %s", s->isos[i].name);
             }
             break;
         }
     }
     if (get_u32(answer) == 0u) {
-        ags_logf("net disc: no ISO is called %s", name);
+        lgs_logf("net disc: no ISO is called %s", name);
     }
     return reply(c, answer, 4);
 }
 
 /* A whole request: its reply readied, or a mount's name awaited. -1 to close the connection. */
-static int handle_request(ags_isvr *s, isvr_conn *c)
+static int handle_request(lgs_isvr *s, isvr_conn *c)
 {
     const uint8_t *r = c->in;
     unsigned cmd = (unsigned)r[4] << 8 | r[5];
@@ -262,17 +262,17 @@ static int handle_request(ags_isvr *s, isvr_conn *c)
     case CMD_PING:
         return reply(c, "ISVRokOK", 8);
     case CMD_SIZE:
-        put_u32(small, c->iso != AGS_FH_NONE ? (uint32_t)(c->iso_size / ISVR_SECTOR) : 0u);
+        put_u32(small, c->iso != LGS_FH_NONE ? (uint32_t)(c->iso_size / ISVR_SECTOR) : 0u);
         put_u32(small + 4, ISVR_SECTOR);
         return reply(c, small, 8);
     case CMD_TYPE1:
         put_u32(small, 0);
         return reply(c, small, 4);
     case CMD_READ:
-        if (length > AGS_ISVR_MAX_READ) {
+        if (length > LGS_ISVR_MAX_READ) {
             return -1;
         }
-        c->out = (uint8_t *)ags_malloc(ISVR_CHUNK);
+        c->out = (uint8_t *)lgs_malloc(ISVR_CHUNK);
         if (c->out == NULL) {
             return -1;
         }
@@ -287,7 +287,7 @@ static int handle_request(ags_isvr *s, isvr_conn *c)
         if (length > ISVR_NAME_CAP * 4u) {
             return -1;
         }
-        c->out = (uint8_t *)ags_calloc(1, length ? length : 1u);
+        c->out = (uint8_t *)lgs_calloc(1, length ? length : 1u);
         if (c->out == NULL) {
             return -1;
         }
@@ -315,10 +315,10 @@ static int fill_read(isvr_conn *c)
     size_t n = c->read_left < ISVR_CHUNK ? (size_t)c->read_left : ISVR_CHUNK;
     size_t have = 0;
 
-    if (c->iso != AGS_FH_NONE && c->read_offset < c->iso_size) {
+    if (c->iso != LGS_FH_NONE && c->read_offset < c->iso_size) {
         uint64_t left = c->iso_size - c->read_offset;
         have = left < n ? (size_t)left : n;
-        if (ags_file_read_at(c->iso, c->out, have, c->read_offset) != 0) {
+        if (lgs_file_read_at(c->iso, c->out, have, c->read_offset) != 0) {
             return -1;
         }
     }
@@ -332,13 +332,13 @@ static int fill_read(isvr_conn *c)
 
 /* What the socket allows, read and written: a request read only once the last reply is out. -1 to close the
  * connection. */
-static int conn_io(ags_isvr *s, isvr_conn *c, int readable)
+static int conn_io(lgs_isvr *s, isvr_conn *c, int readable)
 {
     if (readable && c->out == NULL) {
         for (;;) {
             long n;
             if (c->mounting) {
-                n = ags_tcp_recv(c->sock, c->mount + c->mount_got, c->mount_len - c->mount_got);
+                n = lgs_tcp_recv(c->sock, c->mount + c->mount_got, c->mount_len - c->mount_got);
                 if (n <= 0) {
                     return (int)n;
                 }
@@ -347,7 +347,7 @@ static int conn_io(ags_isvr *s, isvr_conn *c, int readable)
                     return -1;
                 }
             } else {
-                n = ags_tcp_recv(c->sock, c->in + c->in_len, ISVR_REQUEST - c->in_len);
+                n = lgs_tcp_recv(c->sock, c->in + c->in_len, ISVR_REQUEST - c->in_len);
                 if (n <= 0) {
                     return (int)n;
                 }
@@ -369,14 +369,14 @@ static int conn_io(ags_isvr *s, isvr_conn *c, int readable)
             return -1;
         }
         while (c->out_off < c->out_len) {
-            long n = ags_tcp_send(c->sock, c->out + c->out_off, c->out_len - c->out_off);
+            long n = lgs_tcp_send(c->sock, c->out + c->out_off, c->out_len - c->out_off);
             if (n <= 0) {
                 return (int)n;
             }
             c->out_off += (size_t)n;
         }
         if (c->read_left == 0u) {
-            ags_free(c->out);
+            lgs_free(c->out);
             c->out = NULL;
             c->out_len = c->out_off = 0;
         }
@@ -384,45 +384,45 @@ static int conn_io(ags_isvr *s, isvr_conn *c, int readable)
     return 0;
 }
 
-static void accept_conns(ags_isvr *s)
+static void accept_conns(lgs_isvr *s)
 {
     for (;;) {
-        ags_sock fd = ags_tcp_accept(s->listener);
+        lgs_sock fd = lgs_tcp_accept(s->listener);
         size_t i;
 
-        if (fd == AGS_SOCK_NONE) {
+        if (fd == LGS_SOCK_NONE) {
             return;
         }
-        for (i = 0; i < AGS_ISVR_MAX_CONNS && s->conns[i] != NULL; i++) {
+        for (i = 0; i < LGS_ISVR_MAX_CONNS && s->conns[i] != NULL; i++) {
         }
-        if (i == AGS_ISVR_MAX_CONNS) {
-            ags_sock_close(fd);
+        if (i == LGS_ISVR_MAX_CONNS) {
+            lgs_sock_close(fd);
             continue;
         }
-        s->conns[i] = (isvr_conn *)ags_calloc(1, sizeof(isvr_conn));
+        s->conns[i] = (isvr_conn *)lgs_calloc(1, sizeof(isvr_conn));
         if (s->conns[i] == NULL) {
-            ags_sock_close(fd);
+            lgs_sock_close(fd);
             continue;
         }
         s->conns[i]->sock = fd;
-        s->conns[i]->iso = AGS_FH_NONE;
-        s->conns[i]->last_ms = ags_plat_now_ms();
+        s->conns[i]->iso = LGS_FH_NONE;
+        s->conns[i]->last_ms = lgs_plat_now_ms();
         rescan(s);
     }
 }
 
-size_t ags_isvr_poll_fill(ags_isvr *s, ags_pollent *ents, size_t cap)
+size_t lgs_isvr_poll_fill(lgs_isvr *s, lgs_pollent *ents, size_t cap)
 {
     size_t n = 0;
     size_t i;
-    uint32_t now = ags_plat_now_ms();
+    uint32_t now = lgs_plat_now_ms();
 
     if (cap == 0u) {
         return 0;
     }
     ents[n].sock = s->listener;
     ents[n++].want_read = 1;
-    for (i = 0; i < AGS_ISVR_MAX_CONNS && n < cap; i++) {
+    for (i = 0; i < LGS_ISVR_MAX_CONNS && n < cap; i++) {
         isvr_conn *c = s->conns[i];
         if (c == NULL) {
             continue;
@@ -440,7 +440,7 @@ size_t ags_isvr_poll_fill(ags_isvr *s, ags_pollent *ents, size_t cap)
     return n;
 }
 
-void ags_isvr_poll_done(ags_isvr *s, const ags_pollent *ents, size_t count)
+void lgs_isvr_poll_done(lgs_isvr *s, const lgs_pollent *ents, size_t count)
 {
     size_t e;
 
@@ -452,12 +452,12 @@ void ags_isvr_poll_done(ags_isvr *s, const ags_pollent *ents, size_t count)
     }
     for (e = 1; e < count; e++) {
         size_t i;
-        for (i = 0; i < AGS_ISVR_MAX_CONNS; i++) {
+        for (i = 0; i < LGS_ISVR_MAX_CONNS; i++) {
             isvr_conn *c = s->conns[i];
             if (c == NULL || c->sock != ents[e].sock || (!ents[e].readable && !ents[e].writable)) {
                 continue;
             }
-            c->last_ms = ags_plat_now_ms();
+            c->last_ms = lgs_plat_now_ms();
             if (conn_io(s, c, ents[e].readable) != 0) {
                 conn_close(s, i);
             }

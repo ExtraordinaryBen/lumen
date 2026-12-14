@@ -83,7 +83,7 @@ the covers plugin puts what it fetches). A cover that comes shows at once. Only 
 and a cover there is is never replaced, so covers put there by hand, and those in games' own folders, stay as they are.
 A console without the internet gets covers this way, and the covers plugin, which skips titles that have a cover, fetches
 less online.
-agsd shares and fills `--covers <folder>`: a PC that has fetched covers with `tools/fetch_covers.py` hands them out.
+lgsd shares and fills `--covers <folder>`: a PC that has fetched covers with `tools/fetch_covers.py` hands them out.
 
 ## Settings
 
@@ -109,9 +109,9 @@ While Game Share runs, Lumen also serves the ISO files in the shared folders (an
 NetISO's protocol, on TCP 4323, to consoles whose virtual disc drive plays a game from the network as if it were in
 the drive: cOz's NetISO.xex or NetDisc360 today, Lumen's own drive later (docs/research.md, "Streaming games over the
 network"). A console serves only while it's in Lumen, never while it plays: starting a game ends Lumen, and Net Disc
-with it. A server that's always there is `agsd` on a PC or NAS, which serves its `--share` folder's ISOs on 4323 too
+with it. A server that's always there is `lgsd` on a PC or NAS, which serves its `--share` folder's ISOs on 4323 too
 (`--netdisc-port 0` turns that off). `--folder` shares more folders, and `--content` is where content packages are
-downloaded to (the share unless given). agsd names packages by their headers, and folder games by their folders. It
+downloaded to (the share unless given). lgsd names packages by their headers, and folder games by their folders. It
 scans its folders again every minute (`--rescan <seconds>`, 0 never), so games copied in while it runs are shared without
 restarting it: a game a rescan finds is shared once the next finds it unchanged, so one still being copied isn't offered
 half-copied, and a game whose files are as they were keeps its id without its files being read again. A PC's
@@ -121,12 +121,12 @@ PC's `/api/peers` lists none. With firewalld, `sudo firewall-cmd --zone=<the LAN
 --add-port=49701/tcp --add-port=4323/tcp`, then `--runtime-to-permanent` to keep it:
 
 ```bash
-build/host/gameshare/agsd --name nas --share /srv/xbox360 --folder /srv/xbox360-content
+build/host/gameshare/lgsd --name nas --share /srv/xbox360 --folder /srv/xbox360-content
 ```
 
 On a console with NetISO.xex or NetDisc360, give it the server's address (NetISO.xex.txt, or NetDisc360's server
 setting) and its games are listed there. Extracted game folders and Games on Demand packages, which NetDisc360's own
-server makes discs of, aren't served yet: ISOs only. The protocol and its server are in `src/gameshare/ags_isvr.c`;
+server makes discs of, aren't served yet: ISOs only. The protocol and its server are in `src/gameshare/lgs_isvr.c`;
 `tests/gameshare/netdisc.sh` speaks it as a drive does.
 
 ## How it's built
@@ -134,17 +134,17 @@ server makes discs of, aren't served yet: ISOs only. The protocol and its server
 | Part | Where |
 | --- | --- |
 | The node: discovery, transfers, the control API | `src/gameshare/` ([gameshare/PROTOCOL.md](gameshare/PROTOCOL.md)) |
-| Net Disc's server, NetISO's protocol | `src/gameshare/ags_isvr.c` |
-| Its operating system layer, POSIX sockets and files (a PC's, and xsdk's on the console) | `src/gameshare/ags_plat_posix.c` |
+| Net Disc's server, NetISO's protocol | `src/gameshare/lgs_isvr.c` |
+| Its operating system layer, POSIX sockets and files (a PC's, and xsdk's on the console) | `src/gameshare/lgs_plat_posix.c` |
 | Running it in Lumen: a thread of its own, the settings, stopping before a launch | `src/core/lm_gameshare.c` |
 | On the main screen: the download and those waiting, On the network, a game's page | `src/core/lm_netgames.c` |
 | Its page in the Menu: on or off, its name and download folder | `src/core/lm_settings.c` |
 | The UI, a Lua plugin driving the control API | `plugins/gameshare/` ([gameshare/API.md](gameshare/API.md)) |
-| `agsd`, the node from the command line, and the tests | `tests/gameshare/` |
+| `lgsd`, the node from the command line, and the tests | `tests/gameshare/` |
 
 The node steps on its thread every 100 ms at most, so Lumen's frames never wait on it. Plugins reach it through
 `lumen.gameshare()` (docs/PLUGINS.md), which gives the control API's address, `http://127.0.0.1:49702` by default, and
 whether the node is running yet: on the console it waits for the network first.
 
-`agsd` on a PC is another console as far as Game Share is concerned, so a PC can share games with a console:
-`build/host/gameshare/agsd --name pc --share ~/games`.
+`lgsd` on a PC is another console as far as Game Share is concerned, so a PC can share games with a console:
+`build/host/gameshare/lgsd --name pc --share ~/games`.

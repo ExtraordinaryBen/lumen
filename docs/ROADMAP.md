@@ -20,7 +20,7 @@ Seen working on a retail RGH console (December 2026):
 - Lua plugins, LuaSocket (UDP, TCP, broadcast), DNS, HTTPS with mbedTLS (the netcheck plugin's checks all pass; they
   run from Menu > System > Network check, no longer at start-up, where they held up a frame).
 - The game folders chosen on screen.
-- Game Share: the console and agsd on a PC see each other, games listed by their names, downloads at about 9 MB/s
+- Game Share: the console and lgsd on a PC see each other, games listed by their names, downloads at about 9 MB/s
   wired, finished downloads scanned into the games. Games' ids kept in `lumen.db`, so a start reads only games new or
   changed since; a launch during its scan stops it in about half a second (it waited 3 to 5); a scan taking a while
   says "Game Share is starting up" in a toast.
@@ -87,13 +87,13 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
    - On a console: the node in Lumen (`src/gameshare`, on a thread of its own, stopped before a game starts), the
      gameshare plugin's pages, every game folder shared (folder games and packages by their `<title ID>\<type>`
      folders), names, downloads with progress into the console's game folder or `Content\0000000000000000`, the
-     download on the main screen and in the header, a finished download scanned in. agsd on a PC scans its folders
+     download on the main screen and in the header, a finished download scanned in. lgsd on a PC scans its folders
      again every minute. Games' ids kept in `lumen.db` between starts; the folders scanned again when the games list
      changes; the scan stopped between games for a launch; a toast while a long scan runs.
    - Done on a PC, console run pending: On the network as a category of the games, each game's page with Download
-     to this console and its space (protocol v4); covers shared between consoles (protocol v5), agsd's `--covers`.
+     to this console and its space (protocol v4); covers shared between consoles (protocol v5), lgsd's `--covers`.
    - Done on a PC, console run pending: Net Disc's server, the game folders' ISOs over NetISO's protocol (TCP 4323)
-     while Lumen runs, and in agsd on a PC or NAS, for consoles' virtual disc drives (NetISO.xex, NetDisc360). Only
+     while Lumen runs, and in lgsd on a PC or NAS, for consoles' virtual disc drives (NetISO.xex, NetDisc360). Only
      from a dedicated source, never a console playing (docs/research.md, "Streaming games over the network").
    - Done on a PC, console run pending: a stopped download carried on from where it got to (after a game, or Lumen
      starting again), the downloads still to do kept in `lumen.db`; a queue of downloads (Download next, listed on the

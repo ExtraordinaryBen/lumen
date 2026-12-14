@@ -4,7 +4,7 @@
 # as a seeder is timed out for going quiet.
 set -euo pipefail
 
-AGSD=${1:?agsd}
+LGSD=${1:?lgsd}
 TMP=$(mktemp -d)
 PIDS=()
 cleanup() {
@@ -27,13 +27,13 @@ fail() {
 
 mkdir -p "$TMP/seed/Slow Game" "$TMP/leech"
 head -c 1048576 /dev/urandom >"$TMP/seed/Slow Game/default.xex"
-read -r ID _ < <("$AGSD" --scan --share "$TMP/seed" | grep -v '^sharing')
+read -r ID _ < <("$LGSD" --scan --share "$TMP/seed" | grep -v '^sharing')
 
 COMMON=(--netdisc-port 0 --broadcast 127.0.0.1 --http-port 0)
-"$AGSD" "${COMMON[@]}" --name seed --share "$TMP/seed" --udp-port 49800 --tcp-port 49801 --peer 127.0.0.1:49805 \
+"$LGSD" "${COMMON[@]}" --name seed --share "$TMP/seed" --udp-port 49800 --tcp-port 49801 --peer 127.0.0.1:49805 \
     --throttle-ms 1500 >"$TMP/seed.log" 2>&1 &
 PIDS+=($!)
-"$AGSD" "${COMMON[@]}" --name leech --share "$TMP/leech" --udp-port 49805 --tcp-port 49806 --peer 127.0.0.1:49800 \
+"$LGSD" "${COMMON[@]}" --name leech --share "$TMP/leech" --udp-port 49805 --tcp-port 49806 --peer 127.0.0.1:49800 \
     --request "$ID" >"$TMP/leech.log" 2>&1 &
 PIDS+=($!)
 
