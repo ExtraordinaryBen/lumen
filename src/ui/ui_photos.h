@@ -36,6 +36,20 @@ struct Photo {
 	bool has_exif = false;
 	lm_exif exif;
 	std::vector<unsigned char> container;
+	// An animation (a GIF or APNG): the frames after the first, as containers too, every frame's delay in ms (empty for a
+	// still) and the names of the frames after the first. container, name and width and height are the first frame's.
+	std::vector<std::vector<unsigned char>> more;
+	std::vector<int> delays;
+	std::vector<std::string> more_names;
+	size_t Frames() const { return delays.empty() ? 1 : delays.size(); }
+	const std::string& FrameName(size_t frame) const { return frame == 0 ? name : more_names[frame - 1]; }
+	uint64_t Bytes() const
+	{
+		uint64_t total = container.size();
+		for (const auto& frame : more)
+			total += frame.size();
+		return total;
+	}
 	// The small picture in the file's EXIF, made at once for a picture still being made, rather than the picture.
 	bool preview = false;
 	// Milliseconds reading, decoding, resizing and turning it, for the log.
@@ -51,6 +65,10 @@ public:
 	static constexpr int MAX_SIDE = 16384;
 	static constexpr uint64_t MAX_PIXELS = 40000000ull;
 	static constexpr uint64_t MAX_FILE = 64ull * 1024 * 1024;
+	// An animation's frames as the file holds them (canvas size, 4 bytes a pixel) up to this much, and this many; more are
+	// left off the end of it.
+	static constexpr uint64_t MAX_ANIMATION = 64ull * 1024 * 1024;
+	static constexpr size_t MAX_FRAMES = 400;
 	// The pictures made and kept, in bytes: the console has over 400 MB free after it starts. The oldest not wanted go
 	// when it's over.
 	static constexpr uint64_t BUDGET = 100ull * 1024 * 1024;
@@ -84,6 +102,7 @@ public:
 private:
 	void Work();
 	Photo Make(const std::string& path);
+	bool MakeAnimation(Photo& photo, const std::vector<unsigned char>& bytes);
 	// The picture in the file's EXIF, from the file's first bytes.
 	Photo MakePreview(const std::string& path);
 	// Of the wanted, as many as the budget holds are kept and made; the rest let go.
@@ -110,7 +129,8 @@ private:
 	std::vector<std::string> order;
 	// Main thread only.
 	std::unordered_map<std::string, Photo> results;
-	std::unordered_map<std::string, std::string> names;
+	// A name (any frame's) to its picture's path and which frame.
+	std::unordered_map<std::string, std::pair<std::string, size_t>> names;
 	std::unordered_map<std::string, Photo> previews;
 	std::unordered_map<std::string, std::string> preview_names;
 };

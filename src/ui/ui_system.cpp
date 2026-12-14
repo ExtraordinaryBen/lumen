@@ -302,6 +302,266 @@ bool ui_decode_rgba_limit(const unsigned char* data, size_t bytes, int max_side,
 	return true;
 }
 
+namespace {
+
+uint32_t be32(const unsigned char* p)
+{
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+void put_be32(std::vector<unsigned char>& out, uint32_t v)
+{
+	for (int shift = 24; shift >= 0; shift -= 8)
+		out.push_back((unsigned char)(v >> shift));
+}
+
+// How long a frame stays: browsers show a frame given none, or a hundredth of a second, for a tenth.
+int frame_delay(int ms)
+{
+	return ms <= 10 ? 100 : ms;
+}
+
+// One PNG chunk of an APNG's.
+struct PngChunk {
+	char type[5];
+	const unsigned char* data;
+	uint32_t length;
+};
+
+// The next chunk at *at, whose CRC isn't checked (stb_image doesn't either).
+bool next_chunk(const unsigned char* data, size_t bytes, size_t* at, PngChunk* chunk)
+{
+	if (*at + 12 > bytes)
+		return false;
+	chunk->length = be32(data + *at);
+	if (chunk->length > bytes - *at - 12)
+		return false;
+	memcpy(chunk->type, data + *at + 4, 4);
+	chunk->type[4] = '\0';
+	chunk->data = data + *at + 8;
+	*at += 12 + (size_t)chunk->length;
+	return true;
+}
+
+void add_chunk(std::vector<unsigned char>& png, const char* type, const unsigned char* data, size_t length)
+{
+	put_be32(png, (uint32_t)length);
+	png.insert(png.end(), type, type + 4);
+	png.insert(png.end(), data, data + length);
+	put_be32(png, 0);
+}
+
+// source over destination, straight (not premultiplied) RGBA, in place.
+void blend_over(Rml::byte* dst, const Rml::byte* src)
+{
+	const unsigned sa = src[3];
+	if (sa == 255) {
+		memcpy(dst, src, 4);
+		return;
+	}
+	if (sa == 0)
+		return;
+	const unsigned da = dst[3];
+	const unsigned weighted = da * (255 - sa) / 255;
+	const unsigned out_a = sa + weighted;
+	for (int c = 0; c < 3; c++)
+		dst[c] = (Rml::byte)((src[c] * sa + dst[c] * weighted) / out_a);
+	dst[3] = (Rml::byte)out_a;
+}
+
+bool decode_apng(const unsigned char* data, size_t bytes, uint64_t max_bytes, size_t max_frames, UiAnimation& out,
+	std::string& error)
+{
+	struct Frame {
+		uint32_t w = 0, h = 0, x = 0, y = 0;
+		int delay = 100;
+		int dispose = 0, blend = 0;
+		std::vector<unsigned char> compressed;
+	};
+	std::vector<Frame> frames;
+	std::vector<unsigned char> header, palette, trns;
+	uint32_t width = 0, height = 0;
+	bool animated = false, in_default = true;
+	size_t at = 8;
+	PngChunk chunk;
+	while (next_chunk(data, bytes, &at, &chunk)) {
+		const std::string type = chunk.type;
+		if (type == "IHDR" && chunk.length == 13) {
+			header.assign(chunk.data, chunk.data + 13);
+			width = be32(chunk.data);
+			height = be32(chunk.data + 4);
+		} else if (type == "PLTE") {
+			palette.assign(chunk.data, chunk.data + chunk.length);
+		} else if (type == "tRNS") {
+			trns.assign(chunk.data, chunk.data + chunk.length);
+		} else if (type == "acTL") {
+			animated = true;
+		} else if (type == "fcTL" && chunk.length >= 26) {
+			Frame f;
+			f.w = be32(chunk.data + 4);
+			f.h = be32(chunk.data + 8);
+			f.x = be32(chunk.data + 12);
+			f.y = be32(chunk.data + 16);
+			const unsigned num = (unsigned)chunk.data[20] << 8 | chunk.data[21];
+			const unsigned den = (unsigned)chunk.data[22] << 8 | chunk.data[23];
+			f.delay = frame_delay((int)(num * 1000u / (den ? den : 100u)));
+			f.dispose = chunk.data[24];
+			f.blend = chunk.data[25];
+			if (f.w == 0 || f.h == 0 || f.x > width || f.y > height || f.w > width - f.x || f.h > height - f.y) {
+				error = "a frame doesn't fit the picture";
+				return false;
+			}
+			frames.push_back(std::move(f));
+			in_default = false;
+		} else if (type == "IDAT") {
+			// Part of the animation when a frame's header came first; else the picture shown by those that can't animate.
+			if (!in_default && !frames.empty())
+				frames.back().compressed.insert(frames.back().compressed.end(), chunk.data, chunk.data + chunk.length);
+		} else if (type == "fdAT" && chunk.length > 4 && !frames.empty()) {
+			frames.back().compressed.insert(frames.back().compressed.end(), chunk.data + 4, chunk.data + chunk.length);
+		} else if (type == "IEND") {
+			break;
+		}
+	}
+	if (!animated || header.empty() || frames.empty() || width == 0 || height == 0) {
+		error = "not an animated PNG";
+		return false;
+	}
+	const uint64_t canvas_bytes = (uint64_t)width * height * 4;
+	out.size = Rml::Vector2i((int)width, (int)height);
+	std::vector<Rml::byte> canvas((size_t)canvas_bytes, 0), before;
+	for (size_t i = 0; i < frames.size(); i++) {
+		const Frame& f = frames[i];
+		if (out.frames.size() >= max_frames || (out.frames.size() + 1) * canvas_bytes > max_bytes) {
+			out.truncated = true;
+			break;
+		}
+		// The frame as a PNG of its own, which stb_image decodes.
+		std::vector<unsigned char> png = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+		std::vector<unsigned char> ihdr = header;
+		for (int k = 0; k < 4; k++) {
+			ihdr[(size_t)k] = (unsigned char)(f.w >> (24 - 8 * k));
+			ihdr[(size_t)4 + k] = (unsigned char)(f.h >> (24 - 8 * k));
+		}
+		add_chunk(png, "IHDR", ihdr.data(), ihdr.size());
+		if (!palette.empty())
+			add_chunk(png, "PLTE", palette.data(), palette.size());
+		if (!trns.empty())
+			add_chunk(png, "tRNS", trns.data(), trns.size());
+		add_chunk(png, "IDAT", f.compressed.data(), f.compressed.size());
+		add_chunk(png, "IEND", nullptr, 0);
+		int w = 0, h = 0, channels = 0;
+		unsigned char* pixels = stbi_load_from_memory(png.data(), (int)png.size(), &w, &h, &channels, 4);
+		if (!pixels || (uint32_t)w != f.w || (uint32_t)h != f.h) {
+			if (pixels)
+				stbi_image_free(pixels);
+			error = std::string("can't decode a frame (") + stbi_failure_reason() + ")";
+			if (out.frames.empty())
+				return false;
+			out.truncated = true;
+			break;
+		}
+		// The last frame's disposal, before this one is drawn: nothing, to transparent, or back to what was under it.
+		if (i > 0) {
+			const Frame& last = frames[i - 1];
+			if (last.dispose == 1 || (last.dispose == 2 && before.empty())) {
+				for (uint32_t row = 0; row < last.h; row++)
+					memset(&canvas[((size_t)(last.y + row) * width + last.x) * 4], 0, (size_t)last.w * 4);
+			} else if (last.dispose == 2) {
+				canvas = before;
+			}
+		}
+		before = f.dispose == 2 ? canvas : std::vector<Rml::byte>();
+		for (uint32_t row = 0; row < f.h; row++) {
+			Rml::byte* dst = &canvas[((size_t)(f.y + row) * width + f.x) * 4];
+			const Rml::byte* src = pixels + (size_t)row * f.w * 4;
+			if (f.blend == 0) {
+				memcpy(dst, src, (size_t)f.w * 4);
+			} else {
+				for (uint32_t col = 0; col < f.w; col++)
+					blend_over(dst + col * 4, src + col * 4);
+			}
+		}
+		stbi_image_free(pixels);
+		out.frames.push_back(canvas);
+		out.delays.push_back(f.delay);
+	}
+	return !out.frames.empty();
+}
+
+bool decode_gif(const unsigned char* data, size_t bytes, uint64_t max_bytes, size_t max_frames, UiAnimation& out,
+	std::string& error)
+{
+	stbi__context context;
+	stbi__start_mem(&context, data, (int)bytes);
+	if (!stbi__gif_test(&context)) {
+		error = "not a GIF";
+		return false;
+	}
+	stbi__gif* gif = (stbi__gif*)stbi__malloc(sizeof(stbi__gif));
+	if (!gif) {
+		error = "out of memory";
+		return false;
+	}
+	memset(gif, 0, sizeof(stbi__gif));
+	stbi_uc* saved = nullptr;
+	for (;;) {
+		int channels = 0;
+		stbi_uc* pixels = stbi__gif_load_next(&context, gif, &channels, 4, saved);
+		if (pixels == (stbi_uc*)&context)
+			break;
+		if (!pixels) {
+			if (out.frames.empty())
+				error = stbi_failure_reason() ? stbi_failure_reason() : "can't decode the GIF";
+			else
+				out.truncated = true;
+			break;
+		}
+		const uint64_t frame_bytes = (uint64_t)gif->w * gif->h * 4;
+		if (out.frames.size() >= max_frames || (out.frames.size() + 1) * frame_bytes > max_bytes) {
+			out.truncated = true;
+			break;
+		}
+		out.size = Rml::Vector2i(gif->w, gif->h);
+		out.frames.emplace_back(pixels, pixels + frame_bytes);
+		out.delays.push_back(frame_delay(gif->delay));
+		// A frame disposed of by going back to what was before it isn't what the next one is drawn over.
+		if ((gif->eflags & 0x1c) != 0x0c)
+			saved = out.frames.back().data();
+	}
+	STBI_FREE(gif->out);
+	STBI_FREE(gif);
+	return !out.frames.empty();
+}
+
+} // namespace
+
+bool ui_is_animated(const unsigned char* data, size_t bytes)
+{
+	if (bytes >= 6 && memcmp(data, "GIF8", 4) == 0)
+		return true;
+	if (bytes < 8 || memcmp(data, "\x89PNG\r\n\x1a\n", 8) != 0)
+		return false;
+	size_t at = 8;
+	PngChunk chunk;
+	while (next_chunk(data, bytes, &at, &chunk)) {
+		if (strcmp(chunk.type, "acTL") == 0)
+			return true;
+		if (strcmp(chunk.type, "IDAT") == 0 || strcmp(chunk.type, "IEND") == 0)
+			break;
+	}
+	return false;
+}
+
+bool ui_decode_animation(const unsigned char* data, size_t bytes, uint64_t max_bytes, size_t max_frames, UiAnimation& out,
+	std::string& error)
+{
+	out = UiAnimation();
+	if (bytes >= 4 && memcmp(data, "GIF8", 4) == 0)
+		return decode_gif(data, bytes, max_bytes, max_frames, out, error);
+	return decode_apng(data, bytes, max_bytes, max_frames, out, error);
+}
+
 std::vector<unsigned char> ui_resize_premultiplied(const std::vector<Rml::byte>& rgba, int source_width, int source_height,
 	int width, int height)
 {

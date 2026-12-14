@@ -147,7 +147,7 @@ void PhotoLoader::Trim()
 	uint64_t known = 0, made = 0;
 	for (const auto& entry : results) {
 		if (!entry.second.container.empty()) {
-			known += entry.second.container.size();
+			known += entry.second.Bytes();
 			made++;
 		}
 	}
@@ -157,7 +157,7 @@ void PhotoLoader::Trim()
 	uint64_t total = 0;
 	for (const std::string& path : order) {
 		auto have = results.find(path);
-		const uint64_t size = have != results.end() ? have->second.container.size() : guess;
+		const uint64_t size = have != results.end() ? have->second.Bytes() : guess;
 		if (!keep.empty() && total + size > BUDGET)
 			break;
 		total += size;
@@ -168,7 +168,8 @@ void PhotoLoader::Trim()
 		if (keeping.count(it->first)) {
 			++it;
 		} else {
-			names.erase(it->second.name);
+			for (size_t frame = 0; frame < it->second.Frames(); frame++)
+				names.erase(it->second.FrameName(frame));
 			it = results.erase(it);
 		}
 	}
@@ -251,7 +252,8 @@ bool PhotoLoader::Pump()
 		if (!wanted_still)
 			continue;
 		const std::string path = photo.path;
-		names[photo.name] = path;
+		for (size_t frame = 0; frame < photo.Frames(); frame++)
+			names[photo.FrameName(frame)] = { path, frame };
 		results[path] = std::move(photo);
 		any = true;
 	}
@@ -276,10 +278,13 @@ bool PhotoLoader::Read(const std::string& name, std::vector<unsigned char>& data
 {
 	auto known = names.find(name);
 	if (known != names.end()) {
-		auto found = results.find(known->second);
+		auto found = results.find(known->second.first);
 		if (found == results.end() || found->second.container.empty())
 			return false;
-		data = found->second.container;
+		const size_t frame = known->second.second;
+		if (frame > found->second.more.size())
+			return false;
+		data = frame == 0 ? found->second.container : found->second.more[frame - 1];
 		return true;
 	}
 	auto preview = preview_names.find(name);
@@ -362,6 +367,46 @@ Photo PhotoLoader::MakePreview(const std::string& path)
 	return photo;
 }
 
+// An animated GIF or APNG: every frame decoded, made to fit and made ready, as a still is. False when it has one frame
+// only (made as a still) or can't be read.
+bool PhotoLoader::MakeAnimation(Photo& photo, const std::vector<unsigned char>& bytes)
+{
+	const auto start = std::chrono::steady_clock::now();
+	UiAnimation animation;
+	std::string error;
+	if (!ui_decode_animation(bytes.data(), bytes.size(), MAX_ANIMATION, MAX_FRAMES, animation, error) ||
+		animation.frames.size() < 2)
+		return false;
+	photo.decode_ms = ms_since(start);
+	photo.source_width = animation.size.x;
+	photo.source_height = animation.size.y;
+	const double scale = std::min({ 1.0, (double)MAX_WIDTH / animation.size.x, (double)MAX_HEIGHT / animation.size.y });
+	const int w = std::max(1, (int)(animation.size.x * scale + 0.5));
+	const int h = std::max(1, (int)(animation.size.y * scale + 0.5));
+	const auto resizing = std::chrono::steady_clock::now();
+	for (size_t i = 0; i < animation.frames.size(); i++) {
+		std::vector<unsigned char> frame =
+			pack(ui_resize_premultiplied(animation.frames[i], animation.size.x, animation.size.y, w, h), w, h);
+		animation.frames[i] = std::vector<Rml::byte>();
+		if (i == 0) {
+			photo.container = std::move(frame);
+		} else {
+			photo.more.push_back(std::move(frame));
+			std::lock_guard<std::mutex> guard(lock);
+			photo.more_names.push_back("lumen:photo/" + std::to_string(next_name++));
+		}
+	}
+	photo.delays = animation.delays;
+	photo.resize_ms = ms_since(resizing);
+	photo.width = w;
+	photo.height = h;
+	photo.ok = true;
+	lm_log("photos: %s: %dx%d animation of %u frames%s shown at %dx%d (read %.0f, decode %.0f, resize %.0f ms)", photo.path.c_str(),
+		photo.source_width, photo.source_height, (unsigned)photo.delays.size(), animation.truncated ? ", cut short," : "", w, h,
+		photo.read_ms, photo.decode_ms, photo.resize_ms);
+	return true;
+}
+
 Photo PhotoLoader::Make(const std::string& path)
 {
 	Photo photo;
@@ -395,6 +440,8 @@ Photo PhotoLoader::Make(const std::string& path)
 		lm_log("photos: %s: %s", path.c_str(), photo.error.c_str());
 		return photo;
 	}
+	if (ui_is_animated(bytes.data(), bytes.size()) && MakeAnimation(photo, bytes))
+		return photo;
 	photo.has_exif = lm_exif_parse(bytes.data(), bytes.size(), &photo.exif) == 0;
 	const int orientation = photo.has_exif ? photo.exif.orientation : 1;
 	start = std::chrono::steady_clock::now();

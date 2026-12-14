@@ -193,6 +193,8 @@ struct Shell::State {
 	uint32_t photo_version = UINT32_MAX;
 	// Where the viewer was at its last change and the way it's going (1 or -1), for which pictures to make ahead.
 	size_t photo_index = SIZE_MAX;
+	// When the open picture, if an animation, began to show, in app->now_ms.
+	uint64_t photo_anim_start = 0;
 	// The picture whose EXIF preview is showing, until it is made.
 	Rml::String photo_preview;
 	int photo_direction = 1;
@@ -921,6 +923,8 @@ struct Shell::State {
 			char text[64];
 			snprintf(text, sizeof text, " \xC2\xB7 %d\xC3\x97%d", shown->source_width, shown->source_height);
 			info += text;
+			if (shown->Frames() > 1)
+				info += " \xC2\xB7 " + std::to_string(shown->Frames()) + " frames";
 			lm_photos_size_text(shown->file_bytes, text, sizeof text);
 			info += Rml::String(" \xC2\xB7 ") + text;
 			if (shown->has_exif && shown->exif.taken[0])
@@ -987,9 +991,24 @@ struct Shell::State {
 		const Photo* made = photo->Find(view.path);
 		if (made && made->ok) {
 			if (photo_shown != view.path) {
-				const Rml::String old = photo_src;
-				photo_src = made->name;
 				photo_shown = view.path;
+				photo_anim_start = app->now_ms;
+			}
+			// An animation's frame for how long it has been shown, round and round; a still is its one frame.
+			size_t frame = 0;
+			if (made->Frames() > 1) {
+				uint64_t total = 0;
+				for (int delay : made->delays)
+					total += (uint64_t)delay;
+				uint64_t at = (app->now_ms - photo_anim_start) % total;
+				while (frame + 1 < made->Frames() && at >= (uint64_t)made->delays[frame]) {
+					at -= (uint64_t)made->delays[frame];
+					frame++;
+				}
+			}
+			if (photo_src != made->FrameName(frame)) {
+				const Rml::String old = photo_src;
+				photo_src = made->FrameName(frame);
 				layer->SetProperty("decorator", "image(\"" + photo_src + "\" contain center center)");
 				if (!old.empty())
 					Rml::ReleaseTexture(PageFile(old));

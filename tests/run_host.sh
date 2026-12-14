@@ -1455,6 +1455,7 @@ cp "$PHP"/big.jpg "$PHP"/huge.jpg "$PHP"/empty.jpg "$PHP"/broken.jpg "$PHP"/text
 cp "$PHP/o1.jpg" "$PH/photos/Sizes/ok.jpg"
 cp "$PHP/thumb.jpg" "$PH/photos/Sizes/thumb.jpg"
 cp "$PHP/pic.webp" "$PHP/pic.gif" "$PH/photos/Sizes/"
+cp "$PHP/anim.gif" "$PHP/anim.png" "$PH/photos/Sizes/"
 for name in img_2 IMG_10 img_9; do cp "$PHP/o1.jpg" "$PH/photos/Natural/$name.jpg"; done
 echo "not a picture's name" >"$PH/photos/Natural/notes.txt"
 runph() { HOST_BASE="$PH" runlib_base "$@"; }
@@ -1464,7 +1465,7 @@ list_names() { grep -E '^\|[> ] ' "$WORK/out" | sed 's/^|[> ] //' | awk '{print 
 pixel_red() { local v; v=$(grep '^pixel' "$WORK/out" | sed -n "${1}p" | sed 's/.*= //'); echo $((16#${v:2:2})); }
 
 runph start pick:Photos screen
-check "Photos lists the pictures in the photo folders, by folder and in order as people count" test "$(list_names)" = "img_2.jpg img_9.jpg IMG_10.jpg big.jpg broken.jpg empty.jpg huge.jpg ok.jpg pic.gif pic.webp text.png thumb.jpg o1.jpg o2.jpg o3.jpg o4.jpg o5.jpg o6.jpg o7.jpg o8.jpg "
+check "Photos lists the pictures in the photo folders, by folder and in order as people count" test "$(list_names)" = "img_2.jpg img_9.jpg IMG_10.jpg anim.gif anim.png big.jpg broken.jpg empty.jpg huge.jpg ok.jpg pic.gif pic.webp text.png thumb.jpg o1.jpg o2.jpg o3.jpg o4.jpg o5.jpg o6.jpg o7.jpg o8.jpg "
 check "a file that isn't a picture isn't listed, and each row says its folder and size" bash -c "! grep -qF notes.txt '$WORK/out' && grep -qE '^\\|> img_2.jpg +Natural · [0-9]+ KB' '$WORK/out'"
 
 # Each of EXIF's eight orientations is turned upright: red, green, blue and yellow where the base picture has them.
@@ -1486,10 +1487,10 @@ check "and it goes by itself after five seconds" test "$(pixel_red 4)" -gt 240
 
 # Left and right: the next and the one before, round at the ends.
 runph start pick:Photos pick:img_2.jpg right right left left left real:300
-check "right is the next picture, and the log says which" bash -c "grep -qE 'img_9.jpg, 2 of 20' '$WORK/out' && grep -qE 'IMG_10.jpg, 3 of 20' '$WORK/out'"
-check "left goes back, and from the first round to the last" bash -c "grep -qE 'img_2.jpg, 1 of 20' '$WORK/out' && grep -qE 'o8.jpg, 20 of 20' '$WORK/out'"
+check "right is the next picture, and the log says which" bash -c "grep -qE 'img_9.jpg, 2 of 22' '$WORK/out' && grep -qE 'IMG_10.jpg, 3 of 22' '$WORK/out'"
+check "left goes back, and from the first round to the last" bash -c "grep -qE 'img_2.jpg, 1 of 22' '$WORK/out' && grep -qE 'o8.jpg, 22 of 22' '$WORK/out'"
 runph start pick:Photos pick:img_2.jpg lb rb rb real:300
-check "LB and RB change picture too" bash -c "grep -qE 'o8.jpg, 20 of 20' '$WORK/out' && grep -qE 'img_2.jpg, 1 of 20' '$WORK/out' && grep -qE 'img_9.jpg, 2 of 20' '$WORK/out'"
+check "LB and RB change picture too" bash -c "grep -qE 'o8.jpg, 22 of 22' '$WORK/out' && grep -qE 'img_2.jpg, 1 of 22' '$WORK/out' && grep -qE 'img_9.jpg, 2 of 22' '$WORK/out'"
 
 # Pictures already made are kept, so going back and forth over a few makes none again; two threads make the next ones.
 runph start pick:Photos pick:o1.jpg pixel:1,1 real:1500 right pixel:1,1 real:200 right pixel:1,1 real:200 left pixel:1,1 real:200 left pixel:1,1 real:200 left pixel:1,1 real:200 right pixel:1,1 real:200
@@ -1506,6 +1507,14 @@ check "and only those that are pictures" has "img_9.jpg, 2 of 3"
 # WebP and GIF: the four colours, and what each says in the log.
 runph start pick:Photos pick:pic.webp pixel:1,1 real:800 pixel:400,150 pixel:880,150 pixel:400,440 pixel:880,440 b pick:pic.gif pixel:1,1 real:800 pixel:400,150 pixel:880,150 pixel:400,440 pixel:880,440
 check "a WebP and a GIF are shown, each with the four colours in place" bash -c "grep -qE 'pic.webp: 800x600 shown at 800x600' '$WORK/out' && grep -qE 'pic.gif: 400x300 shown at 400x300' '$WORK/out' && python3 '$(dirname "$0")/photo_pixels.py' '$WORK/out' 2 | grep -qx 'ok 2'"
+
+# Animated GIF and APNG: each frame in turn, for its time, round and round (the frames are 480 ms, the steps a whole number
+# of 16 ms frames of it, so each sample is one frame on from the last): red, red with a green square, blue.
+for name in anim.gif anim.png; do
+	runph start pick:Photos pick:$name pixel:1,1 real:1500 wait:480 pixel:460,300 wait:480 pixel:460,300 wait:480 pixel:460,300
+	check "$name shows its frames in turn" bash -c "grep -qE '$name: 400x300 animation of 3 frames' '$WORK/out' && [ \"\$(grep '^pixel 460' '$WORK/out' | sed 's/.*= //' | sort -u | tr '\\n' ' ')\" = 'FF0000FF FF00FF00 FFFF0000 ' ] || [ \"\$(grep '^pixel 460' '$WORK/out' | sed 's/.*= //' | sort -u | tr '\\n' ' ')\" = 'FF0000FF FF00FF01 FFFF0100 ' ]"
+done
+check "a still GIF is one frame, as before" bash -c "! grep -q 'pic.gif: .*animation' '$WORK/out'"
 
 # A picture with a preview in its EXIF shows it at once, until the picture itself is made.
 runph start pick:Photos pick:thumb.jpg pixel:1,1 real:1500 pixel:1,1

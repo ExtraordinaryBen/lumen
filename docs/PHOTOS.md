@@ -16,7 +16,7 @@ What works, tested on a PC (`tests/run_host.sh`, the main part; `tests/photo_mak
   Left and LB are the picture before, right and RB the next, round at the ends; A puts the caption away and brings it
   back; B goes back. The caption (name, where it is among the pictures, size, date taken, camera) shows for five
   seconds after each change.
-- **Pictures:** PNG, JPEG (progressive too), GIF (its first frame; no animation), WebP (lossy, lossless and with transparency;
+- **Pictures:** PNG, JPEG (progressive too), GIF and APNG (animated ones play, below), WebP (lossy, lossless and with transparency;
   not animated), BMP and TGA. Each is read, decoded, turned upright by its EXIF
   orientation (all eight, tested), and made to fit 1920 by 1080 (never bigger) on a thread of its own
   (`src/ui/ui_photos.cpp`); the next and the one before are made ahead, and nothing is kept on disk. A 24 megapixel
@@ -48,6 +48,13 @@ first console run had a 3 MB file taking 1.7 s to read beside another, 0.7 s alo
 first two pictures wanted get a preview first: the small JPEG many cameras write into the EXIF (usually 160 by 120), read
 from the file's first 128 KB and shown blurred, filling the screen, until the picture itself is made; the log has a
 `preview WxH from its EXIF` line. The resize skips the division by 255 for opaque pixels, all of a photograph's.
+
+**Animations.** An animated GIF or APNG has every frame decoded, composited as the file says (disposal and blending), made
+to fit and made ready as a still is, and kept with its delays (`Photo::more`, `delays`); the viewer shows the frame for
+how long the picture has been on screen, round and round (a frame of 10 ms or less is given 100, as browsers do). Frames
+are as the file holds them, up to 64 MB of them and 400 (`PhotoLoader::MAX_ANIMATION`, `MAX_FRAMES`); a longer one is cut
+short and the log says so. Each frame is its own texture, made as it's shown. The caption says how many frames there are.
+An animated WebP isn't supported yet (libwebp's demux library would be needed).
 
 Not yet, from the plan: the Photo folders page, the gallery, the slideshow, zoom and pan.
 
