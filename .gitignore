@@ -1,1 +1,14 @@
 build/
+.remember/
+__pycache__/
+*.pyc
+# Local settings, caches and logs from running Lumen or lumen_host in the source tree
+/lumen.ini
+*.db
+*.db-journal
+net_log/
+scratchpad/
+.vscode/
+.idea/
+*.swp
+.DS_Store

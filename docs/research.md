@@ -165,7 +165,7 @@ How a console can play a game whose disc is elsewhere on the LAN, from the tools
 
 ### What exists
 
-- **ConnectX** (in Freestyle Dash 2.2; an Aurora module): mounts a PC's SMB1 share as a drive, extracted games only
+- **ConnectX** (in Freestyle Dash 2.2): mounts a PC's SMB1 share as a drive, extracted games only
   (no ISOs). Slow, about 6 MB/s, which RetroNAS puts down to the console's side; needs SMB1, old and insecure, on the
   PC. Closed, its author and licence unrecorded. It streams files rather than a disc, so games run from a network
   folder.
@@ -183,7 +183,7 @@ How a console can play a game whose disc is elsewhere on the LAN, from the tools
   `XeKeysGetMediaID` from the image's security sector, handles disc swaps (`XSwapDisc`), and makes a control device
   (`\Device\NetDisc360`) to ask for a disc by name. Several reads in flight, 64 KB to 1 MB: about 26 MB/s through a
   gigabit USB adapter, 12 at most on the built-in 100 Mbit port, against the DVD drive's 16. ISOs, extracted folders
-  (a disc built in memory) and Games on Demand; a small launcher per game with its real title and media IDs, so Aurora
+  (a disc built in memory) and Games on Demand; a small launcher per game with its real title and media IDs, so a dashboard
   takes it for installed, updates and DLC with it. Built with Visual Studio projects (the XDK, it seems): its
   docs/how-it-works.md is a reference, its code likely not usable with xsdk as it is.
 - **muradbu/netiso** tried without a plugin and found why not: "the game cannot read additional disc sectors ...

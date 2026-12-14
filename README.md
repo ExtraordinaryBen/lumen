@@ -3,11 +3,14 @@
 An open-source dashboard for RGH and JTAG Xbox 360 consoles, with Lua plugins. MIT licensed, built with
 [xsdk](https://github.com/xenosworks/xsdk), with no Microsoft SDK material. "Lumen" is a working name.
 
-**Status: milestone 2 in progress, not yet run on a console.** It boots to your favorite games, lists the games in your
-game folders, extracted or as Games on Demand, arcade and original Xbox packages, as a list or as covers, named from
-their headers and cached in `lumen.db`, launches them, and loads Lua plugins that can add menu entries and pages, run
-tasks, and use sockets through LuaSocket. The screen is drawn with RmlUi: TrueType text, images, and a look set by a
-stylesheet. docs/ROADMAP.md has what comes next.
+**Status: 0.4.5, early but running on real consoles.** It boots to your favorite games, lists the games in your game
+folders, extracted or as Games on Demand, arcade and original Xbox packages, as a list or as covers, named from their
+headers and cached in `lumen.db`, and launches them. It plays music, shows photos (JPEG, PNG, GIF and APNG animations,
+WebP, BMP, TGA), shares games with other consoles running Lumen, serves the console's drives over FTP, and loads Lua
+plugins that can add menu entries and pages, run tasks, and use sockets through LuaSocket. The screen is drawn with
+RmlUi: TrueType text, images, and a look set by a stylesheet. Expect rough edges; docs/ROADMAP.md has what comes next.
+
+Lumen is for homebrew on a console you own. It includes no games, keys or Microsoft SDK material.
 
 | Part | Where | Docs |
 | --- | --- | --- |
@@ -23,7 +26,7 @@ stylesheet. docs/ROADMAP.md has what comes next.
 | FTP server: the console's drives to an FTP client on the LAN | `src/core/lm_ftp.c` | [docs/FTP.md](docs/FTP.md) |
 | UI: the page, its look, the shell, font engine, renderers | `ui/`, `src/ui/`, `src/*/render_*` | [docs/UI.md](docs/UI.md) |
 | Themes: a first theme, the palette, gradients and bevels, recipes, contributing a look | `ui/` | [docs/THEMES.md](docs/THEMES.md) |
-| Lua 5.4.7, LuaSocket 3.1.0, RmlUi 6.3, SQLite 3.54.1, stb (unmodified); curl and Mbed TLS (xenosworks' ports) | `third_party/` | THIRD_PARTY_NOTICES.md |
+| Lua 5.4.7, LuaSocket 3.1.0, RmlUi 6.3, SQLite 3.54.1, stb (stb_image patched for reduced-size JPEG decode), libwebp 1.5.0 (decoder only); curl and Mbed TLS (xenosworks' ports) | `third_party/` | THIRD_PARTY_NOTICES.md |
 | LuaSocket and Lua on xsdk | `port/` | [docs/BUILDING.md](docs/BUILDING.md) |
 
 ## Quick start
@@ -54,8 +57,15 @@ lumen.menu("Hello", function()
 end)
 ```
 
-## Not Aurora
+## Cover art
 
-Lumen is its own dashboard. It uses no code, skins or names from Aurora, Freestyle Dash or XboxUnity, and doesn't run
-Aurora's scripts or skins. The one exception is cover art: the bundled covers plugin and `tools/fetch_covers.py` fetch
-XboxUnity's community covers, from their archive.org mirror, into `covers/`. None of that art is in Lumen itself.
+The bundled covers plugin and `tools/fetch_covers.py` fetch XboxUnity's community covers, from their archive.org
+mirror, into `covers/`. None of that art is in Lumen itself.
+
+## Contributing
+
+CONTRIBUTING.md has how to build, test and send a change. Bugs and ideas go in the issues.
+
+## License
+
+MIT, see LICENSE. The libraries in `third_party/` keep their own licenses: THIRD_PARTY_NOTICES.md.

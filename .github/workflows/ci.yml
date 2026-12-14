@@ -1,0 +1,21 @@
+name: ci
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  host:
+    # Arch has a current GCC (15 or later, for C23's #embed); the console build needs xsdk, so isn't run here.
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm base-devel git cmake ninja python python-pillow
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build/host -G Ninja
+          cmake --build build/host
+      - name: Test
+        run: ctest --test-dir build/host --output-on-failure -j4

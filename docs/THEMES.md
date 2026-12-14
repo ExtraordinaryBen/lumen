@@ -276,8 +276,7 @@ and keep it in `ui/` (or elsewhere) once it's right.
   background), so a change of those colours updates the checks too, saying why.
 
 **Fonts and images** must be free to redistribute, with their licence beside them (as `ui/fonts/OFL.txt`) and a line
-in THIRD_PARTY_NOTICES.md. Nothing from Aurora's, Freestyle Dash's or the Xbox dashboard's skins, nor Microsoft's
-button art: README.md, "Not Aurora".
+in THIRD_PARTY_NOTICES.md. Nothing from another dashboard's skins, nor Microsoft's button art.
 
 ## Not there yet
 
