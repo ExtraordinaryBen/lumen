@@ -134,7 +134,10 @@ if(RMLUI_SHELL)
 	add_subdirectory("Backends")
 endif()
 
-add_subdirectory("Samples")
+# Lumen: its copy of RmlUi leaves the Samples out, so they are built only when the folder is there.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Samples/CMakeLists.txt")
+	add_subdirectory("Samples")
+endif()
 
 if(RMLUI_TESTS)
 	add_subdirectory("Tests")

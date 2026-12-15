@@ -1,7 +1,7 @@
 # Lumen
 
 An open-source dashboard for RGH and JTAG Xbox 360 consoles, with Lua plugins. MIT licensed, built with
-[xsdk](https://github.com/xenosworks/xsdk), with no Microsoft SDK material. "Lumen" is a working name.
+[xsdk](https://github.com/xenosworks/xsdk), with no Microsoft SDK material.
 
 **Status: 0.4.7, early but running on real consoles.** It boots to your favorite games, lists the games in your game
 folders, extracted or as Games on Demand, arcade and original Xbox packages, as a list or as covers, named from their
@@ -11,6 +11,12 @@ plugins that can add menu entries and pages, run tasks, and use sockets through 
 RmlUi: TrueType text, images, and a look set by a stylesheet. Expect rough edges; docs/ROADMAP.md has what comes next.
 
 Lumen is for homebrew on a console you own. It includes no games, keys or Microsoft SDK material.
+
+![The games as covers](docs/images/games-covers.png)
+
+| | | |
+| --- | --- | --- |
+| ![The games as a list](docs/images/games-list.png) | ![The Menu](docs/images/menu.png) | ![The photo viewer](docs/images/photo-viewer.jpg) |
 
 | Part | Where | Docs |
 | --- | --- | --- |
@@ -57,6 +63,14 @@ lumen.menu("Hello", function()
 end)
 ```
 
+## Legal
+
+Lumen is homebrew for consoles you own, and has nothing to do with Microsoft, which doesn't make or endorse it. It
+contains no game, key, firmware, BIOS or Microsoft SDK material, and it won't decrypt anything. Launching a game runs
+the files you point it at; Game Share and Net Disc move and serve the game folders on your own network between consoles
+you own, for backups of discs you own. Don't use it to copy or share games you don't have the right to. You use it at
+your own risk: see LICENSE.
+
 ## Cover art
 
 The bundled covers plugin and `tools/fetch_covers.py` fetch XboxUnity's community covers, from their archive.org
@@ -64,7 +78,7 @@ mirror, into `covers/`. None of that art is in Lumen itself.
 
 ## Contributing
 
-CONTRIBUTING.md has how to build, test and send a change. Bugs and ideas go in the issues.
+CONTRIBUTING.md has how to build, test and send a change. Bugs and ideas go in the issues. CHANGELOG.md has what changed in each version.
 
 ## License
 

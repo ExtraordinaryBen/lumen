@@ -1,0 +1,47 @@
+# Changelog
+
+What changed in each version, newest first. docs/ROADMAP.md has what's planned; the commit messages have the rest.
+
+## 0.4.7: a slideshow
+- Photos: Y starts a slideshow from the open picture, a new one every 5 s by default. X changes the interval (3, 5, 10
+  or 30 s, kept as `photo_interval` in `lumen.ini`). B stops it. Each picture fades in over the last.
+- Changing picture by hand fades too, quickly.
+
+## 0.4.6
+- Photos: animated WebP.
+
+## 0.4.5
+- Photos: animated GIF and APNG (animated PNG) play in the viewer.
+
+## 0.4.4: photos
+- A photo viewer, Menu > Photos, and A on a picture in Files: JPEG (progressive too), PNG, GIF, WebP, BMP and TGA, turned
+  upright by their EXIF orientation, with a caption (name, size, date taken, camera).
+- Quick: a reduced-size JPEG decode, two decoder threads, the folder made ready ahead in up to 100 MB, and the picture
+  in the photo's own EXIF shown while the full one loads.
+- `lumen.exif(path)` for plugins.
+- Game Share's PC node is `lgsd` (it was `agsd`), and the protocol's names follow.
+
+## 0.3.9
+- An FTP server for the console's drives, on or off in Settings, with its own user and password.
+
+## 0.3.5 to 0.3.8
+- A Menu of areas in place of the long Settings page.
+- The triggers scroll lists, by how far down they are held.
+- A page's text for no items is shown whole.
+
+## 0.3.0 to 0.3.3
+- Covers cached as DXT1 textures, found on their own thread; names and covers fetched by plugins.
+- Game Share between consoles running Lumen: a node inside Lumen, a plugin for its pages, downloads that carry on after a
+  stop, covers shared between consoles.
+- Net Disc's server, for consoles' virtual disc drives.
+- Themes: the palette as variables, gradients and bevels, and 4x anti-aliasing.
+- Plugins can save values, ask for text, declare settings and reload.
+- Send a build to the console over the network, and read its log there (`tools/deploy.py`).
+- Favorites and categories, a main screen that starts on what you choose, and Y on a game for its page.
+
+## Before 0.3
+- The library from `.xex` headers, cached in `lumen.db`; Games on Demand, arcade and original Xbox packages.
+- A music player with a visualizer, and music CDs.
+- Lua plugins with LuaSocket, `lumen.http`, and native plugins.
+- A file manager and text editor, game folders chosen on screen, and Settings.
+- RmlUi for the UI, in place of a first trial.

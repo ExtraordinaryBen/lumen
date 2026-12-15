@@ -119,7 +119,7 @@ What playing video DVDs in Lumen would take, researched and then put aside. Noth
   - which routines it sped up first (H.264, VC-1, floats), a guide to what to profile;
   - its note that the console's vector floats aren't fully IEEE, which put NaNs in audio decoders' maths: to check
     early on hardware;
-  - its DVD stack: libdvdread and libdvdnav, both GPL-2, with libdvdcss hooks;
+  - its DVD stack: libdvdread and libdvdnav, both GPL-2;
   - `sources/360MilkDrop2`, Milkdrop on the 360's GPU through the XDK's Direct3D: Milkdrop presets can run there,
     though not through projectM (docs/MUSIC.md, "Visualizer").
 
@@ -127,36 +127,13 @@ The way it recommends: a current FFmpeg release (LTS) through its own `configure
 no operating system and xsdk's pthreads, with only the DVD decoders (`mpeg2video`, `ac3`, `mp2`, `pcm_dvd`,
 `dvdsub`) and the `mpegps` demuxer; C first, upstream's PowerPC vector code once it's measured on a console.
 
-### Encrypted discs (CSS), and keeping libdvdcss out
+### Encrypted discs
 
-Almost every retail movie DVD is CSS-encrypted, and playing one takes libdvdcss (GPL-2 or later), and on most drives
-a key exchange with the drive.
-
-- **The licence isn't the obstacle.** MIT code combines with GPL code, the combination going under the GPL; Lumen's
-  source is open, FFmpeg's LGPL and the MIT-style libraries are compatible, and Mbed TLS's Apache-2.0 is with GPLv3,
-  which libdvdcss's "or later" allows.
-- **The law is.** Circumventing CSS, and distributing what does, is restricted in some countries, the US among them
-  (DMCA §1201); VideoLAN publishes libdvdcss from France. Not a legal opinion: worth getting one before Lumen is
-  distributed widely with any of it.
-
-How it could be kept out of what Lumen ships:
-
-| Way | Lumen ships | |
-| --- | --- | --- |
-| **A generic decryption slot** | A native-plugin interface, "decrypt this disc's sectors": Lumen gives the module sector reads and drive requests; the module gives "open", "the key for the title at this sector", "decrypt these sectors". No CSS code, and no word of where a module comes from | The way recommended. Lumen plays unencrypted discs and rips; a module the user puts in a folder plays the rest. libdvdcss's `dvdcss_open_stream` reads through callbacks, so a short wrapper, built outside Lumen, makes it one |
-| Downloading on demand | A button that fetches libdvdcss | Not recommended: a fetch built in arguably makes Lumen the distributor |
-| What's installed, on a PC | Nothing: `dlopen` of the system's `libdvdcss.so`, as VLC and mpv do | Fine for lumen_sdl; the console has no system libraries |
-
-On the console the slot waits on two things:
-
-1. **Native plugins loading there**, the xsdk milestone drafted in docs/xsdk-plugin-exports.md and not yet agreed.
-2. **The drive.** Through callbacks libdvdcss can't send the key exchange and cracks title keys from encrypted
-   sectors instead, slower but enough for most discs; whether the 360's drive returns CSS sectors without the exchange
-   is for a console run to show. An xsdk plugin has no `malloc` or files of its own, so a wrapper takes memory and disc
-   reads from Lumen's host table, as native plugins already do.
+Only unencrypted discs are in this plan. Playing copy-protected retail movies would mean decrypting them, which Lumen
+doesn't do and won't ship.
 
 **Sources:** [XBMC-360](https://github.com/brentdc-nz/XBMC-360) at its latest commit (its `libraries/ffmpeg`,
-`libraries/libdvdread`, `libraries/libdvdnav`); [libdvdcss](https://www.videolan.org/developers/libdvdcss.html);
+`libraries/libdvdread`, `libraries/libdvdnav`);
 [FFmpeg's licence](https://ffmpeg.org/legal.html).
 
 ## Streaming games over the network: NetISO, ConnectX, and Lumen's Net Disc (2026-11-29)
