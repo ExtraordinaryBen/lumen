@@ -39,9 +39,9 @@ endif()
 
 # SQLite as released, for lumen.db (src/core/lm_db.c), with its OS layer left out: src/core/lm_vfs.c is its file
 # layer on both platforms, on POSIX files without locks, as Lumen is the database's one user.
-# libwebp's decoder only (third_party/webp, BSD): WebP pictures for the photo viewer, the covers and plugins' pictures. The
+# libwebp's decoder and demuxer (third_party/webp, BSD): WebP pictures, animated too, for the photo viewer, the covers and plugins' pictures. The
 # SSE2 and SSE4.1 files hold nothing unless the compiler builds for them, so the console takes the plain C.
-file(GLOB WEBP_SOURCES third_party/webp/src/dec/*.c third_party/webp/src/dsp/*.c third_party/webp/src/utils/*.c)
+file(GLOB WEBP_SOURCES third_party/webp/src/dec/*.c third_party/webp/src/demux/*.c third_party/webp/src/dsp/*.c third_party/webp/src/utils/*.c)
 add_library(webpdec STATIC ${WEBP_SOURCES})
 target_include_directories(webpdec PUBLIC third_party/webp)
 target_compile_options(webpdec PRIVATE -w)
@@ -141,7 +141,7 @@ if(XSDK)
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
 	# Writes lumen_shaders.h, with rml_vert and rml_frag, which render_xsdk.cpp includes.
 	xsdk_add_shaders(lumen src/xbox/rml.vert src/xbox/rml.frag src/xbox/rml_gradient.frag)
-	xsdk_add_xex(lumen TITLE_ID 0x4C4D0001 NAME "Lumen" VERSION 0.4.5.0)
+	xsdk_add_xex(lumen TITLE_ID 0x4C4D0001 NAME "Lumen" VERSION 0.4.6.0)
 	set(DIST ${CMAKE_BINARY_DIR}/dist/Lumen)
 	set(MAIN_BINARY $<TARGET_FILE_DIR:lumen>/lumen.xex)
 	set(MAIN_TARGET lumen)

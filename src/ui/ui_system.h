@@ -108,7 +108,7 @@ bool ui_decode_rgba_limit(const unsigned char* data, size_t bytes, int max_side,
 	std::string& error);
 // RGBA with straight alpha resized to width by height, each pixel the average of those it covers in the source, and
 // premultiplied. For the covers' and the photos' thread: it touches nothing of RmlUi's.
-// An animated GIF or APNG (an animated PNG): every frame as the whole picture (straight RGBA, the canvas's size), as it
+// An animated GIF, APNG (an animated PNG) or WebP: every frame as the whole picture (straight RGBA, the canvas's size), as it
 // is when shown, and how long each stays, in ms.
 struct UiAnimation {
 	Rml::Vector2i size;
@@ -117,7 +117,7 @@ struct UiAnimation {
 	// More frames than max_bytes or max_frames allowed: the ones before are kept.
 	bool truncated = false;
 };
-// 1 when data is a GIF, or a PNG with animation chunks: it may still have only one frame.
+// 1 when data is a GIF, a PNG with animation chunks or a WebP with the animation flag: it may still have only one frame.
 bool ui_is_animated(const unsigned char* data, size_t bytes);
 // Its frames, up to max_frames of them and max_bytes of pixels; false with why in error (not when there's only one frame:
 // UiAnimation then has that one).

@@ -25,6 +25,7 @@ extern "C" {
 #define STBI_NO_STDIO
 #include "stb_image.h"
 #include "src/webp/decode.h"
+#include "src/webp/demux.h"
 
 namespace lumen {
 
@@ -253,8 +254,18 @@ bool ui_decode_rgba_limit(const unsigned char* data, size_t bytes, int max_side,
 			return false;
 		}
 		if (features.has_animation) {
-			error = "an animated WebP isn't supported";
-			return false;
+			// As a still, an animated WebP is its first frame.
+			UiAnimation animation;
+			const uint64_t canvas = (uint64_t)features.width * (uint64_t)features.height;
+			if (features.width > max_side || features.height > max_side || canvas > max_pixels) {
+				error = std::to_string(features.width) + "x" + std::to_string(features.height) + " is bigger than it can show";
+				return false;
+			}
+			if (!ui_decode_animation(data, bytes, canvas * 4, 1, animation, error))
+				return false;
+			rgba = std::move(animation.frames[0]);
+			size = full = animation.size;
+			return true;
 		}
 		width = features.width;
 		height = features.height;
@@ -534,11 +545,73 @@ bool decode_gif(const unsigned char* data, size_t bytes, uint64_t max_bytes, siz
 	return !out.frames.empty();
 }
 
+// An animated WebP: libwebp's animation decoder composites each frame onto the canvas (straight RGBA) as the file says.
+bool decode_webp(const unsigned char* data, size_t bytes, uint64_t max_bytes, size_t max_frames, UiAnimation& out,
+	std::string& error)
+{
+	WebPData webp = { data, bytes };
+	WebPAnimDecoderOptions options;
+	if (!WebPAnimDecoderOptionsInit(&options)) {
+		error = "can't decode the WebP";
+		return false;
+	}
+	options.color_mode = MODE_RGBA;
+	options.use_threads = 0;
+	WebPAnimDecoder* decoder = WebPAnimDecoderNew(&webp, &options);
+	if (!decoder) {
+		error = "not a WebP picture it can read";
+		return false;
+	}
+	WebPAnimInfo info;
+	if (!WebPAnimDecoderGetInfo(decoder, &info)) {
+		error = "can't decode the WebP";
+		WebPAnimDecoderDelete(decoder);
+		return false;
+	}
+	const uint64_t frame_bytes = (uint64_t)info.canvas_width * info.canvas_height * 4;
+	if (info.canvas_width > 16384 || info.canvas_height > 16384 || info.canvas_width * (uint64_t)info.canvas_height > 40000000 ||
+		frame_bytes > max_bytes) {
+		error = std::to_string(info.canvas_width) + "x" + std::to_string(info.canvas_height) + " is bigger than it can show";
+		WebPAnimDecoderDelete(decoder);
+		return false;
+	}
+	out.size = Rml::Vector2i((int)info.canvas_width, (int)info.canvas_height);
+	int previous = 0;
+	while (WebPAnimDecoderHasMoreFrames(decoder)) {
+		uint8_t* pixels = nullptr;
+		int end = 0;
+		if (!WebPAnimDecoderGetNext(decoder, &pixels, &end)) {
+			if (out.frames.empty())
+				error = "can't decode the WebP";
+			else
+				out.truncated = true;
+			break;
+		}
+		if (out.frames.size() >= max_frames || (out.frames.size() + 1) * frame_bytes > max_bytes) {
+			out.truncated = true;
+			break;
+		}
+		out.frames.emplace_back(pixels, pixels + frame_bytes);
+		out.delays.push_back(frame_delay(end - previous));
+		previous = end;
+	}
+	WebPAnimDecoderDelete(decoder);
+	return !out.frames.empty();
+}
+
 } // namespace
+
+// A WebP with the animation flag, in its VP8X header: "RIFF", a size, "WEBP", "VP8X", a size, then the flags.
+static bool webp_animated(const unsigned char* data, size_t bytes)
+{
+	return bytes >= 21 && memcmp(data, "RIFF", 4) == 0 && memcmp(data + 8, "WEBPVP8X", 8) == 0 && (data[20] & 0x02) != 0;
+}
 
 bool ui_is_animated(const unsigned char* data, size_t bytes)
 {
 	if (bytes >= 6 && memcmp(data, "GIF8", 4) == 0)
+		return true;
+	if (webp_animated(data, bytes))
 		return true;
 	if (bytes < 8 || memcmp(data, "\x89PNG\r\n\x1a\n", 8) != 0)
 		return false;
@@ -559,6 +632,8 @@ bool ui_decode_animation(const unsigned char* data, size_t bytes, uint64_t max_b
 	out = UiAnimation();
 	if (bytes >= 4 && memcmp(data, "GIF8", 4) == 0)
 		return decode_gif(data, bytes, max_bytes, max_frames, out, error);
+	if (webp_animated(data, bytes))
+		return decode_webp(data, bytes, max_bytes, max_frames, out, error);
 	return decode_apng(data, bytes, max_bytes, max_frames, out, error);
 }
 

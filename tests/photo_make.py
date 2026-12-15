@@ -7,7 +7,7 @@
   huge.jpg          8000 by 6000, 48 megapixels: over what the viewer takes;
   thumb.jpg         800 by 600, with a 80 by 60 preview of the same four colours in its EXIF, as cameras write one;
   pic.webp, pic.gif the same four colours as a WebP (800 by 600) and a GIF (400 by 300);
-  anim.gif, anim.png  400 by 300, three frames of 480 ms (an animated GIF and an APNG, written as Pillow packs them, as
+  anim.gif, anim.png, anim.webp  400 by 300, three frames of 480 ms (an animated GIF, an APNG and a lossless WebP, written as Pillow packs them, as
                     changes to the last frame): red; then red with a green square (100,100 to 150,150); then all blue;
   empty.jpg         a file with nothing in it; broken.jpg a JPEG's start and then nothing; text.png not a picture.
 Needs Pillow. Prints "ok" when each o<n>.jpg, turned by Pillow as its tag says, is the base picture."""
@@ -77,7 +77,8 @@ frames = [Image.new("RGB", (400, 300), c) for c in ((255, 0, 0), (255, 0, 0), (0
 ImageDraw.Draw(frames[1]).rectangle([100, 100, 149, 149], fill=(0, 255, 0))
 frames[0].save(os.path.join(folder, "anim.gif"), save_all=True, append_images=frames[1:], duration=480, loop=0)
 frames[0].save(os.path.join(folder, "anim.png"), save_all=True, append_images=frames[1:], duration=480, loop=0)
-for name in ("anim.gif", "anim.png"):
+frames[0].save(os.path.join(folder, "anim.webp"), save_all=True, append_images=frames[1:], duration=480, loop=0, lossless=True)
+for name in ("anim.gif", "anim.png", "anim.webp"):
     if Image.open(os.path.join(folder, name)).n_frames != 3:
         good = False
         print(name, "isn't three frames")

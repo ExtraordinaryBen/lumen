@@ -418,7 +418,7 @@ Their licence, as `third_party/dr_libs/LICENSE` has it:
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
-## libwebp 1.5.0, the decoder only (third_party/webp)
+## libwebp 1.5.0, the decoder and demuxer only (third_party/webp)
 
 BSD 3-Clause. Google's patent grant for WebP is in third_party/webp/PATENTS.
 
