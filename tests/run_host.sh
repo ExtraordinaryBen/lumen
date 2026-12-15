@@ -979,29 +979,30 @@ gameshare_netdisc = no
 	touch -d "2020-01-01" "$GSS/games/game7/data/f3"
 	HOST_BASE="$GSS" runlib_base real:8000
 	check "the next start keeps them, working out only a changed game's" has "gameshare: sharing 30 game(s) from 1 folder(s); 1 id(s) worked out, 29 kept from before"
-	rungs real:1500 rb real:300 screen
+	rungs real:300 rb until:"No other console can be seen" screen
 	check "On the network is a category while Game Share runs, saying when no other console can be seen" bash -c "grep -qF '|On the network' '$WORK/out' && grep -qF 'No other console can be seen' '$WORK/out'"
 check "and says all of it, not cut short" has "a firewall may be blocking it (docs/GAMESHARE.md)."
 
-	# The seed serves each chunk 30 ms late, so a download of Big Game lasts long enough to stop.
+	# The seed serves each chunk 120 ms late, so a download of Big Game lasts about 11 s, long enough to stop it however
+	# slow or fast the machine.
 	"$LGSD" --name seed --share "$GS/seed" --udp-port 49890 --tcp-port 49891 --http-port 0 --netdisc-port 0 \
-		--peer 127.0.0.1:49895 --broadcast 127.0.0.1 --throttle-ms 30 >"$GS/seed.log" 2>&1 &
+		--peer 127.0.0.1:49895 --broadcast 127.0.0.1 --throttle-ms 120 >"$GS/seed.log" 2>&1 &
 	LGS_PIDS="$!"
 
-	rungs start pick:"Game Share" real:1500 screen pick:"Consoles on the network" real:800 screen b pick:"Games on the network" real:800 screen
+	rungs start pick:"Game Share" until:"beside" screen pick:"Consoles on the network" until:"2 games" screen b pick:"Games on the network" until:"Big Game" screen
 	check "Game Share's page has the plugin's pages and this console's name" bash -c "grep -qE '^\\|  Games on the network' '$WORK/out' && grep -qE '^\\|  My shared games' '$WORK/out' && grep -qE '^\\|  Name +beside' '$WORK/out'"
 	check "Consoles on the network lists the other console" bash -c "grep -qE '^\\|> seed +127.0.0.1 · 2 games' '$WORK/out'"
 	check "the network's games, by title, with their sizes and consoles" bash -c "grep -qE 'Big Game +22.9 MB · 1 console' '$WORK/out' && grep -qE 'Small Game +2.9 MB · 1 console' '$WORK/out'"
 	check "the other console sees this one, and sees it go" bash -c "grep -qF 'peer beside' '$GS/seed.log' && grep -qF 'peer beside left' '$GS/seed.log'"
 
-	rungs start pick:"Game Share" real:1500 pick:"Games on the network" real:800 a a real:1200 screen down down down down a real:800 screen
+	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Big Game" a a until:"Downloading: " real:1500 screen down down down down a until:"Download stopped" real:300 screen
 	check "a download shows its progress" bash -c "grep -qE 'Downloading: [0-9]+% +[0-9.]+ [KM]B of 22.9 MB' '$WORK/out' && grep -qE 'Consoles sending +1$' '$WORK/out'"
 	check "Stop download stops it" has "notify: Download stopped"
 	check "and deletes what had come" bash -c "! ls -A '$GS/share' | grep -q ."
 
 	# The download on the main screen: its row on the games, with its progress, which A opens as the Download page,
 	# where Stop download stops it.
-	rungs start pick:"Game Share" real:1500 pick:"Games on the network" real:800 a a real:1500 b b b b real:1000 screen a real:600 screen down down down down down a real:800 screen
+	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Big Game" a a until:"Downloading:" b b b b until:"% · " screen a until:"All games > Download" real:300 screen down down down down down a until:"Download stopped" real:300 screen
 	check "a download is on the games while it runs, with its progress" bash -c "grep -qE '^\|> Big Game +([0-9]+% · [0-9.]+ [KMG]?B of [0-9.]+ [MG]B|Looking for consoles)' '$WORK/out'"
 	check "A on it opens the Download page" bash -c "grep -qF 'All games > Download' '$WORK/out' && grep -qE 'Consoles sending +[0-9]' '$WORK/out' && grep -qF 'Stop download' '$WORK/out'"
 	check "where Stop download stops it, deleting what had come" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && grep -qF 'gameshare: download cancelled' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
@@ -1009,14 +1010,14 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 
 	# The games on the network, a category of the games while Game Share runs (RB, after every kind): each with its
 	# size, kind and consoles; A opens its page, where Download to this console starts it; stopped on the Download page.
-	rungs real:1500 rb real:300 screen a real:300 screen
+	rungs real:300 rb until:"Big Game" screen a until:"Consoles sharing it" screen
 	check "On the network lists the other consoles' games" bash -c "grep -qF '|On the network' '$WORK/out' && grep -qE '^\|> Big Game +23 MB · Folder game · 1 console' '$WORK/out' && grep -qE 'Small Game +3 MB · Folder game · 1 console' '$WORK/out'"
 	check "A opens a game's page, which offers it with the space there is" bash -c "grep -qF 'On the network > Big Game' '$WORK/out' && grep -qE 'Consoles sharing it +1' '$WORK/out' && grep -qE '^\|> Download to this console +[0-9.]+ [MG]B free' '$WORK/out'"
-	rungs real:1500 rb real:300 a real:300 a real:1000 screen a real:300 down down down down down a real:800
+	rungs real:300 rb until:"Big Game" a until:"Download to this console" a until:"Downloading Big Game" real:500 screen a until:"On the network > Download" real:300 down down down down down a until:"Download stopped" real:300
 	check "Download to this console starts it, on the games first" bash -c "grep -qF 'notify: Downloading Big Game' '$WORK/out' && grep -qE '^\|> Big Game +([0-9]+% · |Looking)' '$WORK/out'"
 	check "and the Download page stops it" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
 	# Asked for during a download, a game waits its turn: Download next on its page, listed on the Download page,
-	# where A takes it out of the queue. The seed 120 ms a chunk for these, so a download lasts long enough.
+	# where A takes it out of the queue.
 	gs_seed() {
 		kill $LGS_PIDS 2>/dev/null
 		wait $LGS_PIDS 2>/dev/null
@@ -1025,7 +1026,7 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 		LGS_PIDS="$!"
 	}
 	gs_seed 120
-	rungs real:1500 rb real:300 a real:300 a real:300 down a real:300 screen a real:500 screen up a real:300 screen down down down down down down a real:500 screen a real:800
+	rungs real:300 rb until:"Big Game" a until:"Download to this console" a until:"Downloading Big Game" down a until:"Download next" screen a until:"1 more waiting" until:"waiting to download" screen up a until:"Next: Small Game" screen down down down down down down a until:"taken out of the queue" until-not:"Next: Small Game" screen a until:"Download stopped" real:300
 	check "a game asked for during a download is offered to download next" bash -c "grep -qE '^\|> Download next +after Big Game' '$WORK/out'"
 	check "and waits its turn" bash -c "grep -qF 'notify: Small Game waits its turn: 1 ahead of it' '$WORK/out' && grep -qF 'gameshare: queued Small Game, 1 waiting' '$WORK/out'"
 	check "On the network says so, and the download's row how many wait" bash -c "grep -qE 'Small Game +3 MB · waiting to download' '$WORK/out' && grep -qE 'Big Game +.*· 1 more waiting' '$WORK/out'"
@@ -1034,22 +1035,22 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 	check "and Stop download stops the download" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
 	# The same through the gameshare plugin's pages: Download next, and the Download page listing it, where A takes it
 	# out of the queue.
-	rungs start pick:"Game Share" real:1500 pick:"Games on the network" real:800 a a real:1200 b real:300 down a real:300 screen a real:800 screen up a real:1200 screen down down down down down a real:1300 screen a real:800
+	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Big Game" a a until:"Downloading" b until:"Small Game" down a until:"Download next" screen a until:"waits its turn" until:"waiting to download" screen up a until:"Next: Small Game" screen down down down down down a until:"taken out of the queue" until-not:"Next: Small Game" screen a until:"Download stopped" real:300
 	check "the plugin offers a game to download next during a download" bash -c "grep -qE '^\|> Download next +after the download running' '$WORK/out' && grep -qF 'notify: Small Game waits its turn: 1 ahead of it' '$WORK/out'"
 	check "its Games on the network says it's waiting" bash -c "grep -qE 'Small Game +2.9 MB · waiting to download' '$WORK/out'"
 	check "and its Download page lists it next, where A takes it out" bash -c "grep -qE 'Next: Small Game +2.9 MB · A takes it out' '$WORK/out' && grep -qF 'notify: Small Game taken out of the queue' '$WORK/out'"
 	check "and Stop download stops the download, nothing left to start" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && ! grep -qF 'found \"Small Game\"' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
 	# A download Lumen's end stops (a game started, or Lumen restarted) carries on when Lumen starts again, from where
 	# it got to: lumen.db keeps the downloads still to do, and a note beside the partial folder what had come.
-	rungs real:1500 rb real:300 a real:300 a real:2500
+	rungs real:300 rb until:"Big Game" a until:"Download to this console" a until:"Downloading Big Game" real:2500
 	check "Lumen's end stops a download, noting where it got to" bash -c "grep -qE 'gameshare: download stopped at [1-9][0-9]* of 92 chunks' '$WORK/out' && [ -f '$GS/share/.$BIG.progress' ]"
 	check "and lumen.db keeps it, to carry on with" bash -c "[ \$(python3 -c \"import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from downloads').fetchone()[0])\" '$GS/lumen.db') -eq 1 ]"
-	rungs real:2500 screen a real:600 down down down down down a real:800
+	rungs real:4000 screen a until:"All games > Download" real:300 down down down down down a until:"Download stopped" real:300
 	check "the next start carries on with it" bash -c "grep -qF 'gameshare: carrying on with 1 download' '$WORK/out' && grep -qE 'gameshare: carrying on: [1-9][0-9]* of 92 chunks had come before' '$WORK/out'"
 	check "on the games at once" bash -c "grep -qE '^\|> Big Game +([0-9]+% · |Looking for consoles)' '$WORK/out'"
 	check "and stopped, it's gone from lumen.db and its folder with its note" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && ! ls -A '$GS/share' | grep -q . && [ \$(python3 -c \"import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from downloads').fetchone()[0])\" '$GS/lumen.db') -eq 0 ]"
 	# Game Share's name and where its downloads go, set on its page while it's on.
-	rungs start pick:"Game Share" real:300 screen pick:Name type:"Den 360" real:1500 screen
+	rungs start pick:"Game Share" real:300 screen pick:Name type:"Den 360" until:"Den 360" real:500 screen
 	check "Game Share's page has its name and where it downloads to, while it's on" bash -c "grep -qE 'Name +beside' '$WORK/out' && grep -qE 'Downloads to +$GS/share' '$WORK/out'"
 	check "a name typed is saved and shared at once" bash -c "grep -qx 'gameshare_name = Den 360' '$GS/lumen.ini' && grep -qF 'notify: Game Share'\''s name: Den 360' '$WORK/out' && grep -qF 'gameshare: sharing 1 game folder(s) as Den 360' '$WORK/out' && grep -qE '^\\|> Name +Den 360' '$WORK/out'"
 	rungs start pick:"Game Share" pick:"Downloads to" real:300 screen a real:1500
@@ -1057,41 +1058,41 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 	check "choosing one saves it and shares from it at once" bash -c "grep -qx 'gameshare_folder =' '$GS/lumen.ini' && grep -qF 'notify: Game Share downloads to the first game folder' '$WORK/out' && grep -qF 'gameshare: sharing 1 game folder(s) as Den 360; downloads to $GS/elsewhere' '$WORK/out'"
 	gs_ini "$GS/elsewhere" on >"$GS/lumen.ini"
 	gs_seed 30
-	rungs --lua "lumen.after(1500, function() for _, g in ipairs(lumen.network()) do lumen.log('net', g.name, g.kind, g.size, g.consoles, tostring(g.gone)) end end)" real:2000
+	rungs --lua "lumen.after(4000, function() for _, g in ipairs(lumen.network()) do lumen.log('net', g.name, g.kind, g.size, g.consoles, tostring(g.gone)) end end)" real:4500
 	check "lumen.network() lists them for plugins" bash -c "grep -qF 'net Big Game folder 24000000 1 false' '$WORK/out' && grep -qF 'net Small Game folder' '$WORK/out'"
 	# A download started on On the network into a game folder: the games scanned again as it finishes, and it's on them.
 	gs_ini "$GS/share" on >"$GS/lumen.ini"
-	rungs real:1500 rb real:300 down a real:300 a real:4000 lb real:300 screen
+	rungs real:300 rb until:"Big Game" down a real:300 a until:"Small Game downloaded" real:300 lb real:300 screen
 	check "a finished download is scanned in at once, however it was started" bash -c "grep -qF 'library: rescanned after a download' '$WORK/out' && grep -qF 'notify: Small Game downloaded' '$WORK/out' && ! grep -qF 'Small Game downloaded: add' '$WORK/out'"
 	check "and it's on the games" last_screen_has "Small Game"
 	rm -rf "$GS/share/Small Game"
 	gs_ini "$GS/elsewhere" on >"$GS/lumen.ini"
 
-	rungs start pick:"Game Share" real:1500 pick:"Games on the network" real:800 a a real:7000
+	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Big Game" a a until:"Big Game downloaded" real:300
 	check "a finished download is told, with where to add its folder when Lumen doesn't scan it" \
 		has "notify: Big Game downloaded: add $GS/share in Menu > Games > Game folders to see it"
 	check "and is the seed's game, byte for byte" cmp -s "$GS/seed/Big Game/default.xex" "$GS/share/Big Game/default.xex"
 
 	gs_ini "$GS/share" on >"$GS/lumen.ini"
-	rungs start pick:"Game Share" real:1500 screen pick:"Games on the network" real:800 screen a a real:3000 b b b b screen
+	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Small Game" screen a a until:"Small Game downloaded" real:300 b b b b screen
 	check "games this console has aren't offered" bash -c "! grep -qE 'Big Game +22.9 MB' '$WORK/out'"
 	check "a download into a game folder is in the library at once" bash -c "grep -qF 'notify: Small Game downloaded' '$WORK/out' && grep -qF 'library: rescanned after a download' '$WORK/out'"
 	check "and on the games" last_screen_has "Small Game"
 	check "every file of it" bash -c "diff -r '$GS/seed/Small Game' '$GS/share/Small Game' >/dev/null"
 
-	rungs start pick:"Game Share" real:1500 pick:"My shared games" real:800 screen
+	rungs start pick:"Game Share" real:300 pick:"My shared games" until:"Small Game" screen
 	check "My shared games lists what this console shares" bash -c "grep -qE 'Small Game +2.9 MB · 2 files' '$WORK/out'"
 
 	# Every game folder is shared as the library finds it: the packages' folder too, each package by its header's name.
 	gs_ini "$G" on >"$GS/lumen.ini"
-	rungs start pick:"Game Share" real:1500 pick:"My shared games" real:800 screen
+	rungs start pick:"Game Share" real:300 pick:"My shared games" until:"Alpha Demand" screen
 	check "every game folder is shared, each game by its name in the games list" bash -c "grep -qF 'gameshare: sharing 7 game(s) from 2 folder(s)' '$WORK/out' && grep -qE '^\|.*Alpha Demand ' '$WORK/out' && grep -qE '^\|.*Original Box ' '$WORK/out' && grep -qE '^\|.*Café Arcade ' '$WORK/out' && grep -qE '^\|.*Plain Xex ' '$WORK/out' && grep -qE '^\|.*Small Game ' '$WORK/out'"
 	check "a two-disc game is one, both discs in its folder" bash -c "[ \$(grep -cE '^\|.*Two Discs ' '$WORK/out') = 1 ]"
 	gs_ini "$GS/share" on >"$GS/lumen.ini"
 
 	# Net Disc, while Lumen runs: the shared folder's ISOs to consoles' virtual disc drives, over NetISO's protocol.
 	head -c 1048576 /dev/urandom >"$GS/share/Disc Game.iso"
-	rungs --lua "lumen.after(1500, function() lumen.spawn(function()
+	rungs --lua "lumen.after(3000, function() lumen.spawn(function()
 	local socket = require('socket')
 	local tcp = socket.tcp()
 	tcp:settimeout(2)
@@ -1103,7 +1104,7 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 	local name = (tcp:receive(64) or ''):gsub('%z+$', '')
 	lumen.log('netdisc', ok and 'connected', pong, name)
 	tcp:close()
-end) end)" real:3000
+end) end)" real:6000
 	check "Net Disc serves the shared folder's ISOs while Lumen runs" bash -c "grep -qF 'gameshare: net disc: serving 1 ISO(s) on tcp 49898' '$WORK/out' && grep -qF 'netdisc connected ISVRokOK Disc Game.iso' '$WORK/out'"
 	rm -f "$GS/share/Disc Game.iso"
 
@@ -1118,15 +1119,23 @@ end) end)" real:3000
 		--http-port 0 --netdisc-port 0 --peer 127.0.0.1:49875 --broadcast 127.0.0.1 >"$WORK/taker.log" 2>&1 &
 	TAKER=$!
 	LGS_PIDS="$LGS_PIDS $TAKER"
-	runpkg real:4000
+	runpkg real:8000
 	kill "$TAKER" 2>/dev/null
 	cp "$WORK/pkg.ini" "$PKG/lumen.ini"
 	check "another console takes a cover from Lumen's covers folder" bash -c "cmp -s '$PKG_COVER' '$WORK/taker/covers/$(basename "$PKG_COVER")' && grep -qF 'cover 58410001 from another console' '$WORK/taker.log'"
 
 	# A game started during a download: refused once, as it stops the download, then started, the node stopped first.
 	rm -rf "$GS/share/Big Game"
+	gs_seed 120
 	rungs --lua "lumen.spawn(function()
-	lumen.sleep(1500)
+	for _ = 1, 100 do
+		local seen = false
+		for _, g in ipairs(lumen.network()) do
+			if g.name == 'Big Game' then seen = true end
+		end
+		if seen then break end
+		lumen.sleep(200)
+	end
 	local node = lumen.gameshare()
 	local response = lumen.http(node.api .. '/api/download/start', { method = 'POST', body = 'id=$BIG' })
 	lumen.log('start', response and response.status)
@@ -1134,7 +1143,7 @@ end) end)" real:3000
 	local game = '$GS/share/Small Game/default.xex'
 	lumen.log('first', lumen.launch(game))
 	lumen.log('second', lumen.launch(game))
-end)" real:3000
+end)" real:30000
 	check "a game started during a download asks to be started again" has "first nil a download is running. Start it again to pause it until you're back in Lumen"
 	check "and is, the node stopped first" bash -c "grep -qF 'second true' '$WORK/out' && grep -n 'gameshare: stopped\|launched:' '$WORK/out' | head -1 | grep -q 'gameshare: stopped'"
 

@@ -68,23 +68,33 @@ void frame(uint32_t buttons)
 	}
 }
 
-void print_screen()
+// The top page as text, with the notifications showing: what the "screen" step prints.
+std::string screen_text()
 {
 	const lm_page* page = lm_app_top(&app);
-	printf("+----\n|");
+	std::string text = "+----\n|";
 	for (size_t i = 0; i < app.depth; i++)
-		printf("%s%s", i ? " > " : "", app.stack[i]->title);
+		text += std::string(i ? " > " : "") + app.stack[i]->title;
 	if (page->kind == LM_PAGE_GAMES && app.covers)
-		printf(" [covers]");
-	printf("\n");
-	for (size_t i = 0; i < page->count; i++)
-		printf("|%s %-40s %s\n", i == page->selected ? ">" : " ", page->items[i].label, page->items[i].detail);
+		text += " [covers]";
+	text += "\n";
+	char line[1024];
+	for (size_t i = 0; i < page->count; i++) {
+		snprintf(line, sizeof line, "|%s %-40s %s\n", i == page->selected ? ">" : " ", page->items[i].label,
+			page->items[i].detail);
+		text += line;
+	}
 	if (page->count == 0)
-		printf("|  %s\n", page->empty);
+		text += std::string("|  ") + page->empty + "\n";
 	for (const lm_toast& toast : app.toasts)
 		if (toast.until_ms > app.now_ms)
-			printf("|* %s\n", toast.text);
-	printf("+\n");
+			text += std::string("|* ") + toast.text + "\n";
+	return text + "+\n";
+}
+
+void print_screen()
+{
+	fputs(screen_text().c_str(), stdout);
 }
 
 uint32_t button_of(const char* name)
@@ -166,6 +176,22 @@ int main(int argc, char** argv)
 				std::this_thread::sleep_for(std::chrono::milliseconds(FRAME_MS));
 				frame(0);
 			}
+		} else if (strncmp(step, "until:", 6) == 0 || strncmp(step, "until-not:", 10) == 0) {
+			// Real time passing until the screen has this text, or until it hasn't (up to 30 s), for what the network
+			// does in its own time: a test waits for the thing rather than guessing how long it takes.
+			const bool gone = step[5] == '-';
+			const char* text = strchr(step, ':') + 1;
+			const auto start = std::chrono::steady_clock::now();
+			const auto limit = std::chrono::seconds(30);
+			auto done = [&] { return (screen_text().find(text) == std::string::npos) == gone; };
+			bool finished = done();
+			while (!finished && std::chrono::steady_clock::now() - start < limit && !host_exited && !host_launched[0]) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(FRAME_MS));
+				frame(0);
+				finished = done();
+			}
+			if (!finished)
+				printf("%s: \"%s\" not %s in 30 s\n", gone ? "until-not" : "until", text, gone ? "gone" : "seen");
 		} else if (strncmp(step, "shot:", 5) == 0) {
 			if (!ui)
 				continue;

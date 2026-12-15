@@ -265,7 +265,8 @@ mkdir -p plugins/my_plugin && cp ~/my_plugin/main.lua plugins/my_plugin/
 ```
 
 Steps are `up down left right a b x y lb rb start back`, `wait:<ms>` (time passing, simulated), `real:<ms>` (time
-passing by the clock, for the network), `screen` (the top page as text, with notifications), and `shot:<file.png>`
+passing by the clock, for the network), `until:<text>` and `until-not:<text>` (by the clock until the screen has that
+text, or no longer has it, up to 30 s: what the tests wait with for the network), `screen` (the top page as text, with notifications), and `shot:<file.png>`
 (the screen as it would look). Its log, with your plugin's `lumen.log` lines, goes to the terminal. `--lua "<code>"`
 runs a line of Lua first, for poking at the API:
 
