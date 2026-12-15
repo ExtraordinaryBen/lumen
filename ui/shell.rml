@@ -40,7 +40,8 @@
 
 	<!-- The photo viewer (src/ui/shell.cpp's ShowPhoto): the picture, a message when there isn't one, and its caption. -->
 	<div id="photo">
-		<div id="photo-view"></div>
+		<div id="photo-view" class="photo-layer"></div>
+		<div id="photo-view2" class="photo-layer"></div>
 		<div id="photo-message"></div>
 		<div id="photo-caption"></div>
 	</div>

@@ -9,6 +9,7 @@
   pic.webp, pic.gif the same four colours as a WebP (800 by 600) and a GIF (400 by 300);
   anim.gif, anim.png, anim.webp  400 by 300, three frames of 480 ms (an animated GIF, an APNG and a lossless WebP, written as Pillow packs them, as
                     changes to the last frame): red; then red with a green square (100,100 to 150,150); then all blue;
+  s1.png, s2.png, s3.png  all red, all green (800 by 600) and all blue (300 by 600), for the slideshow;
   empty.jpg         a file with nothing in it; broken.jpg a JPEG's start and then nothing; text.png not a picture.
 Needs Pillow. Prints "ok" when each o<n>.jpg, turned by Pillow as its tag says, is the base picture."""
 import io
@@ -82,6 +83,10 @@ for name in ("anim.gif", "anim.png", "anim.webp"):
     if Image.open(os.path.join(folder, name)).n_frames != 3:
         good = False
         print(name, "isn't three frames")
+# The slideshow's: a red, a green and a blue picture, the whole of each.
+# (the blue one narrow and tall, so the one before it shows beside it while they cross)
+for n, colour, size in ((1, (255, 0, 0), (800, 600)), (2, (0, 255, 0), (800, 600)), (3, (0, 0, 255), (300, 600))):
+    Image.new("RGB", size, colour).save(os.path.join(folder, "s%d.png" % n))
 open(os.path.join(folder, "empty.jpg"), "wb").close()
 with open(os.path.join(folder, "broken.jpg"), "wb") as f:
     f.write(open(os.path.join(folder, "o1.jpg"), "rb").read()[:300])

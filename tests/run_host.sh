@@ -1516,6 +1516,26 @@ for name in anim.gif anim.png anim.webp; do
 done
 check "a still GIF is one frame, as before" bash -c "! grep -q 'pic.gif: .*animation' '$WORK/out'"
 
+# The slideshow: Y starts it, a picture each interval (5 s unless set) crossfaded in over the last, X changes the interval,
+# B stops it. Red, green and blue pictures, outside the photo folders, opened from Files. Colours as "pixel" prints them: AARRGGBB.
+mkdir -p "$PH/show"
+cp "$PHP"/s?.png "$PH/show/"
+chan() { local v; v=$(grep '^pixel 640' "$WORK/out" | sed -n "${1}p" | sed 's/.*= //'); case $2 in r) echo $((16#${v:2:2}));; g) echo $((16#${v:4:2}));; b) echo $((16#${v:6:2}));; esac; }
+runph start pick:Files pick:"$PH" pick:show pick:s1.png real:700 pixel:1,1 y pixel:1,1 wait:5000 pixel:1,1 wait:300 pixel:640,300 wait:700 pixel:640,300 wait:4250 pixel:640,300 wait:1150 pixel:640,300 pixel:100,300
+check "Y starts a slideshow, and the log says so" bash -c "grep -qF 'photos: slideshow on, 5 s a picture' '$WORK/out' && grep -qE 's2.png, 2 of 3' '$WORK/out' && grep -qE 's3.png, 3 of 3' '$WORK/out'"
+check "the next picture fades in over the last: partway, both colours show" bash -c "[ $(chan 1 r) -gt 40 ] && [ $(chan 1 r) -lt 215 ] && [ $(chan 1 g) -gt 40 ] && [ $(chan 1 g) -lt 215 ]"
+check "and when it's done, only the new one shows" bash -c "[ $(chan 2 g) -gt 235 ] && [ $(chan 2 r) -lt 20 ] && [ $(chan 2 b) -lt 20 ]"
+check "the one after fades from green to blue, and ends blue" bash -c "[ $(chan 3 g) -gt 40 ] && [ $(chan 3 b) -gt 40 ] && [ $(chan 4 b) -gt 235 ] && [ $(chan 4 g) -lt 20 ]"
+check "a narrower picture leaves nothing of the one before it beside it when done" bash -c "g=\$(grep '^pixel 100' '$WORK/out' | tail -1 | sed 's/.*= //'); [ \$((16#\${g:4:2})) -lt 20 ]"
+check "the slideshow leaves nothing behind" bash -c "! grep -qE 'runtime error:|AddressSanitizer|LeakSanitizer' '$WORK/out'"
+runph start pick:Files pick:"$PH" pick:show pick:s1.png real:700 pixel:1,1 y pixel:1,1 wait:16000 pixel:1,1
+check "a slideshow goes round at the end" has "s1.png, 1 of 3"
+runph start pick:Files pick:"$PH" pick:show pick:s1.png real:700 pixel:1,1 x pixel:1,1 y pixel:1,1 wait:7000 pixel:1,1 b pixel:1,1 wait:12000 pixel:1,1 screen
+check "X changes the interval, 10 s, and says so" has "Slideshow: 10 s a picture"
+check "the interval is saved in lumen.ini" bash -c "grep -qx 'photo_interval = 10' '$PH/lumen.ini'"
+check "at 10 s a picture hasn't changed by 7, and B then stops it, for good" bash -c "grep -qF 'photos: slideshow off' '$WORK/out' && ! grep -qE 's[23].png, [23] of 3' '$WORK/out'"
+rm -f "$PH/lumen.ini"
+
 # A picture with a preview in its EXIF shows it at once, until the picture itself is made.
 runph start pick:Photos pick:thumb.jpg pixel:1,1 real:1500 pixel:1,1
 check "a JPEG's EXIF preview is made first, then the picture" bash -c "grep -qE 'thumb.jpg: preview 80x60 from its EXIF' '$WORK/out' && grep -qE 'thumb.jpg: 800x600 shown at 800x600' '$WORK/out'"

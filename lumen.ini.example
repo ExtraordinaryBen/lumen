@@ -17,6 +17,8 @@ scan = hdd:\Content\0000000000000000
 # Folders to look for pictures in, one per line (Menu > Photos): JPEG, PNG, GIF, WebP, BMP and TGA, in them and the folders in them.
 # With no photos lines, Lumen looks in its own photos folder, hdd:\Photos, usb0:\Photos and usb1:\Photos; "photos =" alone means none.
 # photos = hdd:\Photos
+# The photo viewer's slideshow (Y), seconds a picture: 3, 5, 10 or 30. X in the viewer changes it.
+# photo_interval = 5
 
 # The Menu's pages change these (Games, Game Share, Settings), and add them when they aren't here.
 # How the games page starts: list or covers (Y switches).

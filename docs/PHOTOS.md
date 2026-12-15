@@ -56,7 +56,16 @@ short and the log says so. Each frame is its own texture, made as it's shown. Th
 An animated WebP is read by libwebp's animation decoder (its demux library), which composites each frame onto the canvas;
 as a still, say to a cover or a plugin, it is its first frame.
 
-Not yet, from the plan: the Photo folders page, the gallery, the slideshow, zoom and pan.
+**Slideshow.** Y starts it from the open picture: every interval (3, 5, 10 or 30 seconds, 5 unless X has changed it and
+lumen.ini has `photo_interval`) the next picture in the folder fades in over the last, round at the end, until Y or B
+stops it (B stops it first, a second B leaves). The caption stays away unless A brings it; left and right still change
+picture, and restart the interval. The interval counts from when a picture is on the screen, and it waits for the next
+to be made (the whole folder is being made ahead already), so a slow USB read never shows a blank. A change of picture by
+hand fades too, in 0.2 s; in a slideshow, 0.6. The shell holds two picture layers (`photo-view`, `photo-view2`): the new
+one, on top, goes from clear to opaque with RmlUi's opacity transition, and the old one's texture is let go when it ends.
+The music goes on.
+
+Not yet, from the plan: the Photo folders page, the gallery, zoom and pan.
 
 The aim: look at pictures on the console, from a photo folder as a gallery of thumbnails and one at a time full screen,
 with a slideshow.
@@ -85,8 +94,9 @@ with a slideshow.
 | LT, RT | scroll by how far down, as lists do (docs/UI.md) | zoom out, in, by how far down |
 | Right stick | | pan when zoomed (**new**: only the buttons, the left stick and the triggers are read today) |
 | A | open | show or hide the caption |
-| Y | actions: slideshow, details | actions: slideshow, rotate, details, reset the zoom |
-| B | back | back |
+| X | | the slideshow's interval: 3, 5, 10, 30 s (**built**) |
+| Y | actions: slideshow, details | the slideshow, started or stopped (**built**); later actions: rotate, details, reset the zoom |
+| B | back | stops the slideshow, then back |
 
 **Slideshow:** a crossfade, with an interval of 3, 5, 10 or 30 seconds; the music keeps playing. B stops it.
 

@@ -404,6 +404,8 @@ static void read_config(lm_app *app)
 			lm_music_add_root(app, value);
 		} else if (strcmp(key, "photos") == 0) {
 			lm_photos_add_root(app, value);
+		} else if (strcmp(key, "photo_interval") == 0) {
+			lm_photos_set_interval(app, value);
 		} else if (strcmp(key, "scan") == 0) {
 			app->scan_set = 1;
 			if (*value && lm_library_add_root(&app->library, value) != 0)

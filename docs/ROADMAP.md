@@ -63,7 +63,7 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
      for copying games, covers and music, on or off in Menu > Settings with its address, user and password.
    - Done on a PC, console run pending: photos, stage 1 (docs/PHOTOS.md): Menu > Photos lists the pictures in the photo
      folders, and a full-screen viewer (also from A on a picture in Files) turns each upright by its EXIF orientation,
-     with a caption; `lumen.exif` for plugins. Planned next: the gallery of thumbnails, then a slideshow with zoom.
+     with a caption; a slideshow (Y) with a crossfade; `lumen.exif` for plugins. Planned next: the gallery of thumbnails, then zoom.
    - Later: categories of folders, such as emulators, each with folders of its own, as `[<category>]` sections of
      `lumen.ini`; original Xbox games as folders with a `default.xbe`.
 4. **Plugin system, part 2.** Native plugins: `.xex` DLLs loaded with `XexLoadImage`, exporting one versioned table of

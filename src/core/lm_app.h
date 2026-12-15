@@ -18,7 +18,7 @@
  * and those it leads to); and the Lua plugins (lm_lua.c), whose pages sit on the same stack. The platform calls lm_app_frame
  * once a frame with that frame's buttons; the UI (src/ui/shell.cpp) shows the stack's top page as it is then. */
 
-#define LM_VERSION "0.4.6"
+#define LM_VERSION "0.4.7"
 
 enum {
 	LM_LABEL_BYTES = 128,
@@ -308,6 +308,8 @@ typedef struct lm_app {
 	char photo_roots[LM_MAX_PHOTO_ROOTS][LM_PATH_BYTES];
 	size_t photo_root_count;
 	int photos_set;
+	/* The slideshow's seconds a picture, 3, 5, 10 or 30 (lumen.ini's photo_interval); 0 until set, which is 5. */
+	int photo_interval;
 	struct lm_photos *photos;
 	/* Music (lm_music.c): the music folders, lumen.ini's music lines or the defaults, and the albums and player. */
 	char music_roots[LM_MAX_MUSIC_ROOTS][LM_PATH_BYTES];

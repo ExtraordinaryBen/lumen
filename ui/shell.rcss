@@ -167,22 +167,34 @@ body.photo #photo {
 	display: block;
 }
 
-#photo-view {
+/* Two layers, so one picture can fade in over another (the shell sets the transition's time): a layer shows when it is
+   "on", the one fading in is "top", over the other. */
+.photo-layer {
 	position: absolute;
 	left: 0;
 	top: 0;
 	width: 100%;
 	height: 100%;
-	opacity: 1;
+	opacity: 0;
 	transition: opacity 0.15s linear-in-out;
+	z-index: 1;
+}
+
+.photo-layer.on {
+	opacity: 1;
+}
+
+.photo-layer.top {
+	z-index: 2;
 }
 
 /* The picture before, dimmed while the next is made. */
-#photo-view.loading {
+.photo-layer.on.loading {
 	opacity: 0.35;
 }
 
 #photo-message {
+	z-index: 3;
 	position: absolute;
 	left: 0;
 	top: 50%;
@@ -194,6 +206,7 @@ body.photo #photo {
 }
 
 #photo-caption {
+	z-index: 3;
 	position: absolute;
 	left: 0;
 	bottom: 0;

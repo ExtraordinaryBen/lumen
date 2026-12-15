@@ -28,8 +28,14 @@ void lm_photos_view_file(struct lm_app *app, const char *path);
 /* An item of the Photos page chosen: 1 when it was one of its. */
 int lm_photos_activate(struct lm_app *app, struct lm_page *page, const struct lm_item *item);
 /* A button in the viewer (lm_input bits): left and LB the picture before, right and RB the next, A the caption shown or
- * put away. 1 when it took it. */
+ * put away, Y the slideshow started or stopped, X its interval changed (3, 5, 10 or 30 seconds a picture), B stopping the
+ * slideshow when one is on. 1 when it took it. */
 int lm_photos_press(struct lm_app *app, struct lm_page *page, unsigned pressed);
+/* lumen.ini's photo_interval: the slideshow's seconds a picture, 3, 5, 10 or 30. */
+void lm_photos_set_interval(struct lm_app *app, const char *value);
+/* The slideshow goes on to the next picture, round at the end, with the caption away. For the shell, when the interval is
+ * up and that picture is made. */
+void lm_photos_advance(struct lm_app *app);
 void lm_photos_free(struct lm_app *app);
 /* A picture's size as text, "812 KB" or "4.2 MB": lm_size_text counts in whole megabytes, too coarse for most pictures. */
 void lm_photos_size_text(uint64_t bytes, char *out, size_t out_bytes);
@@ -43,6 +49,9 @@ typedef struct lm_photos_view {
 	size_t index;
 	size_t count;
 	int caption;
+	/* The slideshow is on, and its interval in ms. */
+	int slideshow;
+	uint32_t interval_ms;
 	uint32_t version;
 } lm_photos_view;
 int lm_photos_view_get(struct lm_app *app, lm_photos_view *view);

@@ -189,6 +189,16 @@ struct Shell::State {
 	// last asked about, and what the caption said.
 	bool photo_active = false;
 	Rml::String photo_src;
+	// The pictures cross-fade between two layers: the one in front shows photo_src, and while one fades in over the other
+	// that one's picture is photo_under_src. photo_fade: 0 none, 1 begun (the fade-in is set going next frame), 2 going.
+	int photo_front = 0;
+	Rml::String photo_under_src;
+	int photo_fade = 0;
+	uint64_t photo_fade_start = 0;
+	uint32_t photo_fade_ms = 0;
+	// When the picture open began to show, for the slideshow's interval, and whether it was going at the last look.
+	uint64_t photo_shown_ms = 0;
+	bool photo_sliding = false;
 	std::string photo_shown;
 	uint32_t photo_version = UINT32_MAX;
 	// Where the viewer was at its last change and the way it's going (1 or -1), for which pictures to make ahead.
@@ -886,6 +896,53 @@ struct Shell::State {
 		}
 	}
 
+	// One of the viewer's two layers, 0 or 1.
+	Rml::Element* PhotoLayer(int i) { return Get(i ? "photo-view2" : "photo-view"); }
+
+	// A fade ended: the picture beneath is put away, its memory given back.
+	void FinishPhotoFade()
+	{
+		if (photo_fade == 0)
+			return;
+		if (Rml::Element* under = PhotoLayer(1 - photo_front)) {
+			under->RemoveProperty("decorator");
+			under->SetClass("on", false);
+			under->SetClass("top", false);
+			under->RemoveProperty("transition");
+		}
+		if (Rml::Element* front = PhotoLayer(photo_front))
+			front->SetClass("top", false);
+		if (!photo_under_src.empty())
+			Rml::ReleaseTexture(PageFile(photo_under_src));
+		photo_under_src.clear();
+		photo_fade = 0;
+	}
+
+	// The next picture goes on the layer behind, over the one shown, and is faded in over ms (from the next frame, so the
+	// layer has been drawn clear first).
+	void StartPhotoFade(const Rml::String& src, uint32_t ms)
+	{
+		FinishPhotoFade();
+		Rml::Element* from = PhotoLayer(photo_front);
+		Rml::Element* to = PhotoLayer(1 - photo_front);
+		if (!from || !to)
+			return;
+		photo_under_src = photo_src;
+		photo_src = src;
+		photo_front = 1 - photo_front;
+		// The one beneath holds until the new is half in, then fades out as the rest comes: a smaller or differently shaped
+		// picture would otherwise leave the old one's edges to go all at once at the end.
+		from->SetProperty("transition",
+			"opacity " + std::to_string(ms / 2000.0f) + "s linear-in-out " + std::to_string(ms / 2000.0f) + "s");
+		from->SetClass("loading", false);
+		from->SetClass("top", false);
+		to->SetProperty("decorator", "image(\"" + src + "\" contain center center)");
+		to->SetProperty("transition", "opacity " + std::to_string(ms / 1000.0f) + "s linear-in-out");
+		to->SetClass("top", true);
+		photo_fade = 1;
+		photo_fade_ms = ms;
+	}
+
 	// The photo viewer on, or off: the page's header, list and footer put away for the picture, and back.
 	void SetPhotoMode(bool on)
 	{
@@ -893,13 +950,21 @@ struct Shell::State {
 		document->SetClass("photo", on);
 		if (on)
 			return;
-		if (Rml::Element* view = Get("photo-view")) {
-			view->RemoveProperty("decorator");
-			view->SetClass("loading", false);
+		FinishPhotoFade();
+		for (int i = 0; i < 2; i++) {
+			if (Rml::Element* view = PhotoLayer(i)) {
+				view->RemoveProperty("decorator");
+				view->RemoveProperty("transition");
+				view->SetClass("loading", false);
+				view->SetClass("on", false);
+				view->SetClass("top", false);
+			}
 		}
 		if (!photo_src.empty())
 			Rml::ReleaseTexture(PageFile(photo_src));
 		photo_src.clear();
+		photo_front = 0;
+		photo_sliding = false;
 		photo_shown.clear();
 		photo_version = UINT32_MAX;
 		photo_index = SIZE_MAX;
@@ -938,9 +1003,12 @@ struct Shell::State {
 				info += " \xC2\xB7 " + camera;
 			}
 		}
-		const Rml::String hints =
+		const Rml::String hints = view.slideshow ?
+			"<span class=\"button a first\">A</span>caption<span class=\"button y\">Y</span>stop"
+			"<span class=\"button x\">X</span>" + std::to_string(view.interval_ms / 1000) + " s"
+			"<span class=\"button b\">B</span>stop" :
 			"<span class=\"button a first\">A</span>caption<span class=\"button bumper\">Left Right</span>picture"
-			"<span class=\"button b\">B</span>back";
+			"<span class=\"button y\">Y</span>slideshow<span class=\"button b\">B</span>back";
 		return "<div class=\"photo-name\">" + escape(slash ? slash + 1 : view.path) + "</div><div class=\"photo-info\">" +
 			escape(info.c_str()) + "</div><div class=\"photo-hints\">" + hints + "</div>";
 	}
@@ -950,7 +1018,7 @@ struct Shell::State {
 	void ShowPhoto()
 	{
 		lm_photos_view view;
-		Rml::Element* layer = Get("photo-view");
+		Rml::Element* layer = PhotoLayer(photo_front);
 		Rml::Element* message = Get("photo-message");
 		Rml::Element* caption = Get("photo-caption");
 		if (!layer || !message || !caption || !photo)
@@ -958,6 +1026,22 @@ struct Shell::State {
 		if (!lm_photos_view_get(app, &view)) {
 			SetText("photo-message", "No picture");
 			return;
+		}
+		// A fade begun last frame goes now; one that has run its time is done.
+		if (photo_fade == 1) {
+			layer->SetClass("on", true);
+			if (Rml::Element* under = PhotoLayer(1 - photo_front))
+				under->SetClass("on", false);
+			photo_fade_start = app->now_ms;
+			photo_fade = 2;
+		} else if (photo_fade == 2 && app->now_ms - photo_fade_start >= photo_fade_ms + 100u) {
+			FinishPhotoFade();
+		}
+		if (photo_fade == 0)
+			layer->SetClass("on", true);
+		if (view.slideshow != photo_sliding) {
+			photo_sliding = view.slideshow;
+			photo_shown_ms = app->now_ms;
 		}
 		if (view.version != photo_version) {
 			photo_version = view.version;
@@ -990,9 +1074,11 @@ struct Shell::State {
 		}
 		const Photo* made = photo->Find(view.path);
 		if (made && made->ok) {
-			if (photo_shown != view.path) {
+			const bool fresh = photo_shown != view.path;
+			if (fresh) {
 				photo_shown = view.path;
 				photo_anim_start = app->now_ms;
+				photo_shown_ms = app->now_ms;
 			}
 			// An animation's frame for how long it has been shown, round and round; a still is its one frame.
 			size_t frame = 0;
@@ -1007,16 +1093,24 @@ struct Shell::State {
 				}
 			}
 			if (photo_src != made->FrameName(frame)) {
-				const Rml::String old = photo_src;
-				photo_src = made->FrameName(frame);
-				layer->SetProperty("decorator", "image(\"" + photo_src + "\" contain center center)");
-				if (!old.empty())
-					Rml::ReleaseTexture(PageFile(old));
+				if (fresh && !photo_src.empty() && photo_preview != view.path) {
+					// A different picture from the one shown: faded in over it, quickly by hand, slowly in a slideshow.
+					StartPhotoFade(made->FrameName(frame), view.slideshow ? 600u : 200u);
+					layer = PhotoLayer(photo_front);
+				} else {
+					const Rml::String old = photo_src;
+					photo_src = made->FrameName(frame);
+					layer->SetProperty("decorator", "image(\"" + photo_src + "\" contain center center)");
+					if (!old.empty())
+						Rml::ReleaseTexture(PageFile(old));
+				}
 			}
 			layer->SetClass("loading", false);
 			SetText("photo-message", "");
 		} else if (made) {
 			if (photo_shown != view.path) {
+				photo_shown_ms = app->now_ms;
+				FinishPhotoFade();
 				layer->RemoveProperty("decorator");
 				if (!photo_src.empty())
 					Rml::ReleaseTexture(PageFile(photo_src));
@@ -1049,6 +1143,13 @@ struct Shell::State {
 			caption->SetInnerRML(text);
 		}
 		caption->SetClass("shown", view.caption != 0);
+		// A slideshow goes on when the picture has been shown its time and the next is made: it waits for a slow one.
+		if (view.slideshow && view.count > 1 && photo_shown == view.path && photo_fade != 1 &&
+			app->now_ms - photo_shown_ms >= view.interval_ms) {
+			if (const char* next = lm_photos_path(app, (long)view.index + 1))
+				if (photo->Find(next))
+					lm_photos_advance(app);
+		}
 	}
 
 	void Sync()

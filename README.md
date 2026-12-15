@@ -3,7 +3,7 @@
 An open-source dashboard for RGH and JTAG Xbox 360 consoles, with Lua plugins. MIT licensed, built with
 [xsdk](https://github.com/xenosworks/xsdk), with no Microsoft SDK material. "Lumen" is a working name.
 
-**Status: 0.4.6, early but running on real consoles.** It boots to your favorite games, lists the games in your game
+**Status: 0.4.7, early but running on real consoles.** It boots to your favorite games, lists the games in your game
 folders, extracted or as Games on Demand, arcade and original Xbox packages, as a list or as covers, named from their
 headers and cached in `lumen.db`, and launches them. It plays music, shows photos (JPEG, PNG, GIF, APNG and WebP, animated
 ones too, BMP, TGA), shares games with other consoles running Lumen, serves the console's drives over FTP, and loads Lua
@@ -22,7 +22,7 @@ Lumen is for homebrew on a console you own. It includes no games, keys or Micros
 | Bundled plugins | `plugins/` | [docs/PLUGINS.md](docs/PLUGINS.md) |
 | Music: albums from the music folders, and the player | `src/core/lm_music.c`, `lm_player.c`, `lm_decoder.c` | [docs/MUSIC.md](docs/MUSIC.md) |
 | Game Share: sharing games with the LAN's other consoles running Lumen | `src/gameshare/`, `src/core/lm_gameshare.c` | [docs/GAMESHARE.md](docs/GAMESHARE.md) |
-| Photos: pictures from the photo folders, full screen (a gallery and slideshow planned) | `src/core/lm_photos.c`, `lm_exif.c`, `src/ui/ui_photos.cpp` | [docs/PHOTOS.md](docs/PHOTOS.md) |
+| Photos: pictures from the photo folders, full screen, with a slideshow (a gallery planned) | `src/core/lm_photos.c`, `lm_exif.c`, `src/ui/ui_photos.cpp` | [docs/PHOTOS.md](docs/PHOTOS.md) |
 | FTP server: the console's drives to an FTP client on the LAN | `src/core/lm_ftp.c` | [docs/FTP.md](docs/FTP.md) |
 | UI: the page, its look, the shell, font engine, renderers | `ui/`, `src/ui/`, `src/*/render_*` | [docs/UI.md](docs/UI.md) |
 | Themes: a first theme, the palette, gradients and bevels, recipes, contributing a look | `ui/` | [docs/THEMES.md](docs/THEMES.md) |

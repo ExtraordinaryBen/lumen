@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include "lm_app.h"
+#include "lm_config.h"
 #include "lm_platform.h"
 
 enum {
@@ -27,6 +28,8 @@ typedef struct lm_photos {
 	size_t index;
 	/* The caption: put away by A, shown again by a change. */
 	int caption;
+	/* The slideshow: on until Y or B stops it; the shell says when to go on. */
+	int slideshow;
 	uint64_t changed_ms;
 	uint32_t version;
 	char folder[LM_LABEL_BYTES];
@@ -268,8 +271,50 @@ static void step(lm_app *app, lm_photos *p, long by)
 	if (p->count == 0)
 		return;
 	p->index = (size_t)(((long)p->index + by + (long)p->count) % (long)p->count);
-	touch(app, p, 1);
+	/* In a slideshow the caption stays away unless A brings it. */
+	touch(app, p, !p->slideshow);
 	lm_log("photos: %s, %u of %u", p->paths[p->index], (unsigned)p->index + 1, (unsigned)p->count);
+}
+
+static int interval_seconds(const lm_app *app)
+{
+	return app->photo_interval ? app->photo_interval : 5;
+}
+
+void lm_photos_set_interval(lm_app *app, const char *value)
+{
+	const int seconds = atoi(value);
+	if (seconds == 3 || seconds == 5 || seconds == 10 || seconds == 30)
+		app->photo_interval = seconds;
+	else
+		lm_log("config: photo_interval = %s isn't 3, 5, 10 or 30; using 5", value);
+}
+
+/* X: the next interval, 3, 5, 10, 30 and round, saved to lumen.ini and told. */
+static void cycle_interval(lm_app *app)
+{
+	static const int SECONDS[] = { 3, 5, 10, 30 };
+	int next = SECONDS[0];
+	for (size_t i = 0; i < sizeof SECONDS / sizeof *SECONDS; i++)
+		if (SECONDS[i] == interval_seconds(app))
+			next = SECONDS[(i + 1) % (sizeof SECONDS / sizeof *SECONDS)];
+	app->photo_interval = next;
+	char text[LM_LABEL_BYTES];
+	snprintf(text, sizeof text, "%d", next);
+	const char *value = text;
+	if (lm_config_write(app->base, "photo_interval", &value, 1, "The slideshow's seconds a picture: 3, 5, 10 or 30.") != 0)
+		lm_app_notify(app, "Couldn't save lumen.ini");
+	snprintf(text, sizeof text, "Slideshow: %d s a picture", next);
+	lm_app_notify(app, text);
+	lm_log("photos: %s", text);
+}
+
+void lm_photos_advance(lm_app *app)
+{
+	lm_photos *p = app->photos;
+	if (p == NULL || p->count < 2)
+		return;
+	step(app, p, 1);
 }
 
 int lm_photos_press(lm_app *app, lm_page *page, unsigned pressed)
@@ -287,6 +332,19 @@ int lm_photos_press(lm_app *app, lm_page *page, unsigned pressed)
 		p->caption = !showing;
 		p->changed_ms = app->now_ms;
 		p->version++;
+	} else if (pressed & LM_IN_Y) {
+		p->slideshow = !p->slideshow;
+		/* The caption goes while it plays. */
+		if (p->slideshow)
+			p->caption = 0;
+		p->version++;
+		lm_log("photos: slideshow %s, %d s a picture", p->slideshow ? "on" : "off", interval_seconds(app));
+	} else if (pressed & LM_IN_X) {
+		cycle_interval(app);
+	} else if ((pressed & LM_IN_B) && p->slideshow) {
+		p->slideshow = 0;
+		p->version++;
+		lm_log("photos: slideshow off");
 	} else {
 		return 0;
 	}
@@ -304,6 +362,8 @@ int lm_photos_view_get(lm_app *app, lm_photos_view *view)
 	view->index = p->index;
 	view->count = p->count;
 	view->caption = p->caption && app->now_ms - p->changed_ms < CAPTION_MS;
+	view->slideshow = p->slideshow;
+	view->interval_ms = (uint32_t)interval_seconds(app) * 1000u;
 	view->version = p->version;
 	return 1;
 }
