@@ -11,7 +11,7 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install tools
-        run: pacman -Syu --noconfirm base-devel git cmake ninja python python-pillow
+        run: pacman -Syu --noconfirm base-devel git cmake ninja python python-pillow sqlite openssl ffmpeg curl jq iproute2 inetutils
       - uses: actions/checkout@v4
       - name: Build
         run: |
