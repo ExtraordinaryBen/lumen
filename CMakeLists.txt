@@ -284,7 +284,7 @@ elseif(NXDK)
 
 	add_library(printf STATIC third_party/printf/src/printf/printf.c)
 	target_compile_definitions(printf PRIVATE PRINTF_MAX_INTEGRAL_DIGITS_FOR_DECIMAL=15)
-	add_executable(lumen ${CORE_SOURCES} src/ogxbox/main.cpp src/ogxbox/render_pbkit.cpp src/ogxbox/platform.c
+	add_executable(lumen ${CORE_SOURCES} src/ogxbox/main.cpp src/ogxbox/osk.cpp src/ogxbox/render_pbkit.cpp src/ogxbox/platform.c
 		src/ogxbox/net_stubs.c port/nxdk/posix.c port/nxdk/printf_shims.c port/nxdk/libc_shims.cpp)
 	target_include_directories(lumen PRIVATE src/core src/ogxbox ${CMAKE_BINARY_DIR}/shaders ${NXDK_DIR}/lib/sdl/SDL2/include)
 	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto printf
@@ -296,6 +296,11 @@ elseif(NXDK)
 	target_compile_options(lumen PRIVATE ${WARNINGS})
 	# -DLUMEN_OGXBOX_AUTOTEST=ON: the app presses a few buttons itself and saves its framebuffer as D:\shot_*.bmp.
 	option(LUMEN_OGXBOX_AUTOTEST "Original Xbox: press buttons and save screenshots, for the emulator test" OFF)
+	# -DLUMEN_OGXBOX_OSKTEST=ON: asks for a line at frame 60 and types the answer with scripted buttons (on-screen keyboard).
+	option(LUMEN_OGXBOX_OSKTEST "Original Xbox: type on the on-screen keyboard by script, for the emulator test" OFF)
+	if(LUMEN_OGXBOX_OSKTEST)
+		target_compile_definitions(lumen PRIVATE LUMEN_OGXBOX_OSKTEST)
+	endif()
 	if(LUMEN_OGXBOX_AUTOTEST)
 		target_compile_definitions(lumen PRIVATE LUMEN_OGXBOX_AUTOTEST)
 	endif()
@@ -388,6 +393,10 @@ if(NOT XSDK AND NOT NXDK)
 	add_executable(xbe_test tests/xbe/test_xbe.c src/core/lm_xbe.c)
 	target_include_directories(xbe_test PRIVATE src/core)
 	add_test(NAME xbe COMMAND bash ${CMAKE_SOURCE_DIR}/tests/xbe/run.sh $<TARGET_FILE:xbe_test>)
+	# The original Xbox's on-screen keyboard's logic (src/ogxbox/osk_model.h), which a PC can run.
+	add_executable(osk_test tests/osk/test_osk.cpp)
+	target_include_directories(osk_test PRIVATE src/ogxbox)
+	add_test(NAME osk COMMAND osk_test)
 	add_test(NAME gameshare COMMAND gameshare_core)
 	add_test(NAME gameshare_discovery COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/discovery.sh $<TARGET_FILE:lgsd>)
 	add_test(NAME gameshare_api COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/api.sh $<TARGET_FILE:lgsd>)

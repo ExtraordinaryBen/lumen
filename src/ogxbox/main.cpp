@@ -15,6 +15,7 @@
 
 #include <SDL.h>
 
+#include "osk.h"
 #include "render_pbkit.h"
 #include "shell.h"
 
@@ -23,6 +24,8 @@ extern "C" {
 #include "lm_platform.h"
 void lm_ogxbox_mount_drives(void);
 void lm_ogxbox_net_start(void);
+int lm_ogxbox_text_wanted(const char **title, const char **initial, size_t *max_bytes);
+void lm_ogxbox_text_done(const char *text);
 }
 
 namespace {
@@ -98,7 +101,7 @@ uint32_t read_buttons(int *left_trigger, int *right_trigger)
 	return held;
 }
 
-#ifdef LUMEN_OGXBOX_AUTOTEST
+#if defined(LUMEN_OGXBOX_AUTOTEST) || defined(LUMEN_OGXBOX_OSKTEST)
 void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 
 // The back buffer, which the GPU has just finished, as a 24-bit BMP: the emulator's window can't be captured on Wayland,
@@ -149,6 +152,25 @@ uint32_t scripted_buttons(int frame)
 }
 #endif
 
+#ifdef LUMEN_OGXBOX_OSKTEST
+// The on-screen keyboard's self-test: the core's question is asked at frame 60, and these presses answer it. Typing on the
+// lower-case page from q: A (q), right, A (w), Y (capitals), A (W), down, A (S), B (deletes it), X (a space), LB (the cursor
+// back over it), A (S again), then START. "ab" was there, so the answer is "abqwWS ".
+uint32_t scripted_osk_buttons(int frame)
+{
+	static const struct { int at; uint32_t button; } steps[] = {
+		{ 100, LM_IN_A }, { 115, LM_IN_RIGHT }, { 130, LM_IN_A }, { 145, LM_IN_Y }, { 160, LM_IN_A },
+		{ 175, LM_IN_DOWN }, { 190, LM_IN_A }, { 205, LM_IN_B }, { 220, LM_IN_X }, { 235, LM_IN_LB },
+		{ 250, LM_IN_A }, { 290, LM_IN_START },
+	};
+	uint32_t held = 0;
+	for (const auto &step : steps)
+		if (frame >= step.at && frame < step.at + 6)
+			held |= step.button;
+	return held;
+}
+#endif
+
 // A start that failed is shown, so the screen isn't just black: the debug screen with what went wrong, for a while.
 [[noreturn]] void show_error(const char *what)
 {
@@ -186,6 +208,9 @@ int main()
 	static lumen::Shell shell;
 	if (!shell.Init(render, width, height, app))
 		show_error("RmlUi, the fonts in ui\\fonts or ui\\shell.rml failed (see lumen.log).");
+	static lumen::Osk osk;
+	if (!osk.Init(width, height))
+		lm_log("osk: no on-screen keyboard (text can't be typed)");
 	lm_log("ready");
 
 	uint64_t last_log_ms = lm_now_ms();
@@ -202,8 +227,33 @@ int main()
 #ifdef LUMEN_OGXBOX_AUTOTEST
 		buttons |= scripted_buttons(total_frames);
 #endif
+#ifdef LUMEN_OGXBOX_OSKTEST
+		buttons = scripted_osk_buttons(total_frames);
+		if (total_frames == 60)
+			lm_text_ask("Server name", "ab", 24);
+		{
+			char answer[64];
+			const int state = lm_text_answer(answer, sizeof answer);
+			if (state)
+				lm_log("osktest: answer %d [%s]", state, answer);
+		}
+#endif
 		lm_app_set_triggers(&app, left, right);
+#ifdef LUMEN_OGXBOX_OSKTEST
+		// The test asks from here, not through the core, so the core mustn't also see the presses.
+		lm_app_frame(&app, now_ms, 0);
+#else
 		lm_app_frame(&app, now_ms, buttons);
+#endif
+		// A line the core asked for (lm_text_ask) is typed on the on-screen keyboard, which has the controller then.
+		if (!osk.Active()) {
+			const char *title, *initial;
+			size_t max_bytes;
+			if (lm_ogxbox_text_wanted(&title, &initial, &max_bytes))
+				osk.Begin(title, initial, max_bytes, buttons);
+		} else if (osk.Update(buttons, now_ms)) {
+			lm_ogxbox_text_done(osk.Accepted() ? osk.Text().c_str() : nullptr);
+		}
 		shell.Update(now_ms);
 
 		pb_wait_for_vbl();
@@ -214,8 +264,14 @@ int main()
 		while (pb_busy()) {}
 		render.BeginFrame();
 		shell.Render();
+		osk.Render();
 		render.EndFrame();
 		total_frames++;
+#ifdef LUMEN_OGXBOX_OSKTEST
+		if (total_frames == 90) dump_frame("D:\\shot_osk1.bmp");
+		if (total_frames == 170) dump_frame("D:\\shot_osk2.bmp");
+		if (total_frames == 280) dump_frame("D:\\shot_osk3.bmp");
+#endif
 #ifdef LUMEN_OGXBOX_AUTOTEST
 		if (total_frames == 120) dump_frame("D:\\shot_home.bmp");
 		if (total_frames == 280) dump_frame("D:\\shot_moved.bmp");

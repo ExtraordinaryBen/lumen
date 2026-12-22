@@ -174,16 +174,63 @@ void *lm_native_entry(void *module, char *error, size_t error_bytes)
 }
 void lm_native_close(void *module) { (void)module; }
 
+/* The line the core asks for is typed on the keyboard src/ogxbox/osk.cpp draws: main.cpp takes the question from
+ * lm_ogxbox_text_wanted and gives the answer to lm_ogxbox_text_done. */
+static struct {
+	int pending;
+	int shown;
+	int state; /* 1 answered, -1 cancelled, 0 not yet */
+	char title[128];
+	char initial[1024];
+	char reply[1024];
+	size_t max;
+} ask;
+
 int lm_text_ask(const char *title, const char *initial, size_t max_bytes)
 {
-	(void)title; (void)initial; (void)max_bytes;
-	return 1; /* no on-screen keyboard yet */
+	if (ask.pending)
+		return -1;
+	snprintf(ask.title, sizeof ask.title, "%s", title);
+	snprintf(ask.initial, sizeof ask.initial, "%s", initial ? initial : "");
+	ask.max = max_bytes < sizeof ask.reply ? max_bytes : sizeof ask.reply - 1;
+	ask.state = 0;
+	ask.shown = 0;
+	ask.pending = 1;
+	return 0;
 }
+
 int lm_text_answer(char *text, size_t text_bytes)
 {
-	if (text_bytes)
+	if (!ask.pending || ask.state == 0)
+		return 0;
+	const int state = ask.state;
+	if (state == 1)
+		snprintf(text, text_bytes, "%s", ask.reply);
+	else if (text_bytes)
 		text[0] = 0;
-	return -1;
+	ask.pending = 0;
+	return state;
+}
+
+int lm_ogxbox_text_wanted(const char **title, const char **initial, size_t *max_bytes)
+{
+	if (!ask.pending || ask.shown)
+		return 0;
+	ask.shown = 1;
+	*title = ask.title;
+	*initial = ask.initial;
+	*max_bytes = ask.max;
+	return 1;
+}
+
+void lm_ogxbox_text_done(const char *text)
+{
+	if (text) {
+		snprintf(ask.reply, sizeof ask.reply, "%s", text);
+		ask.state = 1;
+	} else {
+		ask.state = -1;
+	}
 }
 
 /* Sound and CDs: not yet. */

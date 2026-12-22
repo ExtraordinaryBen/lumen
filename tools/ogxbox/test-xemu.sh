@@ -7,7 +7,7 @@
 set -e
 HERE=$(dirname "$(readlink -f "$0")"); ROOT=$(readlink -f "$HERE/../..")
 SECS=${1:-60}; TAG=${2:-ogxbox}
-DIST=$ROOT/build/ogxbox/dist/Lumen
+DIST=${DIST:-$ROOT/build/ogxbox/dist/Lumen}
 [ -f "$DIST/default.xbe" ] || { echo "build it first: docs/BUILDING.md, \"The original Xbox\""; exit 1; }
 GAME=$HERE/testgame/bin/default.xbe
 [ -f "$GAME" ] || (cd "$HERE/testgame" && make >/dev/null)

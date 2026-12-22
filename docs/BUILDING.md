@@ -100,7 +100,7 @@ a game, the network (an address by DHCP, or the one in the console's own network
 the drives' listing, uploads, downloads, resuming, renaming and deleting) and **Game Share** (a second node finds the
 console, lists its games with their names and title IDs, and downloads one from it, verified). **HTTP and HTTPS** (`lumen.http`: GET, POST, a download to a file, a 404, and HTTPS to a public site with the
 certificate chain checked against `cacert.pem` and the clock) and **LuaSocket** (TCP, UDP, `socket.url`) work too. Built but not yet tried
-there: covers, favorites, settings, Files, Music, Photos. Not done: the dev server, sound, CD audio, the on-screen keyboard, and the
+there: covers, favorites, settings, Files, Music, Photos. The **on-screen keyboard** (`src/ogxbox/osk.cpp`, drawn by a second RmlUi context over the page; its logic in `osk_model.h` is tested on a PC, `ctest -R osk`) types a line by scripted buttons in xemu (`-DLUMEN_OGXBOX_OSKTEST=ON`, run with `DIST=build/ogxbox-osk/dist/Lumen tools/ogxbox/test-xemu.sh`). Not done: the dev server, sound, CD audio, and the
 title images of retail XBEs in XPR format (the BMP ones some tools write, and generated XPR files, are tested; real retail
 XPRs aren't).
 
@@ -122,6 +122,10 @@ compiled with too. The socket headers (`sys/socket.h`, `netinet/in.h`, `arpa/ine
 its own at start (`nxNetInit` waits for DHCP, up to ten seconds), using the console's own network settings when it has them;
 FTP and Game Share wait for the address, as on the 360. FTP shows the drives (`/C`, `/E`, `/G`, ...; a partition that isn't
 formatted doesn't show); Game Share shares each game folder holding a `default.xbe`.
+
+**The on-screen keyboard.** The original Xbox has none of its own, so `lm_text_ask` (what the editor, FTP's password and plugins' text fields use) shows Lumen's:
+the d-pad or left stick moves over the keys (held, it repeats), A types, B deletes, X is a space, Y goes through lower case, capitals and
+symbols, LB and RB move the cursor, START accepts and BACK cancels. Characters are ASCII; text already there in other characters is kept and deleted whole.
 
 **HTTP.** libcurl and Mbed TLS are the same sources as the 360's, built by hand for nxdk: curl's own CMake can't configure
 there (its checks don't see nxdk's headers, and the toolchain says WIN32), so `CMakeLists.txt` takes curl's source lists and
