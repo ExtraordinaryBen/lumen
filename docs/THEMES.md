@@ -63,6 +63,15 @@ Lumen's preset leaves `theme =` alone. The shell sets these on the page's `body`
 editor works with any stylesheet that has the palette: the defaults it shows and goes back to are read from it as it
 loads. A stylesheet's palette value that isn't `#rrggbb` or `#rrggbbaa` is logged, and Lumen's own used for it.
 
+## Included themes
+
+`themes/<name>/` holds finished themes, each a stylesheet to copy over `ui/shell.rcss` (the dist folder has them under
+`themes/`): keep the original, copy, start Lumen again.
+
+| Theme | |
+| --- | --- |
+| `glass` | The header and the page as see-through panels with a bright top edge, over two soft lights. The theme editor's palette still applies |
+
 ## Three levels
 
 | Change | Where | Can break |

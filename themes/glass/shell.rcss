@@ -1,0 +1,640 @@
+/* Lumen's look. RmlUi has no built-in stylesheet, so block elements are declared here. Sizes are for 1280x720,
+   inside the title-safe area. Only what Lumen's renderers draw: solid colours, gradients (linear, radial and conic
+   decorators), borders, rounded corners, images, transforms and transitions, anti-aliased; no shadows or filters
+   (docs/UI.md). */
+
+/* The palette. A theme can change only these and keep the layout; docs/THEMES.md says what each colours. */
+body {
+	--background: #0e1420;
+	/* The background fades to this at the bottom; the same colour for none. */
+	--background-end: #0e1420;
+	--text: #dfe6ee;
+	--text-dim: #8a97a8;
+	--text-soft: #a9b6c6;
+	--text-faint: #6f7d8f;
+	--accent: #4fc3b0;
+	--accent-soft: #4fc3b0a0;
+	--on-accent: #0e1420;
+	--disc: #e8a33c;
+	--disc-dim: #7a5a24;
+	--surface: #172133;
+	--border: #263347;
+	--card-text: #c4cfdc;
+	--toast: #1b2638f0;
+	--overlay: #0e1420b0;
+	--overlay-text: #e6edf5;
+	--track: #ffffff12;
+	--button-a: #5cc35c;
+	--button-b: #e05555;
+	--button-x: #4a90e2;
+	--button-y: #e8c03c;
+	--button-other: #c4cfdc;
+}
+
+body, div, p {
+	display: block;
+}
+
+body {
+	width: 100%;
+	height: 100%;
+	padding: 36dp 64dp;
+	box-sizing: border-box;
+	background-color: var(--background);
+	/* Two soft lights behind the glass panels, over the background's own gradient: the accent from the top right, a
+	   cool blue from the bottom left. They fade out well before the screen's corners. */
+	decorator: radial-gradient(circle farthest-corner at 85% 0%, #4fc3b030, #4fc3b000 50%),
+		radial-gradient(circle farthest-corner at 0% 100%, #4a6fe226, #4a6fe200 38%),
+		linear-gradient(180deg, var(--background), var(--background-end));
+	color: var(--text);
+	font-family: LatoLatin;
+	font-size: 22dp;
+}
+
+/* The header: the mark, the name, where you are, the time. */
+
+/* The header and the page are glass: a see-through white panel, lit from above, with a bright top edge. They reach 14dp
+   past the margins so what's inside keeps its place. */
+#header {
+	display: flex;
+	align-items: center;
+	height: 56dp;
+	margin: 0 -14dp;
+	padding: 0 14dp;
+	box-sizing: border-box;
+	border: 1dp #ffffff1a;
+	border-top-color: #ffffff3a;
+	border-radius: 16dp;
+	background-color: #ffffff0c;
+	decorator: linear-gradient(180deg, #ffffff1c, #ffffff05 45%, #00000014);
+}
+
+/* Drawn by the code (a <logo> element): a sphere in its color. */
+#logo {
+	display: block;
+	flex-shrink: 0;
+	width: 40dp;
+	height: 40dp;
+	margin-right: 14dp;
+	color: var(--accent);
+}
+
+#name {
+	font-size: 34dp;
+	font-weight: bold;
+}
+
+#path {
+	flex: 1;
+	margin-left: 24dp;
+	font-size: 24dp;
+	color: var(--text-dim);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#path .here {
+	color: var(--text);
+}
+
+#clock {
+	margin-left: 24dp;
+	font-size: 28dp;
+}
+
+/* Game Share's download, while one runs: a bar and its game, before the clock. */
+#download {
+	display: none;
+	align-items: center;
+	margin-left: 24dp;
+	max-width: 420dp;
+	font-size: 20dp;
+	color: var(--text-soft);
+}
+
+#download.active {
+	display: flex;
+}
+
+#download-bar {
+	flex: 0 0 auto;
+	width: 96dp;
+	height: 8dp;
+	margin-right: 12dp;
+	border-radius: 4dp;
+	background-color: var(--track);
+}
+
+#download-fill,
+.download-fill {
+	width: 0%;
+	height: 100%;
+	border-radius: 4dp;
+	background-color: var(--accent);
+}
+
+#download-text {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* The page: a list of rows, each a label and a detail on the right. */
+
+#content {
+	position: relative;
+	margin: 24dp -14dp 0;
+	padding: 8dp 14dp;
+	box-sizing: border-box;
+	height: 504dp;
+	border: 1dp #ffffff14;
+	border-top-color: #ffffff30;
+	border-radius: 18dp;
+	background-color: #ffffff08;
+	decorator: linear-gradient(180deg, #ffffff14, #ffffff00 30%, #00000010);
+}
+
+#list {
+	height: 100%;
+	overflow-y: auto;
+	padding-right: 12dp;
+}
+
+/* The photo viewer: the picture fills the screen, over the page, whose header, list and footer are put away; its caption
+   is a band at the bottom that comes and goes. */
+body.photo {
+	padding: 0;
+	background-color: #000000;
+	decorator: none;
+}
+
+body.photo #header,
+body.photo #content,
+body.photo #footer {
+	display: none;
+}
+
+#photo {
+	display: none;
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+}
+
+body.photo #photo {
+	display: block;
+}
+
+/* Two layers, so one picture can fade in over another (the shell sets the transition's time): a layer shows when it is
+   "on", the one fading in is "top", over the other. */
+.photo-layer {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	transition: opacity 0.15s linear-in-out;
+	z-index: 1;
+}
+
+.photo-layer.on {
+	opacity: 1;
+}
+
+.photo-layer.top {
+	z-index: 2;
+}
+
+/* The picture before, dimmed while the next is made. */
+.photo-layer.on.loading {
+	opacity: 0.35;
+}
+
+#photo-message {
+	z-index: 3;
+	position: absolute;
+	left: 0;
+	top: 50%;
+	width: 100%;
+	margin-top: -20dp;
+	text-align: center;
+	font-size: 28dp;
+	color: var(--text-soft);
+}
+
+#photo-caption {
+	z-index: 3;
+	position: absolute;
+	left: 0;
+	bottom: 0;
+	width: 100%;
+	padding: 56dp 64dp 28dp 64dp;
+	box-sizing: border-box;
+	decorator: linear-gradient(180deg, #00000000, #000000c8);
+	opacity: 0;
+	transition: opacity 0.3s linear-in-out;
+}
+
+#photo-caption.shown {
+	opacity: 1;
+}
+
+#photo-caption .photo-name {
+	font-size: 30dp;
+	font-weight: bold;
+	color: var(--overlay-text);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#photo-caption .photo-info {
+	margin-top: 4dp;
+	font-size: 22dp;
+	color: var(--text-soft);
+}
+
+#photo-caption .photo-hints {
+	margin-top: 14dp;
+	font-size: 20dp;
+	color: var(--text-dim);
+}
+
+/* A plugin's picture beside the list: the selected item's image, or the page's, as big as fits without growing it. */
+#picture {
+	display: none;
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: 400dp;
+	height: 100%;
+}
+
+#content.pictured #picture {
+	display: block;
+}
+
+#content.pictured #list,
+#content.pictured #empty {
+	margin-right: 424dp;
+}
+
+.row {
+	display: flex;
+	height: 44dp;
+	line-height: 44dp;
+	padding: 0 16dp;
+	border-radius: 6dp;
+	transition: background-color color 0.1s linear-in-out;
+}
+
+.row.selected {
+	background-color: var(--accent);
+	/* A bevel over any accent: lighter at the top, a little darker at the bottom. */
+	decorator: linear-gradient(180deg, #ffffff2e, #ffffff00 55%, #00000024);
+	color: var(--on-accent);
+}
+
+.label {
+	flex: 1;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.detail {
+	flex: 0 1 auto;
+	max-width: 560dp;
+	margin-left: 24dp;
+	color: var(--text-dim);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.row.selected .detail {
+	color: var(--on-accent);
+}
+
+/* A colour, before a row's label: the theme editor's. The code sets its background-color. */
+.swatch {
+	display: inline-block;
+	width: 26dp;
+	height: 26dp;
+	margin: 9dp 14dp 0 0;
+	vertical-align: top;
+	box-sizing: border-box;
+	border: 2dp var(--border);
+	border-radius: 6dp;
+}
+
+.row.selected .swatch {
+	border-color: var(--on-accent);
+}
+
+/* The game in the disc drive: amber where the others are teal. */
+.row.disc.selected {
+	background-color: var(--disc);
+}
+
+/* Now Playing: the visualizer fills the page, the track's rows over its lower left. */
+#visualizer {
+	display: none;
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+	border-radius: 8dp;
+}
+
+#content.player #visualizer {
+	display: block;
+}
+
+#content.player #list {
+	position: absolute;
+	left: 16dp;
+	bottom: 16dp;
+	width: 640dp;
+	height: auto;
+	overflow-y: hidden;
+	padding-right: 0;
+}
+
+#content.player .row,
+#content.player .row.selected {
+	background-color: var(--overlay);
+	color: var(--overlay-text);
+	border-radius: 0;
+}
+
+#content.player .row.selected .detail {
+	color: var(--text-dim);
+}
+
+#empty {
+	display: none;
+	padding: 8dp 16dp;
+	color: var(--text-dim);
+}
+
+#content.empty #empty {
+	display: block;
+}
+
+/* Without items the list is gone, as it would fill the page and push the message down onto the hints. */
+#content.empty #list {
+	display: none;
+}
+
+/* An empty games page as covers: its message alone, without the row or a caption. */
+#content.covers.empty #covers {
+	display: none;
+}
+
+scrollbarvertical {
+	width: 6dp;
+	margin-left: 6dp;
+}
+
+scrollbarvertical slidertrack {
+	background-color: var(--track);
+	border-radius: 3dp;
+}
+
+scrollbarvertical sliderbar {
+	background-color: var(--accent-soft);
+	border-radius: 3dp;
+}
+
+scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
+	height: 0;
+}
+
+/* The games as covers (Y on the games page): a row, the selected cover larger and kept in the middle by the code,
+   its name and place under the row. Covers are 360 cases' shape, about 5:7. */
+
+#covers {
+	display: none;
+	padding-top: 60dp;
+}
+
+#content.covers #list {
+	display: none;
+}
+
+#content.covers #covers {
+	display: block;
+}
+
+#cover-row {
+	display: flex;
+	align-items: center;
+	height: 300dp;
+	/* Room for the first and last covers to reach the middle. */
+	padding: 0 520dp;
+	box-sizing: border-box;
+	overflow: hidden;
+}
+
+.cell {
+	position: relative;
+	flex: 0 0 auto;
+	width: 170dp;
+	height: 238dp;
+	margin: 0 14dp;
+}
+
+.cell.selected {
+	z-index: 1;
+}
+
+.cover {
+	width: 100%;
+	height: 100%;
+	box-sizing: border-box;
+	border: 2dp var(--border);
+	border-radius: 6dp;
+	background-color: var(--surface);
+	opacity: 0.75;
+	transform-origin: center;
+	transition: transform opacity border-color 0.15s cubic-out;
+}
+
+.cell.disc .cover {
+	border-color: var(--disc-dim);
+}
+
+.cell.disc.selected .cover {
+	border-color: var(--disc);
+}
+
+.cell.selected .cover {
+	border-color: var(--accent);
+	opacity: 1;
+	transform: scale(1.2);
+}
+
+.cover img {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+/* A game without a cover: its name on a card. */
+.blank {
+	height: 100%;
+	box-sizing: border-box;
+	padding: 64dp 12dp 0;
+	border-top: 6dp var(--accent);
+	border-radius: 4dp;
+	/* Lit from above, over the surface behind it. */
+	decorator: linear-gradient(180deg, #ffffff0d, #00000033);
+	text-align: center;
+	font-size: 22dp;
+	font-weight: bold;
+	line-height: 28dp;
+	color: var(--card-text);
+}
+
+/* A game on the network whose console has gone: greyed until it's dropped, a minute on. */
+.row.away {
+	color: var(--text-faint);
+}
+
+.cell.away .cover,
+.cell.away.selected .cover {
+	opacity: 0.35;
+}
+
+/* Game Share's download: its name, a bar and how far it's got, the card dimmed until it's here. */
+.cell.download .cover {
+	border-color: var(--accent-soft);
+}
+
+.blank.download {
+	padding-top: 48dp;
+	color: var(--text-dim);
+}
+
+.download-bar {
+	height: 8dp;
+	margin: 24dp 16dp 10dp;
+	border-radius: 4dp;
+	background-color: var(--track);
+}
+
+.download-percent {
+	font-size: 16dp;
+	font-weight: normal;
+	line-height: 22dp;
+	color: var(--text-soft);
+}
+
+/* With the title's icon above the name. */
+.blank.icon {
+	padding-top: 36dp;
+}
+
+.cover .blank img {
+	width: 64dp;
+	height: 64dp;
+	margin: 0 auto 16dp;
+}
+
+#caption {
+	margin-top: 36dp;
+	text-align: center;
+}
+
+#cover-title {
+	font-size: 30dp;
+	font-weight: bold;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#cover-count {
+	font-size: 18dp;
+	color: var(--text-soft);
+}
+
+/* The footer: what the buttons do on this page. */
+
+#footer {
+	display: flex;
+	margin-top: 22dp;
+	font-size: 18dp;
+	color: var(--text-soft);
+}
+
+#hints {
+	flex: 1;
+}
+
+.button {
+	display: inline-block;
+	padding: 0 8dp;
+	margin: 0 6dp 0 18dp;
+	border-radius: 10dp;
+	/* A bevel over the button's colour, as on the controller's. */
+	decorator: linear-gradient(180deg, #ffffff59, #ffffff00 55%, #00000033);
+	color: var(--on-accent);
+	font-weight: bold;
+}
+
+.button.first {
+	margin-left: 0;
+}
+
+.button.a {
+	background-color: var(--button-a);
+}
+
+.button.b {
+	background-color: var(--button-b);
+}
+
+.button.x {
+	background-color: var(--button-x);
+}
+
+.button.y {
+	background-color: var(--button-y);
+}
+
+.button.bumper,
+.button.start {
+	background-color: var(--button-other);
+}
+
+#version {
+	color: var(--text-faint);
+}
+
+/* Notifications, newest at the bottom, over the page's lower right. */
+
+#toasts {
+	position: absolute;
+	right: 64dp;
+	bottom: 84dp;
+	width: 460dp;
+}
+
+.toast {
+	margin-top: 10dp;
+	padding: 12dp 18dp;
+	border: 1dp #ffffff22;
+	border-left: 4dp var(--accent);
+	border-radius: 12dp;
+	background-color: var(--toast);
+	decorator: linear-gradient(180deg, #ffffff1c, #ffffff00 55%, #00000018);
+	line-height: 28dp;
+	word-break: break-word;
+}
