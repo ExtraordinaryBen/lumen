@@ -27,6 +27,7 @@ int unlink(const char *path);
 int rmdir(const char *path);
 long sysconf(int name);
 int usleep(unsigned usec);
+int ioctl(int fd, long request, ...);
 
 /* time.h's POSIX clocks, and nanosleep. */
 #include <time.h>
@@ -41,6 +42,10 @@ long long _ftelli64(FILE *file);
 /* The re-entrant time conversions. */
 struct tm *localtime_r(const time_t *time, struct tm *result);
 struct tm *gmtime_r(const time_t *time, struct tm *result);
+
+/* string.h's and netdb.h's, which nxdk and lwIP lack. */
+char *strtok_r(char *text, const char *delimiters, char **save);
+const char *gai_strerror(int code);
 
 /* strings.h's, which nxdk lacks. */
 int strcasecmp(const char *a, const char *b);

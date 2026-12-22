@@ -10,7 +10,14 @@ project(lumen C CXX)
 if(NXDK)
 	# The original Xbox build: nxdk has no POSIX, so port/nxdk supplies the parts the core uses (threads, directories, stat,
 	# file descriptors), and a printf that does floating point. LuaSocket, HTTP and the network features wait for lwIP.
-	include_directories(BEFORE port/nxdk/include third_party/printf/src)
+	# lwIP is nxdk's network stack: the BSD socket names come from it (port/nxdk/include/sys/socket.h and the others), kept off
+	# read, write and close (port/nxdk/posix.c has those, for files and sockets), with the limits nxdk's library is built with
+	# (port/nxdk/build-nxdk.sh), which fd_set's size follows.
+	file(STRINGS port/nxdk/lwip_defines.txt LWIP_DEFINES)
+	string(REPLACE ";" " " LWIP_DEFINES_TEXT "${LWIP_DEFINES}")
+	add_compile_options(${LWIP_DEFINES} -DLWIP_POSIX_SOCKETS_IO_NAMES=0 -DLWIP_TIMEVAL_PRIVATE=0)
+	include_directories(BEFORE port/nxdk/include third_party/printf/src
+		${NXDK_DIR}/lib/net/lwip/src/include ${NXDK_DIR}/lib/net/nforceif/include)
 	add_compile_options(-include ${CMAKE_SOURCE_DIR}/port/nxdk/include/lm_posix.h -O2)
 	# STBI_NO_SIMD: the console's CPU is a Pentium III, SSE but not SSE2, which stb_image's fast paths want.
 	add_compile_definitions(LUMEN_OGXBOX LUMEN_NO_LUASOCKET STBI_NO_SIMD)
@@ -156,13 +163,15 @@ else()
 	target_compile_options(lumen_ui PRIVATE -Wall -Wextra -Werror)
 endif()
 
-if(NOT NXDK)
 # Game Share's node (docs/GAMESHARE.md), which src/core/lm_gameshare.c runs on a thread while Lumen runs.
 file(GLOB GAMESHARE_SOURCES ${CMAKE_SOURCE_DIR}/src/gameshare/*.c)
 add_library(gameshare STATIC ${GAMESHARE_SOURCES})
 target_include_directories(gameshare PUBLIC src/gameshare)
 set_target_properties(gameshare PROPERTIES C_STANDARD 11)
-target_compile_options(gameshare PRIVATE -Wall -Wextra -Werror)
+if(NXDK)
+	target_compile_options(gameshare PRIVATE -Wall -Wextra)
+else()
+	target_compile_options(gameshare PRIVATE -Wall -Wextra -Werror)
 endif()
 
 set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/core/lm_disc.c src/core/lm_editor.c
@@ -174,9 +183,9 @@ set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/cor
 	src/core/lm_vfs.c src/core/lm_xex.c)
 list(APPEND CORE_SOURCES src/core/lm_xbe.c)
 if(NXDK)
-	# Without the network (src/ogxbox/net_stubs.c stands in for these) and without CD audio (its disc ID is Mbed TLS's SHA-1).
-	list(REMOVE_ITEM CORE_SOURCES src/core/lm_ftp.c src/core/lm_gameshare.c src/core/lm_netgames.c src/core/lm_resolve.c
-		src/core/lm_dev.c src/core/lm_http.c src/core/lm_cd.c)
+	# FTP, Game Share and the resolver are the real ones, on lwIP. Not yet: HTTP (curl), the dev server, and CD audio (its disc
+	# ID is Mbed TLS's SHA-1); src/ogxbox/net_stubs.c stands in for those.
+	list(REMOVE_ITEM CORE_SOURCES src/core/lm_dev.c src/core/lm_http.c src/core/lm_cd.c)
 endif()
 # The CD's disc ID (src/core/lm_cd.c) is SHA-1 through Mbed TLS.
 if(NOT NXDK)
@@ -232,8 +241,8 @@ elseif(NXDK)
 	add_executable(lumen ${CORE_SOURCES} src/ogxbox/main.cpp src/ogxbox/render_pbkit.cpp src/ogxbox/platform.c
 		src/ogxbox/net_stubs.c port/nxdk/posix.c port/nxdk/printf_shims.c port/nxdk/libc_shims.cpp)
 	target_include_directories(lumen PRIVATE src/core src/ogxbox ${CMAKE_BINARY_DIR}/shaders ${NXDK_DIR}/lib/sdl/SDL2/include)
-	target_link_libraries(lumen PRIVATE lumen_ui lua sqlite printf
-		${NXDK_DIR}/lib/SDL2.lib ${NXDK_DIR}/lib/pbkit.lib ${NXDK_DIR}/lib/nxdk_automount_d.lib ${NXDK_DIR}/lib/nxdk_usb.lib)
+	target_link_libraries(lumen PRIVATE lumen_ui gameshare lua sqlite printf
+		${NXDK_DIR}/lib/nxdk_net.lib ${NXDK_DIR}/lib/SDL2.lib ${NXDK_DIR}/lib/pbkit.lib ${NXDK_DIR}/lib/nxdk_automount_d.lib ${NXDK_DIR}/lib/nxdk_usb.lib)
 	# The first definition wins: port/nxdk's printf, strtod and sscanf over pdclib's unfinished ones.
 	# -include:_automount_d_drive pulls in nxdk's D: automount, which nxdk's Makefile adds the same way: D: is the folder the XBE runs from.
 	target_link_options(lumen PRIVATE -force:multiple -include:_automount_d_drive -map:${CMAKE_BINARY_DIR}/lumen.map)

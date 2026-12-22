@@ -148,3 +148,10 @@ whether the node is running yet: on the console it waits for the network first.
 
 `lgsd` on a PC is another console as far as Game Share is concerned, so a PC can share games with a console:
 `build/host/gameshare/lgsd --name pc --share ~/games`.
+
+## On the original Xbox
+
+The original Xbox build runs the same node. Each game folder holding a `default.xbe` is shared as a folder game, named by its
+certificate, and the folders to share and the peers are set as on the 360 (`gameshare_folder = E:\Games`). It can't yet
+fetch covers (no HTTP). docs/BUILDING.md has how it's tested in xemu against a second node.
+

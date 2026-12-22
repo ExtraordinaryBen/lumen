@@ -45,6 +45,9 @@ void lgs_plat_sleep_ms(unsigned ms)
 #ifdef __XSDK__
 /* xsdk has no links, so stat is lstat. */
 #define lstat stat
+#endif
+#if defined(__XSDK__) || defined(LUMEN_OGXBOX)
+/* The consoles' drives: Lumen's library has the same separator, which the names it knows games by are matched with. */
 #define LGS_SEP "\\"
 #else
 #define LGS_SEP "/"

@@ -578,8 +578,8 @@ void lm_app_ftp_apply(lm_app *app)
 {
 	const int on = app->settings[LM_SET_FTP] == 1;
 	if (on && app->ftp == NULL) {
-		/* A PC shows Lumen's own folder; the console its drives. */
-		if (strcmp(lm_platform_name, "xbox360") != 0)
+		/* A PC shows Lumen's own folder; the consoles, the 360 and the original Xbox, their drives. */
+		if (strcmp(lm_platform_name, "xbox360") != 0 && strcmp(lm_platform_name, "xbox") != 0)
 			snprintf(app->ftp_config.root, sizeof app->ftp_config.root, "%s", app->base);
 		app->ftp = lm_ftp_start(&app->ftp_config);
 		if (app->ftp == NULL)

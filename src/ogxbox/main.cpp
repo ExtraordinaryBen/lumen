@@ -22,6 +22,7 @@ extern "C" {
 #include "lm_app.h"
 #include "lm_platform.h"
 void lm_ogxbox_mount_drives(void);
+void lm_ogxbox_net_start(void);
 }
 
 namespace {
@@ -176,6 +177,7 @@ int main()
 
 	// Before the app looks for games: E:, F: ... are the drives it scans.
 	lm_ogxbox_mount_drives();
+	lm_ogxbox_net_start();
 
 	static lumen::RenderPbkit render(width, height);
 	static lm_app app;

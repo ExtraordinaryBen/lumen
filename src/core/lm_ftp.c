@@ -1230,10 +1230,10 @@ static int open_listener(uint16_t port)
 static void *server_main(void *arg)
 {
 	lm_ftp *ftp = arg;
-	/* The console's network comes up after Lumen starts; a PC's is up, or loopback will do. */
+	/* A console's network comes up after Lumen starts (the original Xbox's after DHCP); a PC's is up, or loopback will do. */
 	char address[64] = "";
 	while (lm_address(address, sizeof address) != 0) {
-		if (strcmp(lm_platform_name, "xbox360") != 0) {
+		if (strcmp(lm_platform_name, "host") == 0) {
 			snprintf(address, sizeof address, "127.0.0.1");
 			break;
 		}

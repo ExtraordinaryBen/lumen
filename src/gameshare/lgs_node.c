@@ -568,6 +568,7 @@ static void scan_folder(lgs_node *app, const char *root)
     while (!stop_asked(app) && (more = lgs_dir_next(dir, name, sizeof(name))) != 0 && more != -1) {
         char full[LGS_PATH_CAP];
         char xex[LGS_PATH_CAP];
+        int found_exe;
         lgs_dir *inner;
         char inner_name[LGS_MAX_NAME + 2u];
         int inner_more;
@@ -580,7 +581,14 @@ static void scan_folder(lgs_node *app, const char *root)
             lgs_path_kind(full, NULL) != LGS_KIND_DIR) {
             continue;
         }
-        if (lgs_path_join(xex, sizeof(xex), full, "default.xex") == 0 && lgs_path_kind(xex, NULL) == LGS_KIND_FILE) {
+        /* A folder game's executable: default.xex, and on the original Xbox build default.xbe. */
+        found_exe = lgs_path_join(xex, sizeof(xex), full, "default.xex") == 0 && lgs_path_kind(xex, NULL) == LGS_KIND_FILE;
+#ifdef LUMEN_OGXBOX
+        if (!found_exe) {
+            found_exe = lgs_path_join(xex, sizeof(xex), full, "default.xbe") == 0 && lgs_path_kind(xex, NULL) == LGS_KIND_FILE;
+        }
+#endif
+        if (found_exe) {
             char title[LGS_TITLE_LEN];
             uint32_t title_id = 0u;
             lgs_local *g;

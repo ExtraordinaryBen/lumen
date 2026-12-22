@@ -353,7 +353,7 @@ static void *run(void *arg)
 	/* The console's network comes up after Lumen starts; a PC's is up, or loopback will do. */
 	char address[64] = "";
 	while (lm_address(address, sizeof address) != 0) {
-		if (strcmp(lm_platform_name, "xbox360") != 0) {
+		if (strcmp(lm_platform_name, "host") == 0) {
 			address[0] = '\0';
 			break;
 		}
@@ -523,6 +523,10 @@ static int game_title(void *ctx, const char *path, char *title, size_t cap, uint
 	const size_t length = strlen(path);
 	if (known || (length >= 11 && strcasecmp(path + length - 11, "default.xex") == 0))
 		return 1;
+#ifdef LUMEN_OGXBOX
+	if (length >= 11 && strcasecmp(path + length - 11, "default.xbe") == 0)
+		return 1;
+#endif
 	lm_stfs_info info;
 	char error[128];
 	const int game = lm_stfs_read(path, &info, error, sizeof error) == 0 && lm_stfs_is_game(info.content_type);

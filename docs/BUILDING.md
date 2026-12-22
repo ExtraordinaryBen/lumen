@@ -95,22 +95,33 @@ same core and the same RmlUi page; a game there is a folder with a `default.xbe`
 `G:\Games`.
 
 Tried in xemu (and not yet on a console): the games library (name, title ID and title image from each XBE's certificate,
-cached in `lumen.db`), the list, a game's page, moving by buttons, Lua 5.4 and the plugins that need no network, and
-starting a game. Built but not yet tried there: covers, favorites, settings, Files, Music, Photos. Not done: anything over
-the network (FTP, Game Share, HTTP and LuaSocket report "not on the original Xbox yet"), sound, CD audio, the on-screen
-keyboard, and the title images of retail XBEs in XPR format (the BMP ones some tools write, and generated XPR files, are
-tested; real retail XPRs aren't).
+cached in `lumen.db`), the list, a game's page, moving by buttons, Lua 5.4 and the plugins that need no network, starting
+a game, the network (an address by DHCP, or the one in the console's own network settings), **FTP** (a real client's login,
+the drives' listing, uploads, downloads, resuming, renaming and deleting) and **Game Share** (a second node finds the
+console, lists its games with their names and title IDs, and downloads one from it, verified). Built but not yet tried
+there: covers, favorites, settings, Files, Music, Photos. Not done: HTTP (so no cover fetching), LuaSocket and the plugins
+that use it (`netcheck` isn't in the console's dist), the dev server, sound, CD audio, the on-screen keyboard, and the
+title images of retail XBEs in XPR format (the BMP ones some tools write, and generated XPR files, are tested; real retail
+XPRs aren't).
 
 ```bash
 git clone --recursive https://github.com/XboxDev/nxdk.git ~/nxdk
 export NXDK_DIR=$HOME/nxdk
-make -C $NXDK_DIR NXDK_ONLY=y NXDK_SDL=y NXDK_CXX=y      # nxdk's libraries, once
+port/nxdk/build-nxdk.sh                                  # nxdk's libraries, once: with lwIP sized for FTP and Game Share
 cmake -S . -B build/ogxbox -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/port/nxdk/toolchain.cmake
 cmake --build build/ogxbox                                # build/ogxbox/dist/Lumen holds default.xbe and its folders
 ```
 
 Copy `dist/Lumen` to the console and start `default.xbe`, or install it as the dashboard (`C:\xboxdash.xbe`, the rest of the
 folder beside it). Add `-DLUMEN_OGXBOX_AUTOTEST=ON` for a build that presses a few buttons and saves screenshots.
+
+**The network.** nxdk's lwIP allows four sockets as shipped, and FTP and Game Share need more, so `port/nxdk/build-nxdk.sh`
+builds nxdk's libraries with the limits in `port/nxdk/lwip_defines.txt` (32 sockets and the pools to match), which Lumen is
+compiled with too. The socket headers (`sys/socket.h`, `netinet/in.h`, `arpa/inet.h`, `netdb.h`, `poll.h`) are lwIP's, and
+`close`, `read`, `write`, `fcntl` and `ioctl` in `posix.c` take both files and sockets. The network comes up on a thread of
+its own at start (`nxNetInit` waits for DHCP, up to ten seconds), using the console's own network settings when it has them;
+FTP and Game Share wait for the address, as on the 360. FTP shows the drives (`/C`, `/E`, `/G`, ...; a partition that isn't
+formatted doesn't show); Game Share shares each game folder holding a `default.xbe`.
 
 **What `port/nxdk` is.** nxdk has no POSIX and a libc (pdclib) with gaps, so `port/nxdk` supplies what the core uses:
 `pthread.h` over C11 threads, `dirent`, `stat`, `statvfs` and file descriptors over the Windows-style file API, `strcasecmp`,
@@ -120,6 +131,11 @@ and the `<math.h>` functions pdclib leaves as `assert(0)` (`libc_shims.cpp`), an
 `lm_posix.h` is force-included because nxdk's own empty `unistd.h` is found first. `src/ogxbox/` is the platform (what
 `lm_platform.h` asks for), the NV2A renderer (`render_pbkit.cpp`, shaders `vs.vs.cg` and `ps.ps.cg`) and the entry point;
 `net_stubs.c` stands in for the network modules until lwIP is wired in.
+
+**Trying the network in xemu:** `tools/ogxbox/test-net.sh ftp` and `test-net.sh gameshare` boot Lumen with xemu's NAT
+networking (a build without the self-test: `cmake -B build/ogxbox-net ... -DLUMEN_OGXBOX_AUTOTEST=OFF`), forward ports to the
+guest through xemu's monitor, and run a real FTP session (`ftp_test.py`) or a second node, `lgsd`, from the PC build
+(`gameshare_test.py`).
 
 **Trying it in xemu** (`tools/ogxbox/`): `test-xemu.sh` builds a hard-disk image with Lumen as the dashboard and generated
 games on E:, boots it in xemu, and reads `lumen.log` and the screenshots back out. It needs a patched BIOS

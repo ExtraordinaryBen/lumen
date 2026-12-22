@@ -13,7 +13,9 @@ without a USB drive. It runs while Lumen does, and only then: starting a game en
      you trust, as Game Share is.
 2. On a PC, connect with any FTP client: FileZilla, WinSCP, `ftp` on the command line, Windows Explorer's
    `ftp://xbox:xbox@192.168.1.184/`, a phone's file manager. A notification says `FTP: <address> logged in`.
-3. The root is the list of drives: `/hdd`, `/usb0`, `/usb1`, `/usb2` and `/dvd` (those that are there show). The same
+3. On the original Xbox the root is its partitions instead: `/C`, `/E`, `/G`, `/X`, `/Y`, `/Z` (those formatted), `/E/Games`
+   being `E:\Games`.
+   On the Xbox 360 the root is the list of drives: `/hdd`, `/usb0`, `/usb1`, `/usb2` and `/dvd` (those that are there show). The same
    paths as Lumen's own: `/hdd/Games/Halo` is `hdd:\Games\Halo`, and `/hdd/Content/0000000000000000` is where the
    console keeps Games on Demand and arcade games.
 4. Starting a game while a file is being copied asks first ("a file is being copied over FTP. Start it again to stop

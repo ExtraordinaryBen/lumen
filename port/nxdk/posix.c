@@ -18,6 +18,8 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/time.h>
+#include <lwip/sockets.h>
+#include <lwip/netdb.h>
 #include <unistd.h>
 #include <stdio.h>
 
@@ -63,6 +65,23 @@ static int fail(void)
 	return -1;
 }
 
+/* ---- paths ---- */
+
+/* The path as nxdk's file system wants it: '\\' between names, and only one: Lumen's code joins "E:\\" and a name with a
+ * separator of its own (E:\\\\Games), which the 360's drives accept and nxdk's don't. */
+static const char *clean(const char *path, char *out, size_t bytes)
+{
+	size_t n = 0;
+	for (const char *p = path; *p && n + 1 < bytes; p++) {
+		const char c = *p == '/' ? '\\' : *p;
+		if (c == '\\' && n && out[n - 1] == '\\')
+			continue;
+		out[n++] = c;
+	}
+	out[n] = 0;
+	return out;
+}
+
 /* ---- directories ---- */
 
 struct lm_nxdk_dir {
@@ -72,9 +91,10 @@ struct lm_nxdk_dir {
 	struct dirent entry;
 };
 
-DIR *opendir(const char *path)
+DIR *opendir(const char *original)
 {
-	char pattern[MAX_PATH];
+	char pattern[MAX_PATH], cleaned[MAX_PATH];
+	const char *path = clean(original, cleaned, sizeof cleaned);
 	size_t n = strlen(path);
 	if (n + 3 > sizeof pattern) {
 		errno = ENAMETOOLONG;
@@ -146,9 +166,10 @@ static void fill_stat(struct stat *st, DWORD attributes, DWORD size_high, DWORD 
 	st->st_ctime = filetime_to_time(created);
 }
 
-int stat(const char *path, struct stat *st)
+int stat(const char *original, struct stat *st)
 {
-	char trimmed[MAX_PATH];
+	char trimmed[MAX_PATH], cleaned[MAX_PATH];
+	const char *path = clean(original, cleaned, sizeof cleaned);
 	size_t n = strlen(path);
 	if (n >= sizeof trimmed) {
 		errno = ENAMETOOLONG;
@@ -183,17 +204,28 @@ int lstat(const char *path, struct stat *st) { return stat(path, st); }
 
 int mkdir(const char *path, mode_t mode)
 {
+	char cleaned[MAX_PATH];
 	(void)mode;
-	return CreateDirectoryA(path, NULL) ? 0 : fail();
+	return CreateDirectoryA(clean(path, cleaned, sizeof cleaned), NULL) ? 0 : fail();
 }
 
-int unlink(const char *path) { return DeleteFileA(path) ? 0 : fail(); }
-int rmdir(const char *path) { return RemoveDirectoryA(path) ? 0 : fail(); }
+int unlink(const char *path)
+{
+	char cleaned[MAX_PATH];
+	return DeleteFileA(clean(path, cleaned, sizeof cleaned)) ? 0 : fail();
+}
+
+int rmdir(const char *path)
+{
+	char cleaned[MAX_PATH];
+	return RemoveDirectoryA(clean(path, cleaned, sizeof cleaned)) ? 0 : fail();
+}
 
 int statvfs(const char *path, struct statvfs *st)
 {
+	char cleaned[MAX_PATH];
 	ULARGE_INTEGER avail, total, free_bytes;
-	if (!GetDiskFreeSpaceExA(path, &avail, &total, &free_bytes))
+	if (!GetDiskFreeSpaceExA(clean(path, cleaned, sizeof cleaned), &avail, &total, &free_bytes))
 		return fail();
 	/* FATX's usual cluster. */
 	const unsigned long block = 16384;
@@ -240,8 +272,10 @@ static HANDLE handle_of(int fd)
 	return i >= 0 && i < LM_MAX_FILES ? files[i].handle : NULL;
 }
 
-int open(const char *path, int flags, ...)
+int open(const char *original, int flags, ...)
 {
+	char cleaned[MAX_PATH];
+	const char *path = clean(original, cleaned, sizeof cleaned);
 	call_once(&files_once, files_init);
 	DWORD access = (flags & O_ACCMODE) == O_RDONLY ? GENERIC_READ : (flags & O_ACCMODE) == O_WRONLY ? GENERIC_WRITE : GENERIC_READ | GENERIC_WRITE;
 	DWORD disposition = OPEN_EXISTING;
@@ -270,6 +304,8 @@ int open(const char *path, int flags, ...)
 int close(int fd)
 {
 	call_once(&files_once, files_init);
+	if (fd < LM_FD_BASE)
+		return lwip_close(fd);
 	const int i = fd - LM_FD_BASE;
 	if (i < 0 || i >= LM_MAX_FILES || !files[i].handle) {
 		errno = EBADF;
@@ -284,6 +320,8 @@ int close(int fd)
 
 ssize_t read(int fd, void *buffer, size_t bytes)
 {
+	if (fd < LM_FD_BASE)
+		return lwip_read(fd, buffer, bytes);
 	HANDLE h = handle_of(fd);
 	DWORD got = 0;
 	if (!h) { errno = EBADF; return -1; }
@@ -294,6 +332,8 @@ ssize_t read(int fd, void *buffer, size_t bytes)
 
 ssize_t write(int fd, const void *buffer, size_t bytes)
 {
+	if (fd < LM_FD_BASE)
+		return lwip_write(fd, buffer, bytes);
 	HANDLE h = handle_of(fd);
 	DWORD put = 0;
 	if (!h) { errno = EBADF; return -1; }
@@ -490,4 +530,60 @@ struct tm *localtime_r(const time_t *time, struct tm *result)
 {
 	const time_t shifted = (time_t)((int64_t)*time + utc_offset_seconds());
 	return gmtime_r(&shifted, result);
+}
+
+/* ---- fcntl and ioctl: sockets only ---- */
+
+int fcntl(int fd, int command, ...)
+{
+	va_list args;
+	va_start(args, command);
+	const int value = va_arg(args, int);
+	va_end(args);
+	return lwip_fcntl(fd, command, value);
+}
+
+int ioctl(int fd, long request, ...)
+{
+	va_list args;
+	va_start(args, request);
+	void *argument = va_arg(args, void *);
+	va_end(args);
+	return lwip_ioctl(fd, request, argument);
+}
+
+/* ---- string.h, netdb.h ---- */
+
+char *strtok_r(char *text, const char *delimiters, char **save)
+{
+	char *start = text ? text : *save;
+	if (!start)
+		return NULL;
+	start += strspn(start, delimiters);
+	if (!*start) {
+		*save = NULL;
+		return NULL;
+	}
+	char *end = start + strcspn(start, delimiters);
+	if (*end) {
+		*end = 0;
+		*save = end + 1;
+	} else {
+		*save = NULL;
+	}
+	return start;
+}
+
+/* lwIP's getaddrinfo gives codes (EAI_*) but no text for them. */
+const char *gai_strerror(int code)
+{
+	switch (code) {
+	case 0: return "no error";
+	case EAI_NONAME: return "name not found";
+	case EAI_SERVICE: return "service not found";
+	case EAI_FAIL: return "name lookup failed";
+	case EAI_MEMORY: return "out of memory";
+	case EAI_FAMILY: return "address family not supported";
+	default: return "name lookup failed";
+	}
 }
