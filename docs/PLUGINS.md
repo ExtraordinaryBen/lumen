@@ -540,7 +540,8 @@ and the Lua modules (`socket.http`, `socket.url`, `ltn12`, `mime`). On the conso
   there and then, holding up the dashboard. Look names up with `lumen.resolve` first.
 - **No reverse DNS.** `socket.dns.tohostname` gives back the address.
 - **No HTTPS** in LuaSocket: `lumen.http` has it.
-- **Loopback:** the console can't bind 127.0.0.1 or its own address; listen on every address (`"*"`) instead.
+- **Loopback:** the Xbox 360 can't bind 127.0.0.1 or its own address; listen on every address (`"*"`) instead.
+- **On the original Xbox**, IPv6 and multicast (`setoption("ip-add-membership")`) fail, as there; reverse DNS gives back the address.
 
 A task waiting on the network looks like this:
 

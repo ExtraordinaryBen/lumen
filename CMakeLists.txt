@@ -18,9 +18,10 @@ if(NXDK)
 	add_compile_options(${LWIP_DEFINES} -DLWIP_POSIX_SOCKETS_IO_NAMES=0 -DLWIP_TIMEVAL_PRIVATE=0)
 	include_directories(BEFORE port/nxdk/include third_party/printf/src
 		${NXDK_DIR}/lib/net/lwip/src/include ${NXDK_DIR}/lib/net/nforceif/include)
-	add_compile_options(-include ${CMAKE_SOURCE_DIR}/port/nxdk/include/lm_posix.h -O2)
+	# SHELL: keeps CMake from merging this -include with another into one option.
+	add_compile_options("SHELL:-include ${CMAKE_SOURCE_DIR}/port/nxdk/include/lm_posix.h" -O2)
 	# STBI_NO_SIMD: the console's CPU is a Pentium III, SSE but not SSE2, which stb_image's fast paths want.
-	add_compile_definitions(LUMEN_OGXBOX LUMEN_NO_LUASOCKET STBI_NO_SIMD)
+	add_compile_definitions(LUMEN_OGXBOX STBI_NO_SIMD)
 	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-rtti")
 endif()
 
@@ -41,10 +42,10 @@ if(NXDK)
 	# nxdk's compiler says it is Windows, which would have Lua use _popen and DLLs; plain C is what its libc has. Not
 	# LUA_USE_C89: that makes Lua's integers 32-bit in the library while Lumen's own files (which see _WIN32, so the 64-bit
 	# default) use 64, and luaL_checkversion then refuses the mismatch (the sizes of game files need 64 bits anyway).
-	target_compile_options(lua PRIVATE -U_WIN32)
+	# -U_WIN32 also makes LUA_DIRSEP "/", which nxdk's file functions refuse ("lib\socket/url.lua"): its paths want backslashes.
+	target_compile_options(lua PRIVATE -U_WIN32 "-DLUA_DIRSEP=\"\\\\\"")
 endif()
 
-if(NOT NXDK)
 # LuaSocket's C core (socket.core, mime.core); its Lua modules go into lib/.
 add_library(luasocket STATIC
 	${LUASOCKET_DIR}/auxiliar.c ${LUASOCKET_DIR}/buffer.c ${LUASOCKET_DIR}/compat.c ${LUASOCKET_DIR}/except.c
@@ -61,6 +62,15 @@ if(XSDK)
 	target_compile_options(luasocket PRIVATE -include ${CMAKE_SOURCE_DIR}/port/luasocket/xsdk_compat.h)
 	set_target_properties(luasocket PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
 endif()
+if(NXDK)
+	# nxdk says it is Windows, which would have LuaSocket use Winsock (wsocket.c); its POSIX files (usocket.c) are listed above,
+	# on lwIP's BSD sockets. Not the IPv6 and multicast names lwIP leaves out (port/luasocket/nxdk_compat.h).
+	target_sources(luasocket PRIVATE port/luasocket/nxdk_compat.c)
+	target_include_directories(luasocket PRIVATE port/luasocket)
+	target_compile_options(luasocket PRIVATE -U_WIN32 "SHELL:-include ${CMAKE_SOURCE_DIR}/port/luasocket/nxdk_compat.h")
+	set_target_properties(luasocket PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
+	# buffer.c calls no socket function, but has a member named send, which lwIP's send() macro would take.
+	set_source_files_properties(${LUASOCKET_DIR}/buffer.c PROPERTIES COMPILE_DEFINITIONS LWIP_COMPAT_SOCKETS=0)
 endif()
 
 # SQLite as released, for lumen.db (src/core/lm_db.c), with its OS layer left out: src/core/lm_vfs.c is its file
@@ -241,7 +251,7 @@ elseif(NXDK)
 	add_executable(lumen ${CORE_SOURCES} src/ogxbox/main.cpp src/ogxbox/render_pbkit.cpp src/ogxbox/platform.c
 		src/ogxbox/net_stubs.c port/nxdk/posix.c port/nxdk/printf_shims.c port/nxdk/libc_shims.cpp)
 	target_include_directories(lumen PRIVATE src/core src/ogxbox ${CMAKE_BINARY_DIR}/shaders ${NXDK_DIR}/lib/sdl/SDL2/include)
-	target_link_libraries(lumen PRIVATE lumen_ui gameshare lua sqlite printf
+	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite printf
 		${NXDK_DIR}/lib/nxdk_net.lib ${NXDK_DIR}/lib/SDL2.lib ${NXDK_DIR}/lib/pbkit.lib ${NXDK_DIR}/lib/nxdk_automount_d.lib ${NXDK_DIR}/lib/nxdk_usb.lib)
 	# The first definition wins: port/nxdk's printf, strtod and sscanf over pdclib's unfinished ones.
 	# -include:_automount_d_drive pulls in nxdk's D: automount, which nxdk's Makefile adds the same way: D: is the folder the XBE runs from.
@@ -306,10 +316,9 @@ add_custom_target(dist ALL
 	VERBATIM)
 add_dependencies(dist ${MAIN_TARGET})
 if(NXDK)
-	# The original Xbox's page also fits a 4:3 screen (port/nxdk/ogxbox.rcss), and has no LuaSocket yet for netcheck.
+	# The original Xbox's page also fits a 4:3 screen (port/nxdk/ogxbox.rcss).
 	add_custom_command(TARGET dist POST_BUILD
 		COMMAND sh -c "cat '${CMAKE_SOURCE_DIR}/ui/shell.rcss' '${CMAKE_SOURCE_DIR}/port/nxdk/ogxbox.rcss' > '${DIST}/ui/shell.rcss'"
-		COMMAND ${CMAKE_COMMAND} -E remove_directory ${DIST}/plugins/netcheck
 		VERBATIM)
 endif()
 if(MAIN_BINARY)

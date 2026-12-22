@@ -1,5 +1,5 @@
 #!/bin/bash
-# test-net.sh [ftp|gameshare] [tag]: the network on the original Xbox, in xemu: boots Lumen with FTP on and xemu's NAT networking, forwards the
+# test-net.sh [ftp|gameshare|luasocket] [tag]: the network on the original Xbox, in xemu: boots Lumen with FTP on and xemu's NAT networking, forwards the
 # host's port 2121 to the guest's 21 (and each passive data port) through xemu's monitor, runs a real FTP session (ftp_test.py), then stops xemu cleanly
 # and reads lumen.log out of the disk image. Same risks and requirements as run-xemu-gpu.sh; BIOS=... picks the BIOS.
 set -e
@@ -16,9 +16,11 @@ case "$WHAT" in
 ftp) printf 'ftp = on\n' > "$W/lumen.ini" ;;
 # 10.0.2.2 is the host as xemu's NAT shows it; the node announces to it directly, as a LAN that drops broadcasts needs.
 gameshare) printf 'gameshare = on\ngameshare_name = Xbox test\ngameshare_folder = E:\\Games\ngameshare_peer = 10.0.2.2\nftp = off\n' > "$W/lumen.ini" ;;
-*) echo "usage: $0 [ftp|gameshare] [tag]"; exit 2 ;;
+luasocket) printf 'ftp = off\n' > "$W/lumen.ini"; mkdir -p "$W/plugins"; cp -r "$DIST/plugins/." "$W/plugins/"; cp -r "$HERE/socktest" "$W/plugins/socktest" ;;
+*) echo "usage: $0 [ftp|gameshare|luasocket] [tag]"; exit 2 ;;
 esac
-python3 -I "$HERE/make-hdd.py" "$W/hdd.qcow2" "$DIST/default.xbe" "$DIST/ui:ui" "$DIST/lib:lib" "$DIST/plugins:plugins" "$W/lumen.ini" \
+[ "$WHAT" = luasocket ] && PLUGINS=$W/plugins
+python3 -I "$HERE/make-hdd.py" "$W/hdd.qcow2" "$DIST/default.xbe" "$DIST/ui:ui" "$DIST/lib:lib" "${PLUGINS:-$DIST/plugins}:plugins" "$W/lumen.ini" \
     --e "$ROOT/build/ogxbox/games:Games" >/dev/null
 BIOS_FILE=${BIOS:-$ROOT/build/Complex_4627.bin}
 cat > "$W/xemu.toml" <<EOT
@@ -51,5 +53,5 @@ kill $XPID 2>/dev/null; wait $XPID 2>/dev/null || true; trap - EXIT
 OUT=$W/out; rm -rf "$OUT"
 python3 -I "$HERE/hdd-get.py" "$W/hdd.qcow2" "$OUT" lumen.log >/dev/null 2>&1 || true
 echo "---- lumen.log (network, FTP) ----"
-grep -i "network\|ftp\|gameshare\|game share\|address\|FATAL" "$OUT/lumen.log" 2>/dev/null | head -20 || echo "(no log)"
+grep -i "PASS\|FAIL\|network\|ftp\|gameshare\|game share\|address\|FATAL" "$OUT/lumen.log" 2>/dev/null | head -20 || echo "(no log)"
 exit $RESULT
