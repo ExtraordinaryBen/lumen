@@ -8,10 +8,17 @@
 extern "C" {
 #endif
 
-enum {
-	O_RDONLY = 0, O_WRONLY = 1, O_RDWR = 2, O_ACCMODE = 3,
-	O_CREAT = 0x40, O_EXCL = 0x80, O_TRUNC = 0x200, O_APPEND = 0x400, O_CLOEXEC = 0x80000,
-};
+/* Macros, not an enum: lwIP's sockets.h defines its own (O_RDONLY is 2 there, O_RDWR here) unless these are macros already.
+ * lm_posix.h forces this header in first. */
+#define O_RDONLY 0
+#define O_WRONLY 1
+#define O_RDWR 2
+#define O_ACCMODE 3
+#define O_CREAT 0x40
+#define O_EXCL 0x80
+#define O_TRUNC 0x200
+#define O_APPEND 0x400
+#define O_CLOEXEC 0x80000
 /* fcntl is for sockets, which are lwIP's, so these are its numbers (a socket's O_NONBLOCK is 1; no file is opened with it). */
 #ifndef O_NONBLOCK
 #define O_NONBLOCK 1

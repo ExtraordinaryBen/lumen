@@ -78,7 +78,8 @@ static int exec(lm_db *db, const char *sql)
 	char *message = NULL;
 	if (sqlite3_exec(db->sql, sql, NULL, NULL, &message) == SQLITE_OK)
 		return 0;
-	lm_log("db: %s", message ? message : sqlite3_errmsg(db->sql));
+	/* The extended code says which file operation failed, where the message is only "disk I/O error". */
+	lm_log("db: %s (SQLite %d)", message ? message : sqlite3_errmsg(db->sql), sqlite3_extended_errcode(db->sql));
 	sqlite3_free(message);
 	return -1;
 }

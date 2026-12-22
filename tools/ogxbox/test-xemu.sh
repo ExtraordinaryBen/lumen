@@ -21,3 +21,8 @@ for f in "$OUT"/*.bmp; do [ -f "$f" ] && python3 -I -c "import sys; from PIL imp
 python3 -I "$HERE/hdd-get.py" "$ROOT/build/xemu/$TAG/hdd.qcow2" "$OUT" --drive e --dir /Games/LaunchTest launched.txt 2>/dev/null \
     && echo "launch marker: FOUND (Lumen started the test game)" || echo "launch marker: NOT FOUND (the test game never ran)"
 echo "---- lumen.log ----"; cat "$OUT/lumen.log" 2>/dev/null || echo "(no log: Lumen never ran)"
+# lumen.db must open and save: a log without it, or with a database error, fails the test.
+if ! grep -q "library: .* games" "$OUT/lumen.log" 2>/dev/null; then echo "database: UNKNOWN (Lumen never got to the games)"; exit 1; fi
+if grep -E "\] db: |saved to lumen\.db" "$OUT/lumen.log"; then echo "database: FAILED"; exit 1; fi
+[ -s "$OUT/lumen.db" ] || { echo "database: FAILED (lumen.db is missing or empty)"; exit 1; }
+echo "database: OK"
