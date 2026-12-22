@@ -29,6 +29,9 @@ typedef enum lm_game_kind {
 	/* The game in the disc drive (lm_disc.c), or a music CD (path LM_MUSIC_CD_PATH): first in the list, and never kept
 	 * in the cache. */
 	LM_GAME_DISC,
+	/* An original Xbox game on the original Xbox build (LUMEN_OGXBOX): a folder holding a default.xbe. After the others,
+	 * so the numbers lumen.db keeps for them stay as they were. */
+	LM_GAME_XBE,
 } lm_game_kind;
 
 typedef struct lm_game {

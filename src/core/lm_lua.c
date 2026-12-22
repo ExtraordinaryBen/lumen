@@ -21,8 +21,10 @@
 #include "lm_tags.h"
 #include "lm_xex.h"
 
+#ifndef LUMEN_NO_LUASOCKET
 int luaopen_socket_core(lua_State *L);
 int luaopen_mime_core(lua_State *L);
+#endif
 
 enum {
 	/* The instruction hook's period, and how many periods one call into Lua may take: about 200 million
@@ -1001,10 +1003,12 @@ static void set_package_path(lua_State *L, const char *base)
 	lua_pushstring(L, "");
 	lua_setfield(L, -2, "cpath");
 	lua_getfield(L, -1, "preload");
+#ifndef LUMEN_NO_LUASOCKET
 	lua_pushcfunction(L, luaopen_socket_core);
 	lua_setfield(L, -2, "socket.core");
 	lua_pushcfunction(L, luaopen_mime_core);
 	lua_setfield(L, -2, "mime.core");
+#endif
 	lua_pop(L, 2);
 }
 

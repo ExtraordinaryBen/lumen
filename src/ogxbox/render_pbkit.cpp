@@ -1,0 +1,409 @@
+// RmlUi render interface for the original Xbox NV2A GPU. See RenderPbkit.h.
+#include "render_pbkit.h"
+#include <hal/debug.h>
+#include <pbkit/pbkit.h>
+#include <windows.h>
+#include <xboxkrnl/xboxkrnl.h>
+#include <RmlUi/Core/Vertex.h>
+#include <memory>
+#include "ui_system.h"
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <strings.h>
+
+#define MASK(mask, val) (((val) << (ffs(mask) - 1)) & (mask))
+#define MAXRAM 0x03FFAFFF
+#define MAX_INDEX_BATCH 120 // dwords (two 16-bit indices each); multiple of 3 indices per batch
+
+namespace lumen {
+
+static_assert(sizeof(Rml::Vertex) == 20, "Vertex layout changed");
+static_assert(offsetof(Rml::Vertex, colour) == 8 && offsetof(Rml::Vertex, tex_coord) == 12, "Vertex layout changed");
+
+enum { ATTR_POSITION = 0, ATTR_DIFFUSE = 3, ATTR_TEXCOORD0 = 9 };
+
+struct RenderPbkit::Geometry {
+    void* vertices;       // GPU-visible contiguous memory
+    uint32_t* indices;    // packed 16-bit pairs, pushed through the pushbuffer
+    uint32_t index_dwords;
+    std::vector<Rml::Vertex> cpu; // for gradients, which rewrite the texture coordinates
+};
+
+struct RenderPbkit::Gradient {
+    UiGradient g;
+};
+
+struct RenderPbkit::Texture {
+    int w, h, pitch;
+    void* data;
+};
+
+static void* AllocGpu(size_t bytes)
+{
+    return MmAllocateContiguousMemoryEx(bytes, 0, MAXRAM, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+}
+
+RenderPbkit::RenderPbkit(int width, int height) : width(width), height(height)
+{
+    // Vertex program
+    uint32_t vs_program[] = {
+#include "vs.inl"
+    };
+    uint32_t* p = pb_begin();
+    p = pb_push1(p, NV097_SET_TRANSFORM_PROGRAM_START, 0);
+    p = pb_push1(p, NV097_SET_TRANSFORM_EXECUTION_MODE,
+        MASK(NV097_SET_TRANSFORM_EXECUTION_MODE_MODE, NV097_SET_TRANSFORM_EXECUTION_MODE_MODE_PROGRAM)
+            | MASK(NV097_SET_TRANSFORM_EXECUTION_MODE_RANGE_MODE, NV097_SET_TRANSFORM_EXECUTION_MODE_RANGE_MODE_PRIV));
+    p = pb_push1(p, NV097_SET_TRANSFORM_PROGRAM_CXT_WRITE_EN, 0);
+    pb_end(p);
+
+    p = pb_begin();
+    p = pb_push1(p, NV097_SET_TRANSFORM_PROGRAM_LOAD, 0);
+    pb_end(p);
+    for (size_t i = 0; i < sizeof(vs_program) / 16; i++) {
+        p = pb_begin();
+        pb_push(p++, NV097_SET_TRANSFORM_PROGRAM, 4);
+        memcpy(p, &vs_program[i * 4], 4 * 4);
+        p += 4;
+        pb_end(p);
+    }
+
+    // Fragment program (texture * vertex colour)
+    p = pb_begin();
+#include "ps.inl"
+    pb_end(p);
+
+    const uint8_t white_px[4] = { 255, 255, 255, 255 };
+    white = CreateTexture(1, 1, white_px);
+
+    sx1 = width;
+    sy1 = height;
+}
+
+RenderPbkit::~RenderPbkit()
+{
+    while (pb_busy()) {}
+    EndFrame();
+    ReleaseTexture((Rml::TextureHandle)white);
+    EndFrame();
+}
+
+void RenderPbkit::BeginFrame()
+{
+    uint32_t* p = pb_begin();
+
+    // Fixed 2D state: premultiplied alpha blend, no depth/cull/stencil/lighting.
+    p = pb_push1(p, NV097_SET_DEPTH_TEST_ENABLE, 0);
+    p = pb_push1(p, NV097_SET_DEPTH_MASK, 0);
+    p = pb_push1(p, NV097_SET_CULL_FACE_ENABLE, 0);
+    p = pb_push1(p, NV097_SET_STENCIL_TEST_ENABLE, 0);
+    p = pb_push1(p, NV097_SET_ALPHA_TEST_ENABLE, 0);
+    p = pb_push1(p, NV097_SET_LIGHTING_ENABLE, 0);
+    p = pb_push1(p, NV097_SET_COLOR_MASK,
+        NV097_SET_COLOR_MASK_BLUE_WRITE_ENABLE | NV097_SET_COLOR_MASK_GREEN_WRITE_ENABLE
+            | NV097_SET_COLOR_MASK_RED_WRITE_ENABLE | NV097_SET_COLOR_MASK_ALPHA_WRITE_ENABLE);
+    p = pb_push1(p, NV097_SET_BLEND_ENABLE, 1);
+    p = pb_push1(p, NV097_SET_BLEND_FUNC_SFACTOR, NV097_SET_BLEND_FUNC_SFACTOR_V_ONE);
+    p = pb_push1(p, NV097_SET_BLEND_FUNC_DFACTOR, NV097_SET_BLEND_FUNC_SFACTOR_V_ONE_MINUS_SRC_ALPHA);
+    p = pb_push1(p, NV097_SET_BLEND_EQUATION, NV097_SET_BLEND_EQUATION_V_FUNC_ADD);
+
+    // Only texture stage 0 is used.
+    p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_ENABLE(1), 0x0003ffc0);
+    p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_ENABLE(2), 0x0003ffc0);
+    p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_ENABLE(3), 0x0003ffc0);
+    pb_end(p);
+
+    // Reset all vertex attributes, then describe ours (the buffer address changes per draw).
+    p = pb_begin();
+    pb_push(p++, NV097_SET_VERTEX_DATA_ARRAY_FORMAT, 16);
+    for (int i = 0; i < 16; i++) *(p++) = NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F;
+    pb_end(p);
+
+    scissor_on = false;
+    sx0 = sy0 = 0;
+    sx1 = width;
+    sy1 = height;
+    has_transform = false;
+    ApplyScissor();
+}
+
+void RenderPbkit::EndFrame()
+{
+    while (pb_busy()) {}
+    for (void* mem : pending_free) MmFreeContiguousMemory(mem);
+    pending_free.clear();
+}
+
+RenderPbkit::Texture* RenderPbkit::CreateTexture(int w, int h, const Rml::byte* rgba)
+{
+    Texture* t = new Texture;
+    t->w = w;
+    t->h = h;
+    t->pitch = (w * 4 + 63) & ~63; // keep rows 64-byte aligned
+    t->data = AllocGpu((size_t)t->pitch * h);
+    if (!t->data) {
+        delete t;
+        return nullptr;
+    }
+    // A8R8G8B8 is B,G,R,A in memory; RmlUi gives R,G,B,A (premultiplied).
+    for (int y = 0; y < h; y++) {
+        uint8_t* dst = (uint8_t*)t->data + (size_t)y * t->pitch;
+        const uint8_t* src = rgba + (size_t)y * w * 4;
+        for (int x = 0; x < w; x++, dst += 4, src += 4) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+            dst[3] = src[3];
+        }
+    }
+    return t;
+}
+
+Rml::TextureHandle RenderPbkit::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i dim)
+{
+    return (Rml::TextureHandle)CreateTexture(dim.x, dim.y, source.data());
+}
+
+Rml::TextureHandle RenderPbkit::LoadTexture(Rml::Vector2i& dim, const Rml::String& source)
+{
+    std::vector<Rml::byte> pixels;
+    if (!ui_load_image(source, pixels, dim))
+        return 0;
+    return (Rml::TextureHandle)CreateTexture(dim.x, dim.y, pixels.data());
+}
+
+void RenderPbkit::ReleaseTexture(Rml::TextureHandle handle)
+{
+    Texture* t = (Texture*)handle;
+    if (!t) return;
+    pending_free.push_back(t->data);
+    delete t;
+}
+
+Rml::CompiledGeometryHandle RenderPbkit::CompileGeometry(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices)
+{
+    if (vertices.size() > 65535) return 0; // 16-bit hardware indices
+
+    Geometry* g = new Geometry;
+    g->vertices = AllocGpu(vertices.size() * sizeof(Rml::Vertex));
+    if (!g->vertices) {
+        delete g;
+        return 0;
+    }
+    memcpy(g->vertices, vertices.data(), vertices.size() * sizeof(Rml::Vertex));
+    g->cpu.assign(vertices.begin(), vertices.end());
+
+    g->index_dwords = (uint32_t)((indices.size() + 1) / 2);
+    g->indices = new uint32_t[g->index_dwords];
+    for (uint32_t i = 0; i < g->index_dwords; i++) {
+        uint32_t lo = (uint32_t)indices[i * 2];
+        size_t hi_at = (size_t)i * 2 + 1;
+        uint32_t hi = hi_at < indices.size() ? (uint32_t)indices[hi_at] : lo; // pad: incomplete triangle is dropped
+        g->indices[i] = lo | (hi << 16);
+    }
+    return (Rml::CompiledGeometryHandle)g;
+}
+
+void RenderPbkit::ReleaseGeometry(Rml::CompiledGeometryHandle handle)
+{
+    Geometry* g = (Geometry*)handle;
+    if (!g) return;
+    pending_free.push_back(g->vertices);
+    delete[] g->indices;
+    delete g;
+}
+
+void RenderPbkit::EnableScissorRegion(bool enable)
+{
+    scissor_on = enable;
+    ApplyScissor();
+}
+
+void RenderPbkit::SetScissorRegion(Rml::Rectanglei r)
+{
+    sx0 = r.Left();
+    sy0 = r.Top();
+    sx1 = r.Right();
+    sy1 = r.Bottom();
+    ApplyScissor();
+}
+
+void RenderPbkit::SetTransform(const Rml::Matrix4f* t)
+{
+    has_transform = t != nullptr;
+    if (t) transform = *t;
+}
+
+void RenderPbkit::ApplyScissor()
+{
+    int x0 = 0, y0 = 0, x1 = width, y1 = height;
+    if (scissor_on) {
+        x0 = std::max(0, sx0);
+        y0 = std::max(0, sy0);
+        x1 = std::min(width, sx1);
+        y1 = std::min(height, sy1);
+    }
+    // Inclusive window-clip rectangle; an empty region becomes a 1px sliver off-screen-ish at 0,0.
+    int xmax = std::max(x0, x1 - 1), ymax = std::max(y0, y1 - 1);
+    uint32_t horiz = (uint32_t)x0 | ((uint32_t)xmax << 16);
+    uint32_t vert = (uint32_t)y0 | ((uint32_t)ymax << 16);
+
+    uint32_t* p = pb_begin();
+    p = pb_push1(p, NV097_SET_WINDOW_CLIP_TYPE, 0); // inclusive
+    pb_push(p++, NV097_SET_WINDOW_CLIP_HORIZONTAL, 8);
+    for (int i = 0; i < 8; i++) *(p++) = horiz;
+    pb_push(p++, NV097_SET_WINDOW_CLIP_VERTICAL, 8);
+    for (int i = 0; i < 8; i++) *(p++) = vert;
+    pb_end(p);
+}
+
+void RenderPbkit::BindTexture(const Texture* t)
+{
+    uint32_t* p = pb_begin();
+    p = pb_push2(p, NV20_TCL_PRIMITIVE_3D_TX_OFFSET(0), (DWORD)t->data & 0x03ffffff, 0x0001122a); // linear A8R8G8B8
+    p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_NPOT_PITCH(0), t->pitch << 16);
+    p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_NPOT_SIZE(0), (t->w << 16) | t->h);
+    p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_WRAP(0), 0x00030303); // clamp
+    p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_ENABLE(0), 0x4003ffc0);
+    p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_FILTER(0), 0x04074000); // bilinear
+    pb_end(p);
+}
+
+void RenderPbkit::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2f translation, Rml::TextureHandle texture)
+{
+    const Geometry* g = (const Geometry*)handle;
+    if (!g) return;
+    Draw(g->vertices, g->indices, g->index_dwords, texture ? (const Texture*)texture : white, translation);
+}
+
+void RenderPbkit::Draw(const void* vertex_memory, const uint32_t* indices, uint32_t index_dwords, const Texture* tex,
+    Rml::Vector2f translation)
+{
+    if (!tex) return;
+
+    // Row-vector matrix R such that [x y 0 1] * R = transform * [x+tx y+ty 0 1].
+    // Built from the images of the basis vectors so RmlUi's storage order doesn't matter.
+    float r[4][4] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 0, 0 }, { translation.x, translation.y, 0, 1 } };
+    if (has_transform) {
+        Rml::Vector4f ex = transform * Rml::Vector4f(1, 0, 0, 0);
+        Rml::Vector4f ey = transform * Rml::Vector4f(0, 1, 0, 0);
+        Rml::Vector4f o = transform * Rml::Vector4f(translation.x, translation.y, 0, 1);
+        const Rml::Vector4f rows[3] = { ex, ey, o };
+        const int dst[3] = { 0, 1, 3 };
+        for (int i = 0; i < 3; i++) {
+            r[dst[i]][0] = rows[i].x;
+            r[dst[i]][1] = rows[i].y;
+            r[dst[i]][2] = 0.f; // z is unused with depth test off
+            r[dst[i]][3] = rows[i].w;
+        }
+    }
+    const float texscale[4] = { (float)tex->w, (float)tex->h, 1.f, 1.f };
+
+    BindTexture(tex);
+
+    uint32_t* p = pb_begin();
+    p = pb_push1(p, NV097_SET_TRANSFORM_CONSTANT_LOAD, 96);
+    // Constant layout comes from vs.inl: c0-c3 m_xform, c4 texscale, c5 compiler-generated zero.
+    const float zero[4] = { 0, 0, 0, 0 };
+    pb_push(p++, NV097_SET_TRANSFORM_CONSTANT, 24);
+    memcpy(p, r, 16 * 4);
+    p += 16;
+    memcpy(p, texscale, 4 * 4);
+    p += 4;
+    memcpy(p, zero, 4 * 4);
+    p += 4;
+    pb_end(p);
+
+    const uint32_t stride = sizeof(Rml::Vertex);
+    const uint32_t base = (uint32_t)vertex_memory & 0x03ffffff;
+    p = pb_begin();
+    p = pb_push1(p, NV097_SET_VERTEX_DATA_ARRAY_FORMAT + ATTR_POSITION * 4,
+        MASK(NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE, NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F)
+            | MASK(NV097_SET_VERTEX_DATA_ARRAY_FORMAT_SIZE, 2) | MASK(NV097_SET_VERTEX_DATA_ARRAY_FORMAT_STRIDE, stride));
+    p = pb_push1(p, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + ATTR_POSITION * 4, base + offsetof(Rml::Vertex, position));
+    p = pb_push1(p, NV097_SET_VERTEX_DATA_ARRAY_FORMAT + ATTR_DIFFUSE * 4,
+        MASK(NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE, NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_UB_OGL)
+            | MASK(NV097_SET_VERTEX_DATA_ARRAY_FORMAT_SIZE, 4) | MASK(NV097_SET_VERTEX_DATA_ARRAY_FORMAT_STRIDE, stride));
+    p = pb_push1(p, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + ATTR_DIFFUSE * 4, base + offsetof(Rml::Vertex, colour));
+    p = pb_push1(p, NV097_SET_VERTEX_DATA_ARRAY_FORMAT + ATTR_TEXCOORD0 * 4,
+        MASK(NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE, NV097_SET_VERTEX_DATA_ARRAY_FORMAT_TYPE_F)
+            | MASK(NV097_SET_VERTEX_DATA_ARRAY_FORMAT_SIZE, 2) | MASK(NV097_SET_VERTEX_DATA_ARRAY_FORMAT_STRIDE, stride));
+    p = pb_push1(p, NV097_SET_VERTEX_DATA_ARRAY_OFFSET + ATTR_TEXCOORD0 * 4, base + offsetof(Rml::Vertex, tex_coord));
+    pb_end(p);
+
+    for (uint32_t i = 0; i < index_dwords;) {
+        uint32_t n = std::min<uint32_t>(MAX_INDEX_BATCH, index_dwords - i);
+        p = pb_begin();
+        p = pb_push1(p, NV097_SET_BEGIN_END, NV097_SET_BEGIN_END_OP_TRIANGLES);
+        pb_push(p++, 0x40000000 | NV20_TCL_PRIMITIVE_3D_INDEX_DATA, n);
+        memcpy(p, &indices[i], n * sizeof(uint32_t));
+        p += n;
+        p = pb_push1(p, NV097_SET_BEGIN_END, NV097_SET_BEGIN_END_OP_END);
+        pb_end(p);
+        i += n;
+    }
+}
+
+Rml::CompiledShaderHandle RenderPbkit::CompileShader(const Rml::String& name, const Rml::Dictionary& parameters)
+{
+    auto gradient = std::make_unique<Gradient>();
+    if (!ui_gradient_compile(name, parameters, gradient->g)) return 0;
+    return (Rml::CompiledShaderHandle)gradient.release();
+}
+
+void RenderPbkit::ReleaseShader(Rml::CompiledShaderHandle shader)
+{
+    delete (Gradient*)shader;
+}
+
+// A linear gradient is linear in position, so each vertex gets its place along the gradient as a texture
+// coordinate and the GPU interpolates it across a ramp texture holding the stops' colours. Radial, conic and
+// repeating gradients aren't linear across a triangle; they draw as the first stop's colour for now.
+void RenderPbkit::RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry,
+    Rml::Vector2f translation, Rml::TextureHandle)
+{
+    const Gradient* gradient = (const Gradient*)shader;
+    const Geometry* g = (const Geometry*)geometry;
+    if (!gradient || !g || g->cpu.empty()) return;
+
+    const bool linear = gradient->g.kind == UiGradient::LINEAR;
+    const size_t n = g->cpu.size();
+    std::vector<float> t(n, 0.f);
+    float lo = 0.f, hi = 1.f;
+    if (linear) {
+        lo = 1e30f;
+        hi = -1e30f;
+        for (size_t i = 0; i < n; i++) {
+            t[i] = ui_gradient_param(gradient->g, g->cpu[i].tex_coord);
+            lo = std::min(lo, t[i]);
+            hi = std::max(hi, t[i]);
+        }
+        if (hi - lo < 1e-6f) hi = lo + 1e-6f;
+    }
+
+    const int RAMP = 256;
+    std::vector<uint8_t> ramp((size_t)RAMP * 4);
+    for (int k = 0; k < RAMP; k++) {
+        float c[4];
+        ui_gradient_colour_at(gradient->g, lo + (hi - lo) * k / (RAMP - 1), c);
+        for (int j = 0; j < 4; j++) ramp[(size_t)k * 4 + j] = (uint8_t)(std::min(1.f, std::max(0.f, c[j])) * 255.f + 0.5f);
+    }
+    Texture* tex = CreateTexture(RAMP, 1, ramp.data());
+    Rml::Vertex* v = (Rml::Vertex*)AllocGpu(n * sizeof(Rml::Vertex));
+    if (!tex || !v) {
+        if (tex) ReleaseTexture((Rml::TextureHandle)tex);
+        if (v) MmFreeContiguousMemory(v);
+        return;
+    }
+    for (size_t i = 0; i < n; i++) {
+        v[i] = g->cpu[i];
+        const float u = linear ? (t[i] - lo) / (hi - lo) * (RAMP - 1) + 0.5f : 0.5f;
+        v[i].tex_coord = Rml::Vector2f(u / RAMP, 0.5f);
+    }
+    Draw(v, g->indices, g->index_dwords, tex, translation);
+    pending_free.push_back(v);
+    ReleaseTexture((Rml::TextureHandle)tex);
+}
+
+} // namespace lumen

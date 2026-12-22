@@ -12,3 +12,8 @@ scratchpad/
 .idea/
 *.swp
 .DS_Store
+# The original Xbox test game's nxdk build (tools/ogxbox/testgame)
+tools/ogxbox/testgame/bin/
+tools/ogxbox/testgame/*.exe
+tools/ogxbox/testgame/*.obj
+tools/ogxbox/testgame/*.d

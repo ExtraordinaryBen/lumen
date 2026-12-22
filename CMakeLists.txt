@@ -1,10 +1,21 @@
-# Lumen. With xsdk's toolchain file it builds the dashboard for the console, lumen.xex, and dist/Lumen, the folder to
+# Lumen. With nxdk's toolchain (port/nxdk/toolchain.cmake) it builds the dashboard for the original Xbox, default.xbe, and
+# dist/Lumen for it (docs/BUILDING.md). With xsdk's toolchain file it builds the dashboard for the console, lumen.xex, and dist/Lumen, the folder to
 # copy to it; without one, the same on a PC: lumen_host (no window, for tests), lumen_sdl (a window, with SDL3) and the
 # tests (docs/BUILDING.md):
 #   cmake -S . -B build/xbox -G Ninja -DCMAKE_TOOLCHAIN_FILE=$HOME/xsdk/cmake/xsdk.cmake && cmake --build build/xbox
 #   cmake -S . -B build/host -G Ninja && cmake --build build/host && ctest --test-dir build/host
 cmake_minimum_required(VERSION 3.25)
 project(lumen C CXX)
+
+if(NXDK)
+	# The original Xbox build: nxdk has no POSIX, so port/nxdk supplies the parts the core uses (threads, directories, stat,
+	# file descriptors), and a printf that does floating point. LuaSocket, HTTP and the network features wait for lwIP.
+	include_directories(BEFORE port/nxdk/include third_party/printf/src)
+	add_compile_options(-include ${CMAKE_SOURCE_DIR}/port/nxdk/include/lm_posix.h -O2)
+	# STBI_NO_SIMD: the console's CPU is a Pentium III, SSE but not SSE2, which stb_image's fast paths want.
+	add_compile_definitions(LUMEN_OGXBOX LUMEN_NO_LUASOCKET STBI_NO_SIMD)
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-rtti")
+endif()
 
 set(LUA_DIR ${CMAKE_SOURCE_DIR}/third_party/lua/src)
 set(LUASOCKET_DIR ${CMAKE_SOURCE_DIR}/third_party/luasocket/src)
@@ -19,7 +30,14 @@ target_compile_options(lua PRIVATE -w)
 if(XSDK)
 	target_compile_options(lua PRIVATE -include ${CMAKE_SOURCE_DIR}/port/lua/lua_xsdk.h)
 endif()
+if(NXDK)
+	# nxdk's compiler says it is Windows, which would have Lua use _popen and DLLs; plain C is what its libc has. Not
+	# LUA_USE_C89: that makes Lua's integers 32-bit in the library while Lumen's own files (which see _WIN32, so the 64-bit
+	# default) use 64, and luaL_checkversion then refuses the mismatch (the sizes of game files need 64 bits anyway).
+	target_compile_options(lua PRIVATE -U_WIN32)
+endif()
 
+if(NOT NXDK)
 # LuaSocket's C core (socket.core, mime.core); its Lua modules go into lib/.
 add_library(luasocket STATIC
 	${LUASOCKET_DIR}/auxiliar.c ${LUASOCKET_DIR}/buffer.c ${LUASOCKET_DIR}/compat.c ${LUASOCKET_DIR}/except.c
@@ -36,13 +54,22 @@ if(XSDK)
 	target_compile_options(luasocket PRIVATE -include ${CMAKE_SOURCE_DIR}/port/luasocket/xsdk_compat.h)
 	set_target_properties(luasocket PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
 endif()
+endif()
 
 # SQLite as released, for lumen.db (src/core/lm_db.c), with its OS layer left out: src/core/lm_vfs.c is its file
 # layer on both platforms, on POSIX files without locks, as Lumen is the database's one user.
 # libwebp's decoder and demuxer (third_party/webp, BSD): WebP pictures, animated too, for the photo viewer, the covers and plugins' pictures. The
 # SSE2 and SSE4.1 files hold nothing unless the compiler builds for them, so the console takes the plain C.
 file(GLOB WEBP_SOURCES third_party/webp/src/dec/*.c third_party/webp/src/demux/*.c third_party/webp/src/dsp/*.c third_party/webp/src/utils/*.c)
+if(NXDK)
+	# The console's CPU has SSE but not SSE2: the plain C versions only.
+	list(FILTER WEBP_SOURCES EXCLUDE REGEX "_sse(2|41)\\.c$")
+endif()
 add_library(webpdec STATIC ${WEBP_SOURCES})
+if(NXDK)
+	# libwebp takes the compiler's _M_IX86 (it says it's MSVC) to mean SSE2; the console's CPU has none.
+	target_compile_options(webpdec PRIVATE -U_M_IX86)
+endif()
 target_include_directories(webpdec PUBLIC third_party/webp)
 target_compile_options(webpdec PRIVATE -w)
 set_target_properties(webpdec PROPERTIES C_STANDARD 99)
@@ -52,8 +79,13 @@ target_include_directories(sqlite SYSTEM PUBLIC third_party/sqlite)
 target_compile_definitions(sqlite PRIVATE SQLITE_OS_OTHER=1 SQLITE_THREADSAFE=0 SQLITE_TEMP_STORE=3 SQLITE_OMIT_WAL
 	SQLITE_OMIT_LOAD_EXTENSION SQLITE_OMIT_SHARED_CACHE SQLITE_OMIT_DEPRECATED SQLITE_DQS=0 SQLITE_DEFAULT_MEMSTATUS=0
 	SQLITE_LIKE_DOESNT_MATCH_BLOBS SQLITE_MAX_EXPR_DEPTH=0)
+if(NXDK)
+	# nxdk's compiler claims to be Windows, where SQLite asks the C library for an allocation's size (_msize): not here.
+	target_compile_definitions(sqlite PRIVATE SQLITE_WITHOUT_MSIZE)
+endif()
 target_compile_options(sqlite PRIVATE -w)
 
+if(NOT NXDK)
 # Mbed TLS 3.6 and curl 8.23 as xenosworks ports them (mbedtls-xenon, curl-xenon), for lumen.http
 # (src/core/lm_http.c): a static libcurl for HTTP and HTTPS only, on TLS 1.2. Both platforms build them, so the tests
 # run the console's curl. On the console curl's CMake/xsdk.cmake sets its options; on a PC the same are set here. curl
@@ -91,12 +123,17 @@ if(NOT XSDK)
 	endforeach()
 endif()
 add_subdirectory(third_party/curl EXCLUDE_FROM_ALL)
+endif()
 
 # RmlUi 6.3 as released, its core only: no FreeType, as src/ui/ui_font.cpp is its font engine, and no samples.
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(RMLUI_FONT_ENGINE none CACHE STRING "" FORCE)
 set(RMLUI_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/rmlui EXCLUDE_FROM_ALL)
+if(NXDK)
+	# Its default log would show a message box on Windows; WINAPI_FAMILY says this isn't a desktop.
+	target_compile_definitions(rmlui_core PRIVATE WINAPI_FAMILY=2 WINAPI_FAMILY_DESKTOP_APP=100)
+endif()
 
 # Lumen's UI on RmlUi (docs/UI.md), for every platform: the shell, the cover cache, the font engine, files and log.
 add_library(lumen_ui STATIC src/ui/shell.cpp src/ui/ui_covers.cpp src/ui/ui_font.cpp src/ui/ui_photos.cpp
@@ -104,17 +141,29 @@ add_library(lumen_ui STATIC src/ui/shell.cpp src/ui/ui_covers.cpp src/ui/ui_font
 target_include_directories(lumen_ui PUBLIC src/ui src/core include)
 target_include_directories(lumen_ui SYSTEM PUBLIC third_party/stb)
 # The cover cache's thread (src/ui/ui_covers.cpp); xsdk's pthreads on the console.
-find_package(Threads REQUIRED)
-target_link_libraries(lumen_ui PUBLIC rmlui_core sqlite webpdec Threads::Threads)
+if(NXDK)
+	# Threads are port/nxdk/include/pthread.h, over nxdk's C11 threads.
+	target_link_libraries(lumen_ui PUBLIC rmlui_core sqlite webpdec)
+else()
+	find_package(Threads REQUIRED)
+	target_link_libraries(lumen_ui PUBLIC rmlui_core sqlite webpdec Threads::Threads)
+endif()
 set_target_properties(lumen_ui PROPERTIES CXX_STANDARD 20 CXX_EXTENSIONS OFF)
-target_compile_options(lumen_ui PRIVATE -Wall -Wextra -Werror)
+if(NXDK)
+	# nxdk's compiler reports more in the third-party headers than the others do.
+	target_compile_options(lumen_ui PRIVATE -Wall -Wextra)
+else()
+	target_compile_options(lumen_ui PRIVATE -Wall -Wextra -Werror)
+endif()
 
+if(NOT NXDK)
 # Game Share's node (docs/GAMESHARE.md), which src/core/lm_gameshare.c runs on a thread while Lumen runs.
 file(GLOB GAMESHARE_SOURCES ${CMAKE_SOURCE_DIR}/src/gameshare/*.c)
 add_library(gameshare STATIC ${GAMESHARE_SOURCES})
 target_include_directories(gameshare PUBLIC src/gameshare)
 set_target_properties(gameshare PROPERTIES C_STANDARD 11)
 target_compile_options(gameshare PRIVATE -Wall -Wextra -Werror)
+endif()
 
 set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/core/lm_disc.c src/core/lm_editor.c
 	src/core/lm_cd.c src/core/lm_decoder.c src/core/lm_exif.c src/core/lm_ftp.c src/core/lm_photos.c src/core/lm_tags.c src/core/lm_dev.c src/core/lm_gameshare.c src/core/lm_music.c
@@ -123,14 +172,26 @@ set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/cor
 	src/core/lm_netgames.c src/core/lm_plugins.c src/core/lm_resolve.c src/core/lm_settings.c src/core/lm_stfs.c
 	src/core/lm_system.c src/core/lm_theme.c
 	src/core/lm_vfs.c src/core/lm_xex.c)
+list(APPEND CORE_SOURCES src/core/lm_xbe.c)
+if(NXDK)
+	# Without the network (src/ogxbox/net_stubs.c stands in for these) and without CD audio (its disc ID is Mbed TLS's SHA-1).
+	list(REMOVE_ITEM CORE_SOURCES src/core/lm_ftp.c src/core/lm_gameshare.c src/core/lm_netgames.c src/core/lm_resolve.c
+		src/core/lm_dev.c src/core/lm_http.c src/core/lm_cd.c)
+endif()
 # The CD's disc ID (src/core/lm_cd.c) is SHA-1 through Mbed TLS.
+if(NOT NXDK)
 set_source_files_properties(src/core/lm_cd.c PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/mbedtls/include")
+endif()
 # The music decoders, dr_mp3, dr_flac and dr_wav (third_party/dr_libs) and stb_vorbis, are compiled into
 # lm_decoder.c alone, without warnings.
 set_source_files_properties(src/core/lm_decoder.c PROPERTIES COMPILE_OPTIONS "-w"
 	INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/dr_libs;${CMAKE_SOURCE_DIR}/third_party/stb")
 # Truncating to fit is how labels and names are cut throughout, so that warning is off.
-set(WARNINGS -Wall -Wextra -Werror -Wno-format-truncation)
+if(NXDK)
+	set(WARNINGS -Wall -Wextra -Wno-format-truncation)
+else()
+	set(WARNINGS -Wall -Wextra -Werror -Wno-format-truncation)
+endif()
 
 if(XSDK)
 	add_executable(lumen ${CORE_SOURCES} src/xbox/main.cpp src/xbox/render_xsdk.cpp src/xbox/platform.c src/xbox/syscalls.c)
@@ -144,6 +205,52 @@ if(XSDK)
 	xsdk_add_xex(lumen TITLE_ID 0x4C4D0001 NAME "Lumen" VERSION 0.4.7.0)
 	set(DIST ${CMAKE_BINARY_DIR}/dist/Lumen)
 	set(MAIN_BINARY $<TARGET_FILE_DIR:lumen>/lumen.xex)
+	set(MAIN_TARGET lumen)
+elseif(NXDK)
+	# The shaders: Cg to nxdk's vertex and fragment program include files, as its Makefile does.
+	set(NXDK_CGC ${NXDK_DIR}/tools/cg/linux/cgc)
+	foreach(shader vs ps)
+		if(shader STREQUAL "vs")
+			set(profile vp20)
+			set(compiler ${NXDK_DIR}/tools/vp20compiler/vp20compiler)
+		else()
+			set(profile fp20)
+			set(compiler ${NXDK_DIR}/tools/fp20compiler/fp20compiler)
+		endif()
+		add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/shaders/${shader}.inl
+			COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/shaders
+			COMMAND ${NXDK_CGC} -profile ${profile} -o ${CMAKE_BINARY_DIR}/shaders/${shader}.tmp
+				${CMAKE_SOURCE_DIR}/src/ogxbox/${shader}.${shader}.cg
+			COMMAND ${compiler} ${CMAKE_BINARY_DIR}/shaders/${shader}.tmp > ${CMAKE_BINARY_DIR}/shaders/${shader}.inl
+			DEPENDS ${CMAKE_SOURCE_DIR}/src/ogxbox/${shader}.${shader}.cg VERBATIM)
+	endforeach()
+	set_source_files_properties(src/ogxbox/render_pbkit.cpp PROPERTIES OBJECT_DEPENDS
+		"${CMAKE_BINARY_DIR}/shaders/vs.inl;${CMAKE_BINARY_DIR}/shaders/ps.inl")
+
+	add_library(printf STATIC third_party/printf/src/printf/printf.c)
+	target_compile_definitions(printf PRIVATE PRINTF_MAX_INTEGRAL_DIGITS_FOR_DECIMAL=15)
+	add_executable(lumen ${CORE_SOURCES} src/ogxbox/main.cpp src/ogxbox/render_pbkit.cpp src/ogxbox/platform.c
+		src/ogxbox/net_stubs.c port/nxdk/posix.c port/nxdk/printf_shims.c port/nxdk/libc_shims.cpp)
+	target_include_directories(lumen PRIVATE src/core src/ogxbox ${CMAKE_BINARY_DIR}/shaders ${NXDK_DIR}/lib/sdl/SDL2/include)
+	target_link_libraries(lumen PRIVATE lumen_ui lua sqlite printf
+		${NXDK_DIR}/lib/SDL2.lib ${NXDK_DIR}/lib/pbkit.lib ${NXDK_DIR}/lib/nxdk_automount_d.lib ${NXDK_DIR}/lib/nxdk_usb.lib)
+	# The first definition wins: port/nxdk's printf, strtod and sscanf over pdclib's unfinished ones.
+	# -include:_automount_d_drive pulls in nxdk's D: automount, which nxdk's Makefile adds the same way: D: is the folder the XBE runs from.
+	target_link_options(lumen PRIVATE -force:multiple -include:_automount_d_drive -map:${CMAKE_BINARY_DIR}/lumen.map)
+	set_target_properties(lumen PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
+	target_compile_options(lumen PRIVATE ${WARNINGS})
+	# -DLUMEN_OGXBOX_AUTOTEST=ON: the app presses a few buttons itself and saves its framebuffer as D:\shot_*.bmp.
+	option(LUMEN_OGXBOX_AUTOTEST "Original Xbox: press buttons and save screenshots, for the emulator test" OFF)
+	if(LUMEN_OGXBOX_AUTOTEST)
+		target_compile_definitions(lumen PRIVATE LUMEN_OGXBOX_AUTOTEST)
+	endif()
+	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
+	# default.xbe from the linked image, as nxdk's Makefile does.
+	add_custom_command(TARGET lumen POST_BUILD
+		COMMAND ${NXDK_DIR}/tools/cxbe/cxbe -OUT:${CMAKE_BINARY_DIR}/default.xbe -TITLE:Lumen $<TARGET_FILE:lumen>
+		VERBATIM)
+	set(DIST ${CMAKE_BINARY_DIR}/dist/Lumen)
+	set(MAIN_BINARY ${CMAKE_BINARY_DIR}/default.xbe)
 	set(MAIN_TARGET lumen)
 else()
 	add_executable(lumen_host ${CORE_SOURCES} src/host/platform.c src/host/main.cpp src/host/render_soft.cpp)
@@ -189,12 +296,19 @@ add_custom_target(dist ALL
 		${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md ${CMAKE_SOURCE_DIR}/third_party/cacert/cacert.pem ${DIST}/
 	VERBATIM)
 add_dependencies(dist ${MAIN_TARGET})
+if(NXDK)
+	# The original Xbox's page also fits a 4:3 screen (port/nxdk/ogxbox.rcss), and has no LuaSocket yet for netcheck.
+	add_custom_command(TARGET dist POST_BUILD
+		COMMAND sh -c "cat '${CMAKE_SOURCE_DIR}/ui/shell.rcss' '${CMAKE_SOURCE_DIR}/port/nxdk/ogxbox.rcss' > '${DIST}/ui/shell.rcss'"
+		COMMAND ${CMAKE_COMMAND} -E remove_directory ${DIST}/plugins/netcheck
+		VERBATIM)
+endif()
 if(MAIN_BINARY)
 	add_custom_command(TARGET dist POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy ${MAIN_BINARY} ${DIST}/
 		VERBATIM)
 endif()
-if(NOT XSDK)
+if(NOT XSDK AND NOT NXDK)
 	# Native plugins for the tests: the example, and one built for another version of lumen_native.h.
 	add_library(native_example SHARED tests/native/example.c)
 	target_include_directories(native_example PRIVATE include)
@@ -216,6 +330,10 @@ if(NOT XSDK)
 		set_target_properties(${target} PROPERTIES C_STANDARD 11 RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/gameshare)
 	endforeach()
 	enable_testing()
+	# The original Xbox's .xbe reader (src/core/lm_xbe.c), against generated XBEs (tests/xbe/make_xbe.py).
+	add_executable(xbe_test tests/xbe/test_xbe.c src/core/lm_xbe.c)
+	target_include_directories(xbe_test PRIVATE src/core)
+	add_test(NAME xbe COMMAND bash ${CMAKE_SOURCE_DIR}/tests/xbe/run.sh $<TARGET_FILE:xbe_test>)
 	add_test(NAME gameshare COMMAND gameshare_core)
 	add_test(NAME gameshare_discovery COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/discovery.sh $<TARGET_FILE:lgsd>)
 	add_test(NAME gameshare_api COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/api.sh $<TARGET_FILE:lgsd>)

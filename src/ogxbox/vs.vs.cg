@@ -1,0 +1,33 @@
+// 2D vertex shader for the RmlUi NV2A backend.
+// m_xform: row-vector matrix (translation in row 3), already includes the
+//          per-draw translation and any RmlUi transform. Output is window space.
+// texscale: (width, height, 1, 1) because linear textures use texel coordinates.
+struct vIn {
+	float4 tex      : TEXCOORD;
+	float4 color    : DIFFUSE;
+	float4 position : POSITION;
+};
+
+struct vOut {
+	float4 pos  : POSITION;
+	float4 col  : COLOR;
+	float4 tex0 : TEXCOORD0;
+};
+
+vOut main(
+	vIn              I,
+	uniform float4x4 m_xform,
+	uniform float4   texscale
+	)
+{
+	vOut   result;
+	float4 position;
+
+	position = mul(float4(I.position.xy, 0.0f, 1.0f), m_xform);
+	position.xyz = position.xyz / position.w;
+
+	result.pos  = position;
+	result.col  = I.color;
+	result.tex0 = I.tex * texscale;
+	return result;
+}

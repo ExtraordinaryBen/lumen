@@ -426,6 +426,11 @@ static void default_roots(lm_app *app)
 			"usb1:\\Games" };
 		for (size_t i = 0; i < sizeof roots / sizeof roots[0]; i++)
 			lm_library_add_root(&app->library, roots[i]);
+	} else if (strcmp(lm_platform_name, "xbox") == 0) {
+		/* The original Xbox: a game is a folder with a default.xbe, on the hard disk's E:, F: or G:. */
+		static const char *const roots[] = { "E:\\Games", "F:\\Games", "G:\\Games" };
+		for (size_t i = 0; i < sizeof roots / sizeof roots[0]; i++)
+			lm_library_add_root(&app->library, roots[i]);
 	} else {
 		char games[LM_PATH_BYTES];
 		if (lm_path_join(games, sizeof games, app->base, "games") == 0)

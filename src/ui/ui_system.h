@@ -146,6 +146,11 @@ struct UiGradient {
 bool ui_gradient_compile(const Rml::String& name, const Rml::Dictionary& parameters, UiGradient& gradient);
 // The gradient's colour at point, premultiplied, 0 to 1.
 void ui_gradient_colour(const UiGradient& gradient, Rml::Vector2f point, float out[4]);
+// The two halves of that, for a renderer that works out where a vertex falls along a linear gradient and samples a ramp
+// of the colours: the position of point along the gradient (0 at its start, 1 at its end, before repeating), and the
+// colour at a position.
+float ui_gradient_param(const UiGradient& gradient, Rml::Vector2f point);
+void ui_gradient_colour_at(const UiGradient& gradient, float t, float out[4]);
 
 // Whether a path names a drive ("hdd:") or starts with a slash, rather than being under Lumen's folder.
 bool ui_path_absolute(const Rml::String& path);

@@ -12,6 +12,7 @@
 #include "lm_db.h"
 #include "lm_platform.h"
 #include "lm_stfs.h"
+#include "lm_xbe.h"
 #include "lm_xex.h"
 
 int lm_path_join(char *out, size_t out_bytes, const char *dir, const char *name)
@@ -138,6 +139,24 @@ static int read_xex(lm_library *library, lm_game *game)
 	return 0;
 }
 
+/* The game's details from its default.xbe's certificate; its title image goes in lumen.db's icons, as a .xex's does. */
+static int read_xbe(lm_library *library, lm_game *game)
+{
+	lm_xbe_info xbe;
+	char error[96];
+	game->kind = LM_GAME_XBE;
+	if (lm_xbe_read(game->path, &xbe, error, sizeof error) != 0) {
+		lm_log("library: %s: %s", game->path, error);
+		return -1;
+	}
+	game->title_id = xbe.title_id;
+	snprintf(game->given_name, sizeof game->given_name, "%s", xbe.name);
+	if (xbe.name[0] && xbe.title_id)
+		found_title(library, xbe.title_id, xbe.name, xbe.icon, xbe.icon_bytes);
+	lm_xbe_info_free(&xbe);
+	return 0;
+}
+
 /* The game's details from its package's header; 0 when it's a package of a game. */
 static int read_package(lm_library *library, lm_game *game)
 {
@@ -168,7 +187,8 @@ static int read_package(lm_library *library, lm_game *game)
 
 /* Adds the game at path, in the folder dir, when it is one: what was read from it last time when it's unchanged,
  * else read again. */
-static void add_game(scan *sc, const char *dir, const char *folder, const char *path, int is_package)
+/* what is 0 for a .xex, 1 for a package, 2 for an .xbe. */
+static void add_game(scan *sc, const char *dir, const char *folder, const char *path, int what)
 {
 	struct stat info;
 	if (stat(path, &info) != 0 || !S_ISREG(info.st_mode))
@@ -184,7 +204,7 @@ static void add_game(scan *sc, const char *dir, const char *folder, const char *
 	snprintf(game->dir, sizeof game->dir, "%s", dir);
 	snprintf(game->folder, sizeof game->folder, "%s", folder);
 	snprintf(game->path, sizeof game->path, "%s", path);
-	game->kind = LM_GAME_XEX;
+	game->kind = what == 2 ? LM_GAME_XBE : LM_GAME_XEX;
 	game->file_size = (int64_t)info.st_size;
 	game->file_mtime = (int64_t)info.st_mtime;
 	const lm_game *known =
@@ -193,7 +213,7 @@ static void add_game(scan *sc, const char *dir, const char *folder, const char *
 		*game = *known;
 		snprintf(game->dir, sizeof game->dir, "%s", dir);
 		snprintf(game->folder, sizeof game->folder, "%s", folder);
-	} else if ((is_package ? read_package(sc->library, game) : read_xex(sc->library, game)) != 0) {
+	} else if ((what == 2 ? read_xbe(sc->library, game) : what == 1 ? read_package(sc->library, game) : read_xex(sc->library, game)) != 0) {
 		return;
 	}
 	sc->library->count++;
@@ -252,6 +272,13 @@ static void scan_root(scan *sc, const char *root)
 			add_game(sc, game_dir, entry->d_name, path, 0);
 			continue;
 		}
+#ifdef LUMEN_OGXBOX
+		/* On the original Xbox a game is a folder with a default.xbe. */
+		if (lm_path_join(path, sizeof path, game_dir, "default.xbe") == 0 && stat(path, &info) == 0 && S_ISREG(info.st_mode)) {
+			add_game(sc, game_dir, entry->d_name, path, 2);
+			continue;
+		}
+#endif
 		/* Packages: <title ID>\<type>\<file> here, or in this folder. */
 		if (is_title_id(entry->d_name)) {
 			scan_title(sc, game_dir, game_dir, entry->d_name);
@@ -322,13 +349,13 @@ size_t lm_library_scan(lm_library *library)
 const char *lm_game_kind_name(lm_game_kind kind)
 {
 	return kind == LM_GAME_GOD ? "god" : kind == LM_GAME_ARCADE ? "arcade" : kind == LM_GAME_XBOX ? "xbox"
-		: kind == LM_GAME_DISC ? "disc" : "xex";
+		: kind == LM_GAME_DISC ? "disc" : kind == LM_GAME_XBE ? "xbe" : "xex";
 }
 
 const char *lm_game_kind_label(lm_game_kind kind)
 {
 	return kind == LM_GAME_GOD ? "Games on Demand" : kind == LM_GAME_ARCADE ? "Arcade" : kind == LM_GAME_XBOX ? "Xbox"
-		: kind == LM_GAME_DISC ? "Disc" : "";
+		: kind == LM_GAME_XBE ? "Xbox games" : kind == LM_GAME_DISC ? "Disc" : "";
 }
 
 lm_game_kind lm_game_kind_from_name(const char *name)
@@ -337,6 +364,7 @@ lm_game_kind lm_game_kind_from_name(const char *name)
 		: strcmp(name, "arcade") == 0 ? LM_GAME_ARCADE
 		: strcmp(name, "xbox") == 0   ? LM_GAME_XBOX
 		: strcmp(name, "disc") == 0   ? LM_GAME_DISC
+		: strcmp(name, "xbe") == 0    ? LM_GAME_XBE
 					      : LM_GAME_XEX;
 }
 

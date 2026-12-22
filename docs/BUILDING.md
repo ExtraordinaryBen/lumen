@@ -87,3 +87,43 @@ What the console needs is added from outside, in `port/`, so they can be updated
 - `port/lua/lua_xsdk.h`: force-included into Lua's files; `os.execute` reports no shell instead of linking
   `system()`.
 - `src/xbox/syscalls.c`: `times()` for `clock()` and `os.clock`, `gethostname()` for LuaSocket.
+
+## The original Xbox
+
+Lumen also builds for the original Xbox, with [nxdk](https://github.com/XboxDev/nxdk) (MIT), as `default.xbe`. It runs the
+same core and the same RmlUi page; a game there is a folder with a `default.xbe` under `E:\Games`, `F:\Games` or
+`G:\Games`.
+
+Tried in xemu (and not yet on a console): the games library (name, title ID and title image from each XBE's certificate,
+cached in `lumen.db`), the list, a game's page, moving by buttons, Lua 5.4 and the plugins that need no network, and
+starting a game. Built but not yet tried there: covers, favorites, settings, Files, Music, Photos. Not done: anything over
+the network (FTP, Game Share, HTTP and LuaSocket report "not on the original Xbox yet"), sound, CD audio, the on-screen
+keyboard, and the title images of retail XBEs in XPR format (the BMP ones some tools write, and generated XPR files, are
+tested; real retail XPRs aren't).
+
+```bash
+git clone --recursive https://github.com/XboxDev/nxdk.git ~/nxdk
+export NXDK_DIR=$HOME/nxdk
+make -C $NXDK_DIR NXDK_ONLY=y NXDK_SDL=y NXDK_CXX=y      # nxdk's libraries, once
+cmake -S . -B build/ogxbox -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/port/nxdk/toolchain.cmake
+cmake --build build/ogxbox                                # build/ogxbox/dist/Lumen holds default.xbe and its folders
+```
+
+Copy `dist/Lumen` to the console and start `default.xbe`, or install it as the dashboard (`C:\xboxdash.xbe`, the rest of the
+folder beside it). Add `-DLUMEN_OGXBOX_AUTOTEST=ON` for a build that presses a few buttons and saves screenshots.
+
+**What `port/nxdk` is.** nxdk has no POSIX and a libc (pdclib) with gaps, so `port/nxdk` supplies what the core uses:
+`pthread.h` over C11 threads, `dirent`, `stat`, `statvfs` and file descriptors over the Windows-style file API, `strcasecmp`,
+`clock_gettime`, the re-entrant time functions (nxdk's own `localtime` gives nonsense), `strtod` and `sscanf` with `%f`
+and the `<math.h>` functions pdclib leaves as `assert(0)` (`libc_shims.cpp`), and `printf` with floating point
+(`third_party/printf`, as pdclib's prints nothing for `%f`). The link takes them before pdclib's (`-force:multiple`).
+`lm_posix.h` is force-included because nxdk's own empty `unistd.h` is found first. `src/ogxbox/` is the platform (what
+`lm_platform.h` asks for), the NV2A renderer (`render_pbkit.cpp`, shaders `vs.vs.cg` and `ps.ps.cg`) and the entry point;
+`net_stubs.c` stands in for the network modules until lwIP is wired in.
+
+**Trying it in xemu** (`tools/ogxbox/`): `test-xemu.sh` builds a hard-disk image with Lumen as the dashboard and generated
+games on E:, boots it in xemu, and reads `lumen.log` and the screenshots back out. It needs a patched BIOS
+(`BIOS=.../Complex_4627.bin`; retail BIOS refuses unsigned XBEs), your own MCPX boot ROM and a blank HDD image
+(`~/.local/share/aether-emu/xbox/`), and, on this author's machine, xemu's Vulkan renderer on the real GPU: its OpenGL
+renderer failed an assertion and once hung the GPU. `xemu-where.py` says where a stuck guest is, decoding nxdk assertions and kernel stack traces against `build/ogxbox/lumen.map`.
+

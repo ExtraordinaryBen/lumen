@@ -35,10 +35,10 @@ const char *lm_games_category_name(int category)
 
 /* The categories there are, for LB and RB: the favorites, every game (-1), then each kind of game the library has,
  * then the games on the network while Game Share runs, with games on it or not. */
-enum { MAX_CATEGORIES = 7 };
+enum { MAX_CATEGORIES = 8 };
 static size_t categories(const lm_app *app, int out[MAX_CATEGORIES])
 {
-	static const lm_game_kind order[] = { LM_GAME_GOD, LM_GAME_ARCADE, LM_GAME_XBOX, LM_GAME_XEX };
+	static const lm_game_kind order[] = { LM_GAME_GOD, LM_GAME_ARCADE, LM_GAME_XBOX, LM_GAME_XEX, LM_GAME_XBE };
 	size_t count = 0;
 	out[count++] = LM_CATEGORY_FAVORITES;
 	out[count++] = -1;

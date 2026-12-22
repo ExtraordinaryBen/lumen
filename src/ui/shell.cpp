@@ -1345,6 +1345,11 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 	Rml::Factory::RegisterElementInstancer("logo", &logo_instancer);
 	Visualizer::app = &app;
 	s.context = Rml::CreateContext("main", Rml::Vector2i(width, height));
+#ifdef LUMEN_OGXBOX
+	// The page is laid out in dp, designed at 1280x720; a 480p screen shows the same proportions smaller.
+	if (s.context)
+		s.context->SetDensityIndependentPixelRatio(height >= 640 ? 1.0f : (float)height / 640.0f);
+#endif
 	s.document = s.context ? s.context->LoadDocument("ui/shell.rml") : nullptr;
 	if (!s.document) {
 		lm_log("ui: ui/shell.rml didn't load");

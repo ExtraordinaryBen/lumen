@@ -1,0 +1,493 @@
+/* The POSIX Lumen's core calls and nxdk doesn't have, over its file and thread APIs: threads' entry point, directories,
+ * stat, mkdir, statvfs, and file descriptors (open, read, pread, pwrite ...). port/nxdk/include/ has the headers.
+ *
+ * Descriptors from open() are numbered from LM_FD_BASE up, so a socket's small number (lwIP's) can't be mistaken for one
+ * when close() is shared between them. */
+#include <errno.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <threads.h>
+
+#include <windows.h>
+#include <xboxkrnl/xboxkrnl.h>
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <sys/time.h>
+#include <unistd.h>
+#include <stdio.h>
+
+/* ---- threads ---- */
+
+int lm_nxdk_thread_main(void *start)
+{
+	lm_nxdk_thread_start s = *(lm_nxdk_thread_start *)start;
+	free(start);
+	s.function(s.argument);
+	return 0;
+}
+
+/* ---- errors ---- */
+
+static int to_errno(DWORD error)
+{
+	switch (error) {
+	case ERROR_FILE_NOT_FOUND:
+	case ERROR_PATH_NOT_FOUND:
+	case ERROR_INVALID_DRIVE:
+		return ENOENT;
+	case ERROR_ACCESS_DENIED:
+	case ERROR_SHARING_VIOLATION:
+		return EACCES;
+	case ERROR_ALREADY_EXISTS:
+	case ERROR_FILE_EXISTS:
+		return EEXIST;
+	case ERROR_DISK_FULL:
+	case ERROR_HANDLE_DISK_FULL:
+		return ENOSPC;
+	case ERROR_INVALID_NAME:
+	case ERROR_BAD_PATHNAME:
+		return EINVAL;
+	default:
+		return EIO;
+	}
+}
+
+static int fail(void)
+{
+	errno = to_errno(GetLastError());
+	return -1;
+}
+
+/* ---- directories ---- */
+
+struct lm_nxdk_dir {
+	HANDLE find;
+	WIN32_FIND_DATAA data;
+	int first;
+	struct dirent entry;
+};
+
+DIR *opendir(const char *path)
+{
+	char pattern[MAX_PATH];
+	size_t n = strlen(path);
+	if (n + 3 > sizeof pattern) {
+		errno = ENAMETOOLONG;
+		return NULL;
+	}
+	memcpy(pattern, path, n);
+	if (n && path[n - 1] != '\\' && path[n - 1] != '/')
+		pattern[n++] = '\\';
+	pattern[n++] = '*';
+	pattern[n] = 0;
+	DIR *dir = (DIR *)calloc(1, sizeof *dir);
+	if (!dir)
+		return NULL;
+	dir->find = FindFirstFileA(pattern, &dir->data);
+	if (dir->find == INVALID_HANDLE_VALUE) {
+		/* An empty FATX folder has no "." or ".."; FindFirstFile then finds nothing, which isn't an error. */
+		const DWORD error = GetLastError();
+		if (error != ERROR_FILE_NOT_FOUND && error != ERROR_NO_MORE_FILES) {
+			errno = to_errno(error);
+			free(dir);
+			return NULL;
+		}
+		dir->first = 0;
+		return dir;
+	}
+	dir->first = 1;
+	return dir;
+}
+
+struct dirent *readdir(DIR *dir)
+{
+	if (dir->find == INVALID_HANDLE_VALUE)
+		return NULL;
+	if (dir->first)
+		dir->first = 0;
+	else if (!FindNextFileA(dir->find, &dir->data))
+		return NULL;
+	strncpy(dir->entry.d_name, dir->data.cFileName, sizeof dir->entry.d_name - 1);
+	dir->entry.d_name[sizeof dir->entry.d_name - 1] = 0;
+	dir->entry.d_type = (dir->data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? DT_DIR : DT_REG;
+	return &dir->entry;
+}
+
+int closedir(DIR *dir)
+{
+	if (dir->find != INVALID_HANDLE_VALUE)
+		FindClose(dir->find);
+	free(dir);
+	return 0;
+}
+
+/* ---- stat, mkdir, unlink, rmdir, statvfs ---- */
+
+static time_t filetime_to_time(FILETIME ft)
+{
+	const uint64_t t = ((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+	/* 100 ns ticks since 1601, to seconds since 1970. */
+	return t < 116444736000000000ull ? 0 : (time_t)((t - 116444736000000000ull) / 10000000ull);
+}
+
+static void fill_stat(struct stat *st, DWORD attributes, DWORD size_high, DWORD size_low, FILETIME written, FILETIME accessed,
+	FILETIME created)
+{
+	memset(st, 0, sizeof *st);
+	st->st_mode = (attributes & FILE_ATTRIBUTE_DIRECTORY) ? (S_IFDIR | 0755) : (S_IFREG | 0644);
+	st->st_size = (int64_t)(((uint64_t)size_high << 32) | size_low);
+	st->st_mtime = filetime_to_time(written);
+	st->st_atime = filetime_to_time(accessed);
+	st->st_ctime = filetime_to_time(created);
+}
+
+int stat(const char *path, struct stat *st)
+{
+	char trimmed[MAX_PATH];
+	size_t n = strlen(path);
+	if (n >= sizeof trimmed) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	memcpy(trimmed, path, n + 1);
+	/* "E:\Games\" is the folder; "E:\" and "E:" are a drive's root, which has no entry of its own to ask about. */
+	const int is_root = (n == 3 && trimmed[1] == ':' && (trimmed[2] == '\\' || trimmed[2] == '/')) || (n == 2 && trimmed[1] == ':');
+	if (!is_root)
+		while (n > 1 && (trimmed[n - 1] == '\\' || trimmed[n - 1] == '/'))
+			trimmed[--n] = 0;
+	if (is_root) {
+		ULARGE_INTEGER avail, total, free_bytes;
+		char root[4] = { trimmed[0], ':', '\\', 0 };
+		if (!GetDiskFreeSpaceExA(root, &avail, &total, &free_bytes)) {
+			errno = ENOENT;
+			return -1;
+		}
+		FILETIME zero = { 0, 0 };
+		fill_stat(st, FILE_ATTRIBUTE_DIRECTORY, 0, 0, zero, zero, zero);
+		return 0;
+	}
+	WIN32_FILE_ATTRIBUTE_DATA data;
+	if (!GetFileAttributesExA(trimmed, GetFileExInfoStandard, &data))
+		return fail();
+	fill_stat(st, data.dwFileAttributes, data.nFileSizeHigh, data.nFileSizeLow, data.ftLastWriteTime, data.ftLastAccessTime,
+		data.ftCreationTime);
+	return 0;
+}
+
+int lstat(const char *path, struct stat *st) { return stat(path, st); }
+
+int mkdir(const char *path, mode_t mode)
+{
+	(void)mode;
+	return CreateDirectoryA(path, NULL) ? 0 : fail();
+}
+
+int unlink(const char *path) { return DeleteFileA(path) ? 0 : fail(); }
+int rmdir(const char *path) { return RemoveDirectoryA(path) ? 0 : fail(); }
+
+int statvfs(const char *path, struct statvfs *st)
+{
+	ULARGE_INTEGER avail, total, free_bytes;
+	if (!GetDiskFreeSpaceExA(path, &avail, &total, &free_bytes))
+		return fail();
+	/* FATX's usual cluster. */
+	const unsigned long block = 16384;
+	st->f_bsize = st->f_frsize = block;
+	st->f_blocks = total.QuadPart / block;
+	st->f_bfree = free_bytes.QuadPart / block;
+	st->f_bavail = avail.QuadPart / block;
+	return 0;
+}
+
+long sysconf(int name)
+{
+	switch (name) {
+	case _SC_PAGESIZE: return 4096;
+	case _SC_NPROCESSORS_ONLN: return 1;
+	case _SC_PHYS_PAGES: return 64 * 1024 * 1024 / 4096;
+	case _SC_AVPHYS_PAGES: return 16 * 1024 * 1024 / 4096;
+	default: errno = EINVAL; return -1;
+	}
+}
+
+int usleep(unsigned usec)
+{
+	Sleep(usec / 1000 + (usec % 1000 ? 1 : 0));
+	return 0;
+}
+
+/* ---- file descriptors ---- */
+
+enum { LM_FD_BASE = 128, LM_MAX_FILES = 64 };
+
+static struct {
+	HANDLE handle;
+	int append;
+} files[LM_MAX_FILES];
+static mtx_t files_lock;
+static once_flag files_once = ONCE_FLAG_INIT;
+
+static void files_init(void) { mtx_init(&files_lock, mtx_plain); }
+
+static HANDLE handle_of(int fd)
+{
+	const int i = fd - LM_FD_BASE;
+	return i >= 0 && i < LM_MAX_FILES ? files[i].handle : NULL;
+}
+
+int open(const char *path, int flags, ...)
+{
+	call_once(&files_once, files_init);
+	DWORD access = (flags & O_ACCMODE) == O_RDONLY ? GENERIC_READ : (flags & O_ACCMODE) == O_WRONLY ? GENERIC_WRITE : GENERIC_READ | GENERIC_WRITE;
+	DWORD disposition = OPEN_EXISTING;
+	if ((flags & O_CREAT) && (flags & O_EXCL)) disposition = CREATE_NEW;
+	else if ((flags & O_CREAT) && (flags & O_TRUNC)) disposition = CREATE_ALWAYS;
+	else if (flags & O_CREAT) disposition = OPEN_ALWAYS;
+	else if (flags & O_TRUNC) disposition = TRUNCATE_EXISTING;
+	HANDLE h = CreateFileA(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, disposition, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (h == INVALID_HANDLE_VALUE)
+		return fail();
+	mtx_lock(&files_lock);
+	for (int i = 0; i < LM_MAX_FILES; i++) {
+		if (!files[i].handle) {
+			files[i].handle = h;
+			files[i].append = (flags & O_APPEND) != 0;
+			mtx_unlock(&files_lock);
+			return LM_FD_BASE + i;
+		}
+	}
+	mtx_unlock(&files_lock);
+	CloseHandle(h);
+	errno = EMFILE;
+	return -1;
+}
+
+int close(int fd)
+{
+	call_once(&files_once, files_init);
+	const int i = fd - LM_FD_BASE;
+	if (i < 0 || i >= LM_MAX_FILES || !files[i].handle) {
+		errno = EBADF;
+		return -1;
+	}
+	mtx_lock(&files_lock);
+	HANDLE h = files[i].handle;
+	files[i].handle = NULL;
+	mtx_unlock(&files_lock);
+	return CloseHandle(h) ? 0 : fail();
+}
+
+ssize_t read(int fd, void *buffer, size_t bytes)
+{
+	HANDLE h = handle_of(fd);
+	DWORD got = 0;
+	if (!h) { errno = EBADF; return -1; }
+	if (!ReadFile(h, buffer, (DWORD)bytes, &got, NULL))
+		return fail();
+	return (ssize_t)got;
+}
+
+ssize_t write(int fd, const void *buffer, size_t bytes)
+{
+	HANDLE h = handle_of(fd);
+	DWORD put = 0;
+	if (!h) { errno = EBADF; return -1; }
+	if (files[fd - LM_FD_BASE].append) {
+		LARGE_INTEGER zero = { 0 };
+		SetFilePointerEx(h, zero, NULL, FILE_END);
+	}
+	if (!WriteFile(h, buffer, (DWORD)bytes, &put, NULL))
+		return fail();
+	return (ssize_t)put;
+}
+
+off_t lseek(int fd, off_t offset, int whence)
+{
+	HANDLE h = handle_of(fd);
+	LARGE_INTEGER to, now;
+	if (!h) { errno = EBADF; return -1; }
+	to.QuadPart = offset;
+	if (!SetFilePointerEx(h, to, &now, whence == SEEK_SET ? FILE_BEGIN : whence == SEEK_CUR ? FILE_CURRENT : FILE_END))
+		return fail();
+	return (off_t)now.QuadPart;
+}
+
+/* A read or write at an offset leaves the file position where it was, as pread and pwrite do. */
+ssize_t pread(int fd, void *buffer, size_t bytes, off_t offset)
+{
+	call_once(&files_once, files_init);
+	mtx_lock(&files_lock);
+	const off_t here = lseek(fd, 0, SEEK_CUR);
+	ssize_t r = lseek(fd, offset, SEEK_SET) < 0 ? -1 : read(fd, buffer, bytes);
+	if (here >= 0)
+		lseek(fd, here, SEEK_SET);
+	mtx_unlock(&files_lock);
+	return r;
+}
+
+ssize_t pwrite(int fd, const void *buffer, size_t bytes, off_t offset)
+{
+	call_once(&files_once, files_init);
+	mtx_lock(&files_lock);
+	const off_t here = lseek(fd, 0, SEEK_CUR);
+	const int append = files[fd - LM_FD_BASE].append;
+	files[fd - LM_FD_BASE].append = 0;
+	ssize_t r = lseek(fd, offset, SEEK_SET) < 0 ? -1 : write(fd, buffer, bytes);
+	files[fd - LM_FD_BASE].append = append;
+	if (here >= 0)
+		lseek(fd, here, SEEK_SET);
+	mtx_unlock(&files_lock);
+	return r;
+}
+
+int ftruncate(int fd, off_t size)
+{
+	HANDLE h = handle_of(fd);
+	if (!h) { errno = EBADF; return -1; }
+	const off_t here = lseek(fd, 0, SEEK_CUR);
+	int r = lseek(fd, size, SEEK_SET) < 0 || !SetEndOfFile(h) ? fail() : 0;
+	if (here >= 0)
+		lseek(fd, here, SEEK_SET);
+	return r;
+}
+
+int fsync(int fd)
+{
+	HANDLE h = handle_of(fd);
+	IO_STATUS_BLOCK status;
+	if (!h) { errno = EBADF; return -1; }
+	return NT_SUCCESS(NtFlushBuffersFile(h, &status)) ? 0 : (errno = EIO, -1);
+}
+
+int fstat(int fd, struct stat *st)
+{
+	HANDLE h = handle_of(fd);
+	BY_HANDLE_FILE_INFORMATION info;
+	if (!h) { errno = EBADF; return -1; }
+	if (!GetFileInformationByHandle(h, &info))
+		return fail();
+	fill_stat(st, info.dwFileAttributes, info.nFileSizeHigh, info.nFileSizeLow, info.ftLastWriteTime, info.ftLastAccessTime,
+		info.ftCreationTime);
+	return 0;
+}
+
+/* ---- strings.h ---- */
+
+static int fold(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+
+int strcasecmp(const char *a, const char *b)
+{
+	for (; *a && fold((unsigned char)*a) == fold((unsigned char)*b); a++, b++)
+		;
+	return fold((unsigned char)*a) - fold((unsigned char)*b);
+}
+
+int strncasecmp(const char *a, const char *b, size_t n)
+{
+	for (; n && *a && fold((unsigned char)*a) == fold((unsigned char)*b); a++, b++, n--)
+		;
+	return n ? fold((unsigned char)*a) - fold((unsigned char)*b) : 0;
+}
+
+/* ---- sys/time.h ---- */
+
+int gettimeofday(struct timeval *tv, void *tz)
+{
+	(void)tz;
+	FILETIME ft;
+	GetSystemTimeAsFileTime(&ft);
+	const time_t seconds = filetime_to_time(ft);
+	const uint64_t ticks = ((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+	tv->tv_sec = (long)seconds;
+	tv->tv_usec = (long)((ticks / 10) % 1000000);
+	return 0;
+}
+
+/* ---- clocks, sleeping, 64-bit seeking ---- */
+
+int clock_gettime(int clock, struct timespec *ts)
+{
+	if (clock == CLOCK_MONOTONIC) {
+		/* The kernel's interrupt time: 100 ns units since boot. */
+		const uint64_t t = (uint64_t)KeQueryInterruptTime();
+		ts->tv_sec = (time_t)(t / 10000000u);
+		ts->tv_nsec = (long)(t % 10000000u) * 100;
+		return 0;
+	}
+	struct timeval tv;
+	gettimeofday(&tv, NULL);
+	ts->tv_sec = tv.tv_sec;
+	ts->tv_nsec = tv.tv_usec * 1000;
+	return 0;
+}
+
+int nanosleep(const struct timespec *request, struct timespec *remaining)
+{
+	(void)remaining;
+	Sleep((DWORD)(request->tv_sec * 1000 + (request->tv_nsec + 999999) / 1000000));
+	return 0;
+}
+
+int _fseeki64(FILE *file, long long offset, int whence) { return fseek(file, (long)offset, whence); }
+long long _ftelli64(FILE *file) { return ftell(file); }
+
+/* ---- time.h ---- */
+
+/* nxdk's gmtime and localtime give nonsense for today's dates (the clock read 00:88), so these work the date out
+ * themselves, from days since 1970 (Howard Hinnant's civil_from_days). */
+struct tm *gmtime_r(const time_t *time, struct tm *result)
+{
+	int64_t t = (int64_t)*time;
+	int64_t days = t / 86400;
+	int64_t rest = t % 86400;
+	if (rest < 0) {
+		rest += 86400;
+		days--;
+	}
+	result->tm_hour = (int)(rest / 3600);
+	result->tm_min = (int)(rest % 3600 / 60);
+	result->tm_sec = (int)(rest % 60);
+	result->tm_wday = (int)((days + 4) % 7 + (((days + 4) % 7) < 0 ? 7 : 0)); /* 1970-01-01 was a Thursday */
+	const int64_t z = days + 719468;
+	const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+	const int64_t doe = z - era * 146097;
+	const int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	const int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	const int64_t mp = (5 * doy + 2) / 153;
+	const int day = (int)(doy - (153 * mp + 2) / 5 + 1);
+	const int month = (int)(mp < 10 ? mp + 3 : mp - 9);
+	const int64_t year = yoe + era * 400 + (month <= 2);
+	result->tm_year = (int)(year - 1900);
+	result->tm_mon = month - 1;
+	result->tm_mday = day;
+	static const int before_month[] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+	const int leap = (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) && month > 2;
+	result->tm_yday = before_month[month - 1] + day - 1 + leap;
+	result->tm_isdst = 0;
+	return result;
+}
+
+/* The console's time zone, as the difference between its local clock and UTC. */
+static int64_t utc_offset_seconds(void)
+{
+	SYSTEMTIME local, utc;
+	FILETIME local_ft, utc_ft;
+	GetLocalTime(&local);
+	GetSystemTime(&utc);
+	SystemTimeToFileTime(&local, &local_ft);
+	SystemTimeToFileTime(&utc, &utc_ft);
+	const int64_t l = (int64_t)(((uint64_t)local_ft.dwHighDateTime << 32) | local_ft.dwLowDateTime);
+	const int64_t u = (int64_t)(((uint64_t)utc_ft.dwHighDateTime << 32) | utc_ft.dwLowDateTime);
+	return (l - u) / 10000000;
+}
+
+struct tm *localtime_r(const time_t *time, struct tm *result)
+{
+	const time_t shifted = (time_t)((int64_t)*time + utc_offset_seconds());
+	return gmtime_r(&shifted, result);
+}

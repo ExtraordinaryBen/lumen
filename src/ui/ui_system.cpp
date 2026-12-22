@@ -93,7 +93,11 @@ Rml::FileHandle UiFiles::Open(const Rml::String& path)
 		if (!memory || !memory(path, file->data))
 			return 0;
 	} else {
-		const Rml::String full = ui_path_absolute(path) ? path : base + path;
+		Rml::String full = ui_path_absolute(path) ? path : base + path;
+#ifdef LUMEN_OGXBOX
+		// RmlUi joins with '/', which xsdk's files take but the original Xbox's drives don't.
+		std::replace(full.begin(), full.end(), '/', '\\');
+#endif
 		file->file = fopen(full.c_str(), "rb");
 		if (!file->file)
 			return 0;
@@ -881,6 +885,50 @@ void ui_gradient_colour(const UiGradient& g, Rml::Vector2f point, float out[4])
 		t = 0.5f + std::atan2(-x, y) / (2.0f * 3.14159265f);
 		break;
 	}
+	}
+	if (g.kind >= UiGradient::REPEATING_LINEAR) {
+		const float t0 = g.positions[0], span = g.positions[g.stops - 1] - t0;
+		if (span > 0.0f)
+			t = t0 + (t - t0) - span * std::floor((t - t0) / span);
+	}
+	// Each stop eased into from the last, as smoothstep does.
+	std::copy(g.colours[0], g.colours[0] + 4, out);
+	for (int i = 1; i < g.stops; i++) {
+		const float a = g.positions[i - 1], b = g.positions[i];
+		float k = b > a ? std::clamp((t - a) / (b - a), 0.0f, 1.0f) : (t < a ? 0.0f : 1.0f);
+		k = k * k * (3.0f - 2.0f * k);
+		for (int c = 0; c < 4; c++)
+			out[c] += (g.colours[i][c] - out[c]) * k;
+	}
+}
+
+// The two halves of ui_gradient_colour, for a renderer that works out where a vertex falls along a linear gradient and
+// samples a ramp of the colours (render_pbkit.cpp). Copies of its arithmetic rather than its parts, so the software
+// renderer's pixels, which the tests compare exactly, can't change.
+float ui_gradient_param(const UiGradient& g, Rml::Vector2f point)
+{
+	const Rml::Vector2f d = point - g.p;
+	switch (g.kind) {
+	case UiGradient::LINEAR:
+	case UiGradient::REPEATING_LINEAR: {
+		const float length = g.v.x * g.v.x + g.v.y * g.v.y;
+		return length > 0.0f ? (g.v.x * d.x + g.v.y * d.y) / length : 0.0f;
+	}
+	case UiGradient::RADIAL:
+	case UiGradient::REPEATING_RADIAL:
+		return std::sqrt(g.v.x * d.x * g.v.x * d.x + g.v.y * d.y * g.v.y * d.y);
+	default: {
+		const float x = g.v.x * d.x + g.v.y * d.y, y = -g.v.y * d.x + g.v.x * d.y;
+		return 0.5f + std::atan2(-x, y) / (2.0f * 3.14159265f);
+	}
+	}
+}
+
+void ui_gradient_colour_at(const UiGradient& g, float t, float out[4])
+{
+	if (g.stops == 1) {
+		std::copy(g.colours[0], g.colours[0] + 4, out);
+		return;
 	}
 	if (g.kind >= UiGradient::REPEATING_LINEAR) {
 		const float t0 = g.positions[0], span = g.positions[g.stops - 1] - t0;
