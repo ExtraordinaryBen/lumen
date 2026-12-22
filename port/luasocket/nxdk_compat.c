@@ -24,12 +24,6 @@ int getnameinfo(const struct sockaddr *address, socklen_t length, char *host, so
 	return 0;
 }
 
-int gethostname(char *name, size_t length)
-{
-	snprintf(name, length, "xbox");
-	return 0;
-}
-
 static struct in_addr host_address;
 static char *host_addresses[2];
 static char *host_aliases[1];

@@ -96,7 +96,6 @@ struct lumen_ipv6_mreq {
 #endif
 int getnameinfo(const struct sockaddr *address, socklen_t length, char *host, socklen_t host_length, char *service,
 	socklen_t service_length, int flags);
-int gethostname(char *name, size_t length);
 struct hostent *gethostbyaddr(const void *address, socklen_t length, int family);
 const char *hstrerror(int error);
 

@@ -88,6 +88,12 @@ string(REGEX MATCH "Clang" CMAKE_COMPILER_IS_CLANG "${COMPILER_ID}")
 string(REGEX MATCH "GNU" CMAKE_COMPILER_IS_GNU "${COMPILER_ID}")
 string(REGEX MATCH "IAR" CMAKE_COMPILER_IS_IAR "${COMPILER_ID}")
 string(REGEX MATCH "MSVC" CMAKE_COMPILER_IS_MSVC "${COMPILER_ID}")
+if(NXDK)
+    # nxdk's clang takes clang's flags, not cl's, whatever its compiler id says.
+    set(CMAKE_COMPILER_IS_MSVC OFF)
+    # It says _MSC_VER and _WIN32 too, which take <sal.h>, gmtime_s and the Windows file calls; the POSIX ones are nxdk's (port/nxdk).
+    add_compile_options(-U_MSC_VER -U_WIN32)
+endif()
 
 # the test suites currently have compile errors with MSVC
 if(CMAKE_COMPILER_IS_MSVC)
@@ -149,6 +155,9 @@ set(MBEDTLS_CONFIG_FILE "" CACHE FILEPATH "Mbed TLS config file (overrides defau
 set(MBEDTLS_USER_CONFIG_FILE_DEFAULT "")
 if(XSDK)
     set(MBEDTLS_USER_CONFIG_FILE_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}/configs/config-xsdk.h")
+endif()
+if(NXDK)
+    set(MBEDTLS_USER_CONFIG_FILE_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}/configs/config-nxdk.h")
 endif()
 set(MBEDTLS_USER_CONFIG_FILE "${MBEDTLS_USER_CONFIG_FILE_DEFAULT}" CACHE FILEPATH "Mbed TLS user config file (appended to default).")
 

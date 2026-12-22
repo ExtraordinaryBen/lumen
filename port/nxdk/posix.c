@@ -540,6 +540,11 @@ int fcntl(int fd, int command, ...)
 	va_start(args, command);
 	const int value = va_arg(args, int);
 	va_end(args);
+	/* Nothing is inherited by a process here (there are no others), so close-on-exec is always as asked; lwIP refuses it. */
+	if (command == F_GETFD)
+		return 0;
+	if (command == F_SETFD)
+		return 0;
 	return lwip_fcntl(fd, command, value);
 }
 
@@ -586,4 +591,11 @@ const char *gai_strerror(int code)
 	case EAI_FAMILY: return "address family not supported";
 	default: return "name lookup failed";
 	}
+}
+
+/* The console has no name of its own to give. */
+int gethostname(char *name, size_t length)
+{
+	snprintf(name, length, "xbox");
+	return 0;
 }

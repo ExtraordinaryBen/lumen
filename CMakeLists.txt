@@ -102,7 +102,6 @@ if(NXDK)
 endif()
 target_compile_options(sqlite PRIVATE -w)
 
-if(NOT NXDK)
 # Mbed TLS 3.6 and curl 8.23 as xenosworks ports them (mbedtls-xenon, curl-xenon), for lumen.http
 # (src/core/lm_http.c): a static libcurl for HTTP and HTTPS only, on TLS 1.2. Both platforms build them, so the tests
 # run the console's curl. On the console curl's CMake/xsdk.cmake sets its options; on a PC the same are set here. curl
@@ -112,7 +111,15 @@ set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
 # Python is only for a configuration check whose script isn't copied here.
 set(CMAKE_DISABLE_FIND_PACKAGE_Python3 ON)
+if(NXDK)
+	# nxdk's toolchain sets WIN32, which would have Mbed TLS take Winsock and the Windows entropy source.
+	set(NXDK_WIN32 ${WIN32})
+	unset(WIN32)
+endif()
 add_subdirectory(third_party/mbedtls EXCLUDE_FROM_ALL)
+if(NXDK)
+	set(WIN32 ${NXDK_WIN32})
+endif()
 unset(CMAKE_DISABLE_FIND_PACKAGE_Python3)
 set(MBEDTLS_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/third_party/mbedtls/include CACHE PATH "" FORCE)
 set(MBEDTLS_LIBRARY mbedtls CACHE STRING "" FORCE)
@@ -138,8 +145,34 @@ if(NOT XSDK)
 			NETRC ALTSVC HSTS)
 		set(CURL_DISABLE_${feature} ON CACHE BOOL "" FORCE)
 	endforeach()
+	if(NXDK)
+		# The socket pair binds 127.0.0.1, which lwIP here doesn't serve; curl's own pipe for waking a poll is not needed.
+		set(CURL_DISABLE_SOCKETPAIR ON CACHE BOOL "" FORCE)
+	endif()
 endif()
-add_subdirectory(third_party/curl EXCLUDE_FROM_ALL)
+if(NXDK)
+	# curl's own CMake can't configure for nxdk (its checks don't see nxdk's headers), so libcurl is built from its source lists
+	# with a hand-made config (port/curl/curl_config.h).
+	set(CURL_LIB ${CMAKE_SOURCE_DIR}/third_party/curl/lib)
+	file(READ ${CURL_LIB}/Makefile.inc CURL_INC)
+	string(REGEX REPLACE "\\\\\n" " " CURL_INC "${CURL_INC}")
+	set(CURL_SOURCES)
+	foreach(list LIB_CURLX_CFILES LIB_VAUTH_CFILES LIB_VDNS_CFILES LIB_VTLS_CFILES LIB_VQUIC_CFILES LIB_VSSH_CFILES LIB_CFILES)
+		string(REGEX MATCH "${list} *= *([^\n]*)" _m "${CURL_INC}")
+		separate_arguments(files UNIX_COMMAND "${CMAKE_MATCH_1}")
+		foreach(f ${files})
+			list(APPEND CURL_SOURCES ${CURL_LIB}/${f})
+		endforeach()
+	endforeach()
+	add_library(curl_nxdk STATIC ${CURL_SOURCES})
+	target_include_directories(curl_nxdk PUBLIC ${CMAKE_SOURCE_DIR}/third_party/curl/include
+		PRIVATE ${CURL_LIB} ${CMAKE_SOURCE_DIR}/port/curl ${CMAKE_SOURCE_DIR}/third_party/mbedtls/include)
+	target_compile_definitions(curl_nxdk PUBLIC CURL_STATICLIB PRIVATE BUILDING_LIBCURL HAVE_CONFIG_H)
+	target_compile_options(curl_nxdk PRIVATE -w -U_MSC_VER -U_WIN32)
+	target_link_libraries(curl_nxdk PUBLIC mbedtls mbedx509 mbedcrypto)
+	add_library(CURL::libcurl ALIAS curl_nxdk)
+else()
+	add_subdirectory(third_party/curl EXCLUDE_FROM_ALL)
 endif()
 
 # RmlUi 6.3 as released, its core only: no FreeType, as src/ui/ui_font.cpp is its font engine, and no samples.
@@ -195,7 +228,10 @@ list(APPEND CORE_SOURCES src/core/lm_xbe.c)
 if(NXDK)
 	# FTP, Game Share and the resolver are the real ones, on lwIP. Not yet: HTTP (curl), the dev server, and CD audio (its disc
 	# ID is Mbed TLS's SHA-1); src/ogxbox/net_stubs.c stands in for those.
-	list(REMOVE_ITEM CORE_SOURCES src/core/lm_dev.c src/core/lm_http.c src/core/lm_cd.c)
+	list(REMOVE_ITEM CORE_SOURCES src/core/lm_dev.c src/core/lm_cd.c)
+	list(APPEND CORE_SOURCES port/nxdk/mbedtls_entropy.c)
+	# The files that include curl's or Mbed TLS's headers see them as the libraries do, as POSIX (not Winsock and sal.h).
+	set_source_files_properties(src/core/lm_http.c port/nxdk/mbedtls_entropy.c PROPERTIES COMPILE_OPTIONS "-U_MSC_VER;-U_WIN32")
 endif()
 # The CD's disc ID (src/core/lm_cd.c) is SHA-1 through Mbed TLS.
 if(NOT NXDK)
@@ -251,7 +287,7 @@ elseif(NXDK)
 	add_executable(lumen ${CORE_SOURCES} src/ogxbox/main.cpp src/ogxbox/render_pbkit.cpp src/ogxbox/platform.c
 		src/ogxbox/net_stubs.c port/nxdk/posix.c port/nxdk/printf_shims.c port/nxdk/libc_shims.cpp)
 	target_include_directories(lumen PRIVATE src/core src/ogxbox ${CMAKE_BINARY_DIR}/shaders ${NXDK_DIR}/lib/sdl/SDL2/include)
-	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite printf
+	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto printf
 		${NXDK_DIR}/lib/nxdk_net.lib ${NXDK_DIR}/lib/SDL2.lib ${NXDK_DIR}/lib/pbkit.lib ${NXDK_DIR}/lib/nxdk_automount_d.lib ${NXDK_DIR}/lib/nxdk_usb.lib)
 	# The first definition wins: port/nxdk's printf, strtod and sscanf over pdclib's unfinished ones.
 	# -include:_automount_d_drive pulls in nxdk's D: automount, which nxdk's Makefile adds the same way: D: is the folder the XBE runs from.

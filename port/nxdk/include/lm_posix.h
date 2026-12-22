@@ -27,6 +27,7 @@ int unlink(const char *path);
 int rmdir(const char *path);
 long sysconf(int name);
 int usleep(unsigned usec);
+int gethostname(char *name, size_t length);
 int ioctl(int fd, long request, ...);
 
 /* time.h's POSIX clocks, and nanosleep. */

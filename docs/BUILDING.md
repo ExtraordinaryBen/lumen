@@ -98,9 +98,9 @@ Tried in xemu (and not yet on a console): the games library (name, title ID and 
 cached in `lumen.db`), the list, a game's page, moving by buttons, Lua 5.4 and the plugins that need no network, starting
 a game, the network (an address by DHCP, or the one in the console's own network settings), **FTP** (a real client's login,
 the drives' listing, uploads, downloads, resuming, renaming and deleting) and **Game Share** (a second node finds the
-console, lists its games with their names and title IDs, and downloads one from it, verified). Built but not yet tried
-there: covers, favorites, settings, Files, Music, Photos. Not done: HTTP (so no cover fetching), LuaSocket and the plugins
-that use it (`netcheck` isn't in the console's dist), the dev server, sound, CD audio, the on-screen keyboard, and the
+console, lists its games with their names and title IDs, and downloads one from it, verified). **HTTP and HTTPS** (`lumen.http`: GET, POST, a download to a file, a 404, and HTTPS to a public site with the
+certificate chain checked against `cacert.pem` and the clock) and **LuaSocket** (TCP, UDP, `socket.url`) work too. Built but not yet tried
+there: covers, favorites, settings, Files, Music, Photos. Not done: the dev server, sound, CD audio, the on-screen keyboard, and the
 title images of retail XBEs in XPR format (the BMP ones some tools write, and generated XPR files, are tested; real retail
 XPRs aren't).
 
@@ -123,6 +123,13 @@ its own at start (`nxNetInit` waits for DHCP, up to ten seconds), using the cons
 FTP and Game Share wait for the address, as on the 360. FTP shows the drives (`/C`, `/E`, `/G`, ...; a partition that isn't
 formatted doesn't show); Game Share shares each game folder holding a `default.xbe`.
 
+**HTTP.** libcurl and Mbed TLS are the same sources as the 360's, built by hand for nxdk: curl's own CMake can't configure
+there (its checks don't see nxdk's headers, and the toolchain says WIN32), so `CMakeLists.txt` takes curl's source lists and
+`port/curl/curl_config.h` is its configuration (HTTP and HTTPS only, lwIP's `getaddrinfo` in the transfer's own thread).
+Mbed TLS takes `configs/config-nxdk.h` (TLS 1.2, no AES-NI) and, with curl, `-U_WIN32 -U_MSC_VER`; its entropy is nxdk's
+`rand_s` (the console's EEPROM hashed with the performance counter, not a hardware generator) and its clock the kernel's
+(`port/nxdk/mbedtls_entropy.c`). HTTPS needs the console's clock to be right, as on the 360.
+
 **What `port/nxdk` is.** nxdk has no POSIX and a libc (pdclib) with gaps, so `port/nxdk` supplies what the core uses:
 `pthread.h` over C11 threads, `dirent`, `stat`, `statvfs` and file descriptors over the Windows-style file API, `strcasecmp`,
 `clock_gettime`, the re-entrant time functions (nxdk's own `localtime` gives nonsense), `strtod` and `sscanf` with `%f`
@@ -135,7 +142,8 @@ and the `<math.h>` functions pdclib leaves as `assert(0)` (`libc_shims.cpp`), an
 **Trying the network in xemu:** `tools/ogxbox/test-net.sh ftp` and `test-net.sh gameshare` boot Lumen with xemu's NAT
 networking (a build without the self-test: `cmake -B build/ogxbox-net ... -DLUMEN_OGXBOX_AUTOTEST=OFF`), forward ports to the
 guest through xemu's monitor, and run a real FTP session (`ftp_test.py`) or a second node, `lgsd`, from the PC build
-(`gameshare_test.py`).
+(`gameshare_test.py`). `test-net.sh luasocket` and `test-net.sh http` run a plugin that talks to the host
+(`socktest/`, `httptest/`), and the host side (`luasocket_test.py`, `http_test.py`).
 
 **Trying it in xemu** (`tools/ogxbox/`): `test-xemu.sh` builds a hard-disk image with Lumen as the dashboard and generated
 games on E:, boots it in xemu, and reads `lumen.log` and the screenshots back out. It needs a patched BIOS
