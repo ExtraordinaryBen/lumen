@@ -136,7 +136,8 @@ check "a plugin's syntax error is reported, not fatal" has "plugin d_syntax: err
 check "lumen.sleep outside a task fails clearly" has "sleep outside a task: false works only inside"
 check "lumen.join uses the platform separator" has "join a/b/c"
 check "a plugin's globals stay in its own environment" has "env nil"
-check "games are sorted ignoring case" bash -c "[ \$(grep -n 'alpha' '$WORK/out' | head -1 | cut -d: -f1) -lt \$(grep -n 'Zeta' '$WORK/out' | head -1 | cut -d: -f1) ]"
+# The rows, not the log above them, which names the folders in the disk's order.
+check "games are sorted ignoring case" bash -c "[ \$(grep -nE '^\|. alpha' '$WORK/out' | head -1 | cut -d: -f1) -lt \$(grep -nE '^\|. Zeta' '$WORK/out' | head -1 | cut -d: -f1) ]"
 run start screen pick:Games screen b pick:Plugins screen
 check "Start opens the Menu, an area a row, then Exit" bash -c "grep -qx '|All games > Menu' '$WORK/out' && grep -qE '^\|> Games +2 games' '$WORK/out' && grep -qE '^\|  Music' '$WORK/out' && grep -qE '^\|  Game Share +Off' '$WORK/out' && grep -qE '^\|  Files' '$WORK/out' && grep -qE '^\|  Plugins +4' '$WORK/out' && grep -qE '^\|  Settings' '$WORK/out' && grep -qE '^\|  System' '$WORK/out' && grep -qF 'Exit to the Xbox dashboard' '$WORK/out'"
 check "Games has scanning, the folders and the games' settings" bash -c "grep -qx '|All games > Menu > Games' '$WORK/out' && grep -qE '^\|> Scan for games +2 games' '$WORK/out' && grep -qE 'Game folders +1 folder' '$WORK/out' && grep -qE 'Main screen shows +Favorites' '$WORK/out'"
