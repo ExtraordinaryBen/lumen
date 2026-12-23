@@ -33,7 +33,7 @@ namespace {
 
 constexpr uint32_t BACKGROUND = 0xFF0E1420; // the page's own background
 constexpr uint64_t ERROR_SHOWN_MS = 15000;
-#if defined(LUMEN_OGXBOX_AUTOTEST) || defined(LUMEN_OGXBOX_MUSICTEST)
+#if defined(LUMEN_OGXBOX_AUTOTEST) || defined(LUMEN_OGXBOX_MUSICTEST) || defined(LUMEN_OGXBOX_NAVTEST)
 constexpr uint64_t LOG_EVERY_MS = 5000;
 #else
 constexpr uint64_t LOG_EVERY_MS = 30000;
@@ -44,6 +44,13 @@ uint64_t now_us()
 {
 	static const uint64_t per_second = KeQueryPerformanceFrequency();
 	return KeQueryPerformanceCounter() * 1000000u / per_second;
+}
+
+// Whether the buffer the next frame is drawn in is the one on the screen: the address the video output reads (PCRTC_START).
+bool buffer_shown()
+{
+	const DWORD shown = *(volatile DWORD*)0xFD600800;
+	return ((shown ^ (DWORD)pb_back_buffer()) & 0x03FFFFFF) == 0;
 }
 
 // 720p when the console's video settings allow it (the user turns HDTV modes on in the system settings), else 480.
@@ -247,12 +254,12 @@ int main()
 	// Where the frames' time goes, for the log: the core, the page, making the draws, and waiting for the GPU and the screen.
 	lumen::FrameLog frame_log(LOG_EVERY_MS);
 	uint64_t gpu_us = 0, screen_us = 0, core_us = 0, last_start_us = now_us();
-	unsigned frames = 0;
+	unsigned frames = 0, late = 0, held = 0;
 	[[maybe_unused]] int total_frames = 0;
 	// The GPU draws a frame while the next one is worked out here: only making the next one's draws waits for it. A frame
 	// starts at a refresh of the screen after the last one's start, or at once when that has passed already, so one that
-	// takes a little too long isn't held up for another refresh. At most one a refresh keeps the three buffers apart: the
-	// one shown, the one waiting to be, and the one drawn in.
+	// takes a little too long isn't held up for another refresh. There are three buffers: the one shown, the one
+	// waiting to be, and the one drawn in.
 	DWORD refresh = pb_get_vbl_counter();
 	for (;;) {
 		const uint64_t waiting_us = now_us();
@@ -270,6 +277,12 @@ int main()
 		uint32_t buttons = read_buttons(&left, &right);
 #ifdef LUMEN_OGXBOX_AUTOTEST
 		buttons |= scripted_buttons(total_frames);
+#endif
+#ifdef LUMEN_OGXBOX_NAVTEST
+		// Along the games for five seconds, back, and along again, once they're there.
+		static const uint64_t nav_ms = now_ms;
+		const uint64_t nav = now_ms - nav_ms;
+		buttons |= nav < 5000 || nav >= 20000 ? 0 : nav / 5000 == 2 ? LM_IN_LEFT : LM_IN_RIGHT;
 #endif
 #ifdef LUMEN_OGXBOX_MUSICTEST
 		static const uint64_t first_ms = now_ms;
@@ -307,8 +320,18 @@ int main()
 		const uint64_t updated_us = now_us();
 
 		render.WaitIdle();
+		gpu_us += now_us() - updated_us;
+		// Not into the buffer still on the screen: when a frame ran late, the one before it may be waiting for its refresh.
+		const uint64_t shown_us = now_us();
+		if (buffer_shown()) {
+			held++;
+			for (int i = 0; i < 3 && buffer_shown(); i++)
+				pb_wait_for_vbl();
+			// The next frame starts at the refresh after this one, or every frame from here on would wait here too.
+			refresh = pb_get_vbl_counter();
+		}
+		screen_us += now_us() - shown_us;
 		const uint64_t render_us = now_us();
-		gpu_us += render_us - updated_us;
 		pb_reset();
 		pb_target_back_buffer();
 		pb_erase_depth_stencil_buffer(0, 0, width, height);
@@ -343,13 +366,16 @@ int main()
 		screen_us += now_us() - swap_us;
 
 		frames++;
+		// Shown for more than one refresh of the screen.
+		if (start_us - last_start_us > 25000)
+			late++;
 		if (frame_log.Add(now_ms, updated_us - start_us, rendered_us - render_us, start_us - last_start_us)) {
-			char waits[96];
-			snprintf(waits, sizeof waits, "core %.2f, waiting for the GPU %.2f, the screen %.2f", (double)core_us / frames / 1000.0,
+			char waits[128];
+			snprintf(waits, sizeof waits, "%u late, %u held for the screen; core %.2f, waiting for the GPU %.2f, the screen %.2f", late, held, (double)core_us / frames / 1000.0,
 				(double)gpu_us / frames / 1000.0, (double)screen_us / frames / 1000.0);
 			frame_log.Write(now_ms, waits);
 			gpu_us = screen_us = core_us = 0;
-			frames = 0;
+			frames = late = held = 0;
 		}
 		last_start_us = start_us;
 	}

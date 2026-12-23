@@ -15,6 +15,8 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
   frame's time goes. The visualizer costs the Xbox 360 less too.
 - Original Xbox: Menu > System shows the CPU's and board's temperatures (not yet tried on a console), and `os.date` and
   `os.time` work in plugins.
+- Original Xbox: covers scroll more smoothly, as the graphics chip reads them compressed instead of the processor unpacking
+  them first; each takes 64 KB of memory instead of 352.
 - docs/UI.md: how to put covers on a console that's never online.
 
 ## 0.5.0: the original Xbox

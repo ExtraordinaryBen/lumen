@@ -116,6 +116,9 @@ Tried in xemu, and not yet on a console:
   `pacat --format=s16le --rate=48000 --channels=2 < sound.pipe &`, then xemu with
   `-audio driver=wav,path=sound.pipe,out.frequency=48000`.
 
+`tools/ogxbox/test-nav.sh` measures how smoothly the covers scroll, with a build of its own (`cmake -B build/ogxbox-nav ...
+-DLUMEN_OGXBOX_NAVTEST=ON`): the log's `frames:` lines, with how many were late.
+
 Built but hardly tried: favorites, settings, Files, Photos. Retail XBEs' own title images haven't been tried (generated
 ones in each format have). Not done: CD audio, the disc drive, temperatures and the dev server.
 

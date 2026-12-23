@@ -1,7 +1,8 @@
 // 2D vertex shader for the RmlUi NV2A backend.
 // m_xform: row-vector matrix (translation in row 3), already includes the
 //          per-draw translation and any RmlUi transform. Output is window space.
-// texscale: (width, height, 1, 1) because linear textures use texel coordinates.
+// texscale: (width, height, 1, 1) for linear textures, which use texel coordinates; the image's part
+//          of the texture, from 0 to 1, for DXT1.
 struct vIn {
 	float4 tex      : TEXCOORD;
 	float4 color    : DIFFUSE;

@@ -34,6 +34,8 @@ struct RenderPbkit::Geometry {
 struct RenderPbkit::Texture {
     int w, h, pitch;
     void* data;
+    size_t bytes;
+    int tall = 0; // DXT1's: the height with its padding, a power of two; 0 for a linear A8R8G8B8 texture
 };
 
 struct RenderPbkit::Gradient {
@@ -190,7 +192,8 @@ RenderPbkit::Texture* RenderPbkit::CreateTexture(int w, int h, const Rml::byte* 
     t->w = w;
     t->h = h;
     t->pitch = (w * 4 + 63) & ~63; // keep rows 64-byte aligned
-    t->data = AllocGpu((size_t)t->pitch * h);
+    t->bytes = (size_t)t->pitch * h;
+    t->data = AllocGpu(t->bytes);
     if (!t->data) {
         delete t;
         return nullptr;
@@ -208,6 +211,40 @@ RenderPbkit::Texture* RenderPbkit::CreateTexture(int w, int h, const Rml::byte* 
     return t;
 }
 
+// The GPU takes DXT1 only in sizes that are powers of two, so the texture is made taller and its lower part left unused. The
+// row of blocks after the image is its last one upside down, as filtering at the lower edge reads a little past it.
+RenderPbkit::Texture* RenderPbkit::CreateDxt1(int w, int h, const Rml::byte* blocks)
+{
+    Texture* t = new Texture;
+    t->w = w;
+    t->h = h;
+    t->pitch = w / 4 * 8; // a row of blocks
+    t->tall = 8;
+    while (t->tall < h) t->tall *= 2;
+    t->bytes = (size_t)t->pitch * (t->tall / 4);
+    t->data = AllocGpu(t->bytes);
+    if (!t->data) {
+        delete t;
+        return nullptr;
+    }
+    // 32 bits at a time: memcpy here goes byte by byte, and the memory isn't cached.
+    const size_t row = (size_t)t->pitch / 4, used = row * (h / 4), all = t->bytes / 4;
+    uint32_t* dst = (uint32_t*)t->data;
+    for (size_t i = 0; i < used; i++) __builtin_memcpy(&dst[i], blocks + i * 4, 4);
+    size_t i = used;
+    if (used < all) {
+        for (; i < used + row; i += 2) {
+            uint32_t colours, indices; // a byte of indices for each of the block's four rows
+            __builtin_memcpy(&colours, blocks + (i - row) * 4, 4);
+            __builtin_memcpy(&indices, blocks + (i - row) * 4 + 4, 4);
+            dst[i] = colours;
+            dst[i + 1] = __builtin_bswap32(indices);
+        }
+    }
+    for (; i < all; i++) dst[i] = 0;
+    return t;
+}
+
 Rml::TextureHandle RenderPbkit::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Vector2i dim)
 {
     return (Rml::TextureHandle)CreateTexture(dim.x, dim.y, source.data());
@@ -215,17 +252,31 @@ Rml::TextureHandle RenderPbkit::GenerateTexture(Rml::Span<const Rml::byte> sourc
 
 Rml::TextureHandle RenderPbkit::LoadTexture(Rml::Vector2i& dim, const Rml::String& source)
 {
-    std::vector<Rml::byte> pixels;
-    if (!ui_load_image(source, pixels, dim))
+    UiImage image;
+    if (!ui_load_image_native(source, image))
         return 0;
-    return (Rml::TextureHandle)CreateTexture(dim.x, dim.y, pixels.data());
+    dim = image.size;
+    const uint64_t start = KeQueryPerformanceCounter();
+    Texture* texture;
+    if (image.dxt1 && dim.x >= 8 && dim.y >= 8 && (dim.x & (dim.x - 1)) == 0) {
+        texture = CreateDxt1(dim.x, dim.y, image.data.data());
+    } else {
+        std::vector<Rml::byte> pixels;
+        if (image.dxt1)
+            ui_dxt1_to_rgba(image.data.data(), dim.x, dim.y, pixels);
+        else
+            pixels = std::move(image.data);
+        texture = CreateTexture(dim.x, dim.y, pixels.data());
+    }
+    ui_image_uploaded(source, (double)(KeQueryPerformanceCounter() - start) * 1000.0 / (double)KeQueryPerformanceFrequency());
+    return (Rml::TextureHandle)texture;
 }
 
 void RenderPbkit::ReleaseTexture(Rml::TextureHandle handle)
 {
     Texture* t = (Texture*)handle;
     if (!t) return;
-    FreeGpu(t->data, (size_t)t->pitch * t->h);
+    FreeGpu(t->data, t->bytes);
     delete t;
 }
 
@@ -310,9 +361,16 @@ void RenderPbkit::ApplyScissor()
 void RenderPbkit::BindTexture(const Texture* t)
 {
     uint32_t* p = pb_begin();
-    p = pb_push2(p, NV20_TCL_PRIMITIVE_3D_TX_OFFSET(0), (DWORD)t->data & 0x03ffffff, 0x0001122a); // linear A8R8G8B8
-    p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_NPOT_PITCH(0), t->pitch << 16);
-    p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_NPOT_SIZE(0), (t->w << 16) | t->h);
+    const DWORD address = (DWORD)t->data & 0x03ffffff;
+    if (t->tall) {
+        // DXT1, one level, its sides as powers of two.
+        const uint32_t format = 0x00010c2a | (uint32_t)(ffs(t->w) - 1) << 20 | (uint32_t)(ffs(t->tall) - 1) << 24;
+        p = pb_push2(p, NV20_TCL_PRIMITIVE_3D_TX_OFFSET(0), address, format);
+    } else {
+        p = pb_push2(p, NV20_TCL_PRIMITIVE_3D_TX_OFFSET(0), address, 0x0001122a); // linear A8R8G8B8
+        p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_NPOT_PITCH(0), t->pitch << 16);
+        p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_NPOT_SIZE(0), (t->w << 16) | t->h);
+    }
     p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_WRAP(0), 0x00030303); // clamp
     p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_ENABLE(0), 0x4003ffc0);
     p = pb_push1(p, NV20_TCL_PRIMITIVE_3D_TX_FILTER(0), 0x02022000); // bilinear (0x04074000, in nxdk's mesh sample, blurs)
@@ -347,7 +405,8 @@ void RenderPbkit::Draw(const void* vertex_memory, const uint32_t* indices, uint3
             r[dst[i]][3] = rows[i].w;
         }
     }
-    const float texscale[4] = { (float)tex->w, (float)tex->h, 1.f, 1.f };
+    // A linear texture is read by texel, DXT1 from 0 to 1 over all of it, of which the image is the upper part.
+    const float texscale[4] = { tex->tall ? 1.f : (float)tex->w, tex->tall ? (float)tex->h / tex->tall : (float)tex->h, 1.f, 1.f };
 
     BindTexture(tex);
 

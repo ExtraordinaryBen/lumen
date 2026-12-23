@@ -48,6 +48,8 @@ private:
     void ApplyScissor();
     void BindTexture(const Texture* t);
     Texture* CreateTexture(int w, int h, const Rml::byte* rgba_premultiplied);
+    // A cover's DXT1 blocks as they are, w a power of two of at least 8 and h at least 8.
+    Texture* CreateDxt1(int w, int h, const Rml::byte* blocks);
 
     // Memory the GPU reads, in whole pages. Each allocation is a slow call to the kernel and some are made every frame, so
     // released ones are kept for the next of their size, up to a limit, once the GPU is done with them.
