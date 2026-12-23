@@ -101,8 +101,9 @@ typedef struct lm_time_zone {
 	/* Whether summer time is kept: the player can turn it off, the rule staying. */
 	int summer_on;
 } lm_time_zone;
-/* Whether lm_time_set and lm_time_zone_set work here. */
+/* Whether lm_time_set works here, and lm_time_zone_set. */
 int lm_clock_can_set(void);
+int lm_time_zone_can_set(void);
 /* The time, in milliseconds since 1970, UTC. */
 int64_t lm_time_ms(void);
 int lm_time_set(int64_t unix_ms, char *error, size_t error_bytes);

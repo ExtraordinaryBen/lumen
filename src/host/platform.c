@@ -161,6 +161,8 @@ static int not_here(char *error, size_t error_bytes)
 }
 
 int lm_clock_can_set(void) { return made_up(); }
+/* $LUMEN_CONSOLE_ZONE=no makes up a console whose zone can't be set, as the 360's can't yet. */
+int lm_time_zone_can_set(void) { return made_up() && getenv("LUMEN_CONSOLE_ZONE") == NULL; }
 
 int64_t lm_time_ms(void)
 {

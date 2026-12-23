@@ -48,13 +48,16 @@ Known: the log once gave a frame time of 4294942142 ms, so a clock there may ste
 ## The kernel, for plugins
 
 `lumen.clock`, `set_time`, `set_time_zone`, `console`, `set_tray` and `power` (docs/PLUGINS.md, "The console") are there on
-the original Xbox, tried in xemu but for the tray and the temperatures, which it doesn't have. On the 360 they only
-read, so far.
+the original Xbox, tried in xemu but for the tray and the temperatures, which it doesn't have. On the 360 they
+read, and `set_time` sets the clock.
 
 **The 360's writes, each tried on a console before the next.** Xenia's tables give the kernel's exports by number;
 only a console says how they behave:
 
-1. `lumen.set_time`: `NtSetSystemTime` (0xF9). Whether the clock keeps it through a power-off, or the SMC has to be told.
+1. `lumen.set_time`: `NtSetSystemTime` (0xF9). Works, on 2026-12-23, but alone it's forgotten as the console is
+   turned off, so the clock chip is set too: the SMC's messages 0x04 (read) and 0x85 (set), through
+   `HalSendSMCMessage` (0x29). Kept through a power-off, with Lumen as the console's default dashboard.
+   Aurora sets the clock from pool.ntp.org as it starts (its `NTPAtBoot` setting), which hides this in a test.
 2. `lumen.set_time_zone`: `ExSetXConfigSetting` (0x18), settings 1 to 7 of the user category, laid out as the original
    Xbox's, and summer time's switch in the retail flags; or XAM's `XamSetTimeZoneInformation` (0x4AB). They're in flash
    memory, so: read them all and keep a copy first. newlib's TZ is set as Lumen starts, so it has to be set again.

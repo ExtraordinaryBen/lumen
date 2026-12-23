@@ -931,7 +931,7 @@ static void push_rule(lua_State *L, const lm_zone_rule *rule, const char *field)
 	lua_setfield(L, -2, field);
 }
 
-/* clock(): { time, offset, can_set, zone = { offset, name, summer_name, summer_shift, summer_starts, summer_ends,
+/* clock(): { time, offset, can_set, can_set_zone, zone = { offset, name, summer_name, summer_shift, summer_starts, summer_ends,
  * summer_on } }, the summer fields there when the zone has summer time. */
 static int c_clock(lua_State *L)
 {
@@ -941,6 +941,8 @@ static int c_clock(lua_State *L)
 	lua_setfield(L, -2, "time");
 	lua_pushboolean(L, lm_clock_can_set());
 	lua_setfield(L, -2, "can_set");
+	lua_pushboolean(L, lm_time_zone_can_set());
+	lua_setfield(L, -2, "can_set_zone");
 	if (lm_time_zone_get(&zone) != 0) {
 		lua_pushinteger(L, 0);
 		lua_setfield(L, -2, "offset");

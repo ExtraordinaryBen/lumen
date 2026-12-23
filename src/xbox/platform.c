@@ -145,17 +145,123 @@ int lm_memory(uint64_t *free_bytes, uint64_t *total_bytes)
 	return 0;
 }
 
-/* The console's clock and settings. Reading only, for now: NtSetSystemTime, ExSetXConfigSetting and HalSendSMCMessage
- * are among the kernel's exports, but xsdk doesn't import them and they've not been tried (docs/ROADMAP.md, "The
- * kernel, for plugins"). */
+/* The console's clock and settings. Only the time is set, for now (docs/ROADMAP.md, "The kernel, for plugins"). */
 static int not_yet(char *error, size_t error_bytes)
 {
 	snprintf(error, error_bytes, "not on the Xbox 360 yet");
 	return -1;
 }
 
-int lm_clock_can_set(void) { return 0; }
-int lm_time_set(int64_t unix_ms, char *error, size_t error_bytes) { (void)unix_ms; return not_yet(error, error_bytes); }
+/* What xsdk doesn't import of the kernel, found by its ordinal, which Xenia's table of the kernel's exports gives
+ * (xenia:src/xenia/kernel/xboxkrnl/xboxkrnl_table.inc). NtSetSystemTime takes the time in 100 ns since 1601, as the
+ * original Xbox's does, and gives the time it was when asked for it. HalSendSMCMessage takes 16 bytes, and 16 to answer
+ * in, or NULL for a message without an answer. */
+typedef NTSTATUS (*set_system_time)(const uint64_t *time, uint64_t *previous);
+typedef void (*send_smc_message)(const uint8_t *message, uint8_t *answer);
+enum { HAL_SEND_SMC_MESSAGE = 0x29, NT_SET_SYSTEM_TIME = 0xF9 };
+
+static void *kernel_export(uint32_t ordinal)
+{
+	HANDLE kernel = 0;
+	void *address = NULL;
+	if (XexGetModuleHandle("xboxkrnl.exe", &kernel) != 0 || kernel == 0 ||
+		!NT_SUCCESS(XexGetProcedureAddress(kernel, ordinal, &address)) || address == NULL) {
+		lm_log("clock: xboxkrnl.exe has no export 0x%X", (unsigned)ordinal);
+		return NULL;
+	}
+	return address;
+}
+
+/* The clock chip's time. NtSetSystemTime sets only the kernel's, which the console forgets as it's turned off; the
+ * system management controller has the one kept, in milliseconds since 2001-11-15, the lowest of five bytes first, up
+ * to 2036 (free60.org, "SMC_Command_0x04" and "SMC_Command_0x85"). Of everything the controller does (the fans, the
+ * power), only these two messages are ever sent. */
+enum { SMC_BYTES = 16, SMC_GET_CLOCK = 0x04, SMC_SET_CLOCK = 0x85, SMC_CLOCK_BYTES = 5 };
+static const int64_t SMC_EPOCH_MS = 1005782400000ll;
+
+static int smc_clock_get(uint8_t answer[SMC_BYTES], int64_t *unix_ms)
+{
+	static send_smc_message send;
+	if (send == NULL)
+		send = (send_smc_message)kernel_export(HAL_SEND_SMC_MESSAGE);
+	if (send == NULL)
+		return -1;
+	uint8_t message[SMC_BYTES] __attribute__((aligned(16))) = { SMC_GET_CLOCK };
+	uint8_t got[SMC_BYTES] __attribute__((aligned(16))) = { 0 };
+	send(message, got);
+	if (got[0] != SMC_GET_CLOCK)
+		return -1;
+	memcpy(answer, got, SMC_BYTES);
+	int64_t ms = 0;
+	for (int i = SMC_CLOCK_BYTES; i >= 1; i--)
+		ms = ms << 8 | got[i];
+	*unix_ms = SMC_EPOCH_MS + ms;
+	return 0;
+}
+
+static void smc_clock_log(const char *when)
+{
+	uint8_t a[SMC_BYTES];
+	int64_t ms;
+	if (smc_clock_get(a, &ms) != 0)
+		lm_log("clock: the clock chip %s: no answer", when);
+	else
+		lm_log("clock: the clock chip %s: %lld ms from the kernel's (%02x %02x %02x %02x %02x %02x %02x %02x %02x %02x)",
+			when, (long long)(ms - lm_time_ms()), a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9]);
+}
+
+/* Sets it: its own answer sent back with only the time in it changed, as what the other bytes mean isn't known. */
+static int smc_clock_set(int64_t unix_ms)
+{
+	uint8_t message[SMC_BYTES] __attribute__((aligned(16)));
+	uint8_t after[SMC_BYTES];
+	int64_t was, now;
+	int64_t ms = unix_ms - SMC_EPOCH_MS;
+	if (ms < 0 || ms >> (8 * SMC_CLOCK_BYTES) != 0 || smc_clock_get(message, &was) != 0)
+		return -1;
+	message[0] = SMC_SET_CLOCK;
+	for (int i = 1; i <= SMC_CLOCK_BYTES; i++, ms >>= 8)
+		message[i] = (uint8_t)ms;
+	((send_smc_message)kernel_export(HAL_SEND_SMC_MESSAGE))(message, NULL);
+	return smc_clock_get(after, &now) == 0 && now - unix_ms > -2000 && now - unix_ms < 2000 ? 0 : -1;
+}
+
+static set_system_time time_setter(void)
+{
+	static set_system_time setter;
+	static int looked;
+	if (!looked) {
+		looked = 1;
+		setter = (set_system_time)kernel_export(NT_SET_SYSTEM_TIME);
+		smc_clock_log("at start");
+	}
+	return setter;
+}
+
+int lm_clock_can_set(void) { return time_setter() != NULL; }
+int lm_time_zone_can_set(void) { return 0; }
+
+int lm_time_set(int64_t unix_ms, char *error, size_t error_bytes)
+{
+	const set_system_time setter = time_setter();
+	if (setter == NULL)
+		return not_yet(error, error_bytes);
+	const uint64_t time = (uint64_t)unix_ms * 10000 + 116444736000000000ull;
+	uint64_t previous = 0;
+	const NTSTATUS status = setter(&time, &previous);
+	const int64_t off = lm_time_ms() - unix_ms;
+	lm_log("clock: NtSetSystemTime gave %08X; the clock is %lld ms from what was asked", (unsigned)status, (long long)off);
+	if (NT_SUCCESS(status) && off > -2000 && off < 2000) {
+		/* The kernel's is right either way; without the chip's, only until the console is turned off. */
+		if (smc_clock_set(lm_time_ms()) != 0)
+			lm_log("clock: the clock chip didn't take the time, so it's kept only until the console is turned off");
+		smc_clock_log("now");
+		return 0;
+	}
+	snprintf(error, error_bytes, "the console didn't take the time (%08X)", (unsigned)status);
+	return -1;
+}
+
 int lm_time_zone_set(const lm_time_zone *zone, char *error, size_t error_bytes)
 {
 	(void)zone;

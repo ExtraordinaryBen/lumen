@@ -335,6 +335,7 @@ const char *lm_region(void)
 static const uint64_t EPOCH_TICKS = 116444736000000000ull; /* 1601 to 1970, in 100 ns */
 
 int lm_clock_can_set(void) { return 1; }
+int lm_time_zone_can_set(void) { return 1; }
 
 int64_t lm_time_ms(void)
 {

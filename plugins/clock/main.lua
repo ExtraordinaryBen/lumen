@@ -320,12 +320,12 @@ local function items()
 	local list = { { label = "Time", detail = time_text(clock) } }
 	if not clock.can_set then
 		list[2] = { label = "Time zone", detail = zone_text }
-		list[3] = { label = "Setting them from Lumen", detail = lumen.platform == "xbox360" and "not on the Xbox 360 yet"
-			or "not on this system" }
+		list[3] = { label = "Setting them from Lumen", detail = "not on this system" }
 		return list
 	end
-	list[2] = { label = "Time zone", detail = zone_text, action = choose_zone }
-	if zone and zone.summer_on ~= nil then
+	-- The Xbox 360's can only be read so far; its own dashboard sets it.
+	list[2] = { label = "Time zone", detail = zone_text, action = clock.can_set_zone and choose_zone or nil }
+	if clock.can_set_zone and zone and zone.summer_on ~= nil then
 		local detail = zone.summer_on and (clock.offset ~= zone.offset and "On, and it's summer time now" or "On") or "Off"
 		list[#list + 1] = { label = "Summer time", detail = detail, action = function()
 			set_zone(zone, not zone.summer_on)

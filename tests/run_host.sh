@@ -1861,6 +1861,8 @@ runclk start pick:System pick:Clock pick:"Set it by hand" type:"2027-07-04 12:30
 check "a time is typed" bash -c "grep -q '^clock set: 1814704200,' '$WORK/out' && grep -qE '^\|.*Time +12:30:0[0-9], Sunday 4 July 2027' '$WORK/out'"
 runclk start pick:System pick:Clock pick:"Set it by hand" type:"2027-02-30 12:30" real:200
 check "a day that isn't one is refused" bash -c "! grep -q '^clock set' '$WORK/out' && grep -qF \"that isn't a date and time\" '$WORK/out'"
+LUMEN_CONSOLE_ZONE=no runclk start pick:System pick:Clock screen pick:"Time zone" screen
+check "where only the time can be set, the zone is shown and not offered" bash -c "grep -qF 'Set it by hand' '$WORK/out' && ! grep -qF 'Summer time' '$WORK/out' && ! grep -qF 'Clock > Time zone' '$WORK/out'"
 export LUMEN_CONSOLE=1
 runclk start pick:System pick:Clock pick:"Set it from the internet" real:1000
 check "a clock that's right is left as it is" bash -c "! grep -q '^clock set' '$WORK/out' && grep -qF 'Clock: it was right' '$WORK/out'"

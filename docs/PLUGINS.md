@@ -481,7 +481,7 @@ What the console's kernel says and does. A PC has none of it to set: there, what
 
 | Call | |
 | --- | --- |
-| `lumen.clock()` | the time and zone: `{ time, offset, can_set, zone }`. `time` is in seconds since 1970, UTC, with a fraction; `offset` the minutes east of UTC now, summer time included, so `time + offset * 60` is local time; `can_set` whether the calls below work here; `zone` as `lumen.set_time_zone` takes it |
+| `lumen.clock()` | the time and zone: `{ time, offset, can_set, can_set_zone, zone }`. `time` is in seconds since 1970, UTC, with a fraction; `offset` the minutes east of UTC now, summer time included, so `time + offset * 60` is local time; `can_set` whether `lumen.set_time` works here, `can_set_zone` whether `lumen.set_time_zone` does; `zone` as `lumen.set_time_zone` takes it |
 | `lumen.set_time(seconds)` | sets the console's clock, in seconds since 1970, UTC; true, or nil and why. Plugins hear the event `"clock"` |
 | `lumen.set_time_zone(zone)` | sets the console's time zone; true, or nil and why |
 | `lumen.console()` | `{ kernel, memory_free, memory_total, temperatures, language, region, tray }`: memory in bytes; `temperatures` in degrees Celsius, `{ cpu, gpu, memory, board }`; `language` as `"en"`; `region`, its games', `"America"`, `"Japan"` or `"Europe"`; `tray`, the disc drive's, `"open"`, `"empty"`, `"disc"` or `"moving"`. Each is there when this console says it |
@@ -491,7 +491,8 @@ What the console's kernel says and does. A PC has none of it to set: there, what
 | | Original Xbox | Xbox 360 |
 | --- | --- | --- |
 | `lumen.clock` | yes | yes |
-| `lumen.set_time`, `lumen.set_time_zone` | yes | not yet |
+| `lumen.set_time` | yes | yes |
+| `lumen.set_time_zone` | yes | not yet |
 | `lumen.console` | all but `gpu` and `memory` temperatures | `kernel`, memory and `language` |
 | `lumen.set_tray`, `lumen.power` `"off"` and `"restart"` | yes | not yet |
 
