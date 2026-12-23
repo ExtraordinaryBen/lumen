@@ -89,3 +89,22 @@ jobs:
           name: lumen-original-xbox
           path: build/ci-ogxbox/dist
           if-no-files-found: error
+
+  # A version tag's builds, as a draft release: only the repository's owners see it until one publishes it.
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [xbox360, ogxbox]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: builds
+      - name: Make the draft
+        run: tools/ci/release.sh "$GITHUB_REF_NAME" builds
+        env:
+          GH_TOKEN: ${{ github.token }}

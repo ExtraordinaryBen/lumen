@@ -174,7 +174,13 @@ Its steps are `tools/ci/xbox360.sh` (Debian 13) and `tools/ci/ogxbox.sh` (Arch),
 xsdk's GCC is built from source, which takes most of an hour, then kept in GitHub's cache until the script changes or no run
 has used it for a week; a run every Monday and Thursday keeps it in use. GitHub stops those after 60 days without activity in
 the repository (Actions > consoles > Enable workflow starts them again). A tag can use `main`'s cache but not another tag's, so
-after a change to the script let `main`'s run finish before pushing a tag. To try a script as GitHub runs it:
+after a change to the script let `main`'s run finish before pushing a tag. **Releases.** A version tag's run also makes a draft release with both builds zipped, their checksums, and that version's part
+of CHANGELOG.md (`tools/ci/release.sh`). To release: set the version (`LM_VERSION` in `src/core/lm_app.h`, `CMakeLists.txt`,
+the docs), write its part of CHANGELOG.md, push `main`, then push the tag (`git tag v1.2.3 && git push origin v1.2.3`). Read
+the draft over on the Releases page, try the zips on a console, and publish it. The script stops if the tag and
+`LM_VERSION` differ or the changelog has nothing for the version.
+
+To try a script as GitHub runs it:
 
 ```bash
 git archive -o /tmp/lumen.tar HEAD

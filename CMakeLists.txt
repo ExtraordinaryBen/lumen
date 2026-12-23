@@ -356,6 +356,15 @@ add_custom_target(dist ALL
 		${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md ${CMAKE_SOURCE_DIR}/third_party/cacert/cacert.pem ${DIST}/
 	VERBATIM)
 add_dependencies(dist ${MAIN_TARGET})
+if(XSDK)
+	# The notices of what xsdk links into lumen.xex: its own, and newlib's (from newlib 4.6.0.20260123).
+	add_custom_command(TARGET dist POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${DIST}/licenses
+		COMMAND ${CMAKE_COMMAND} -E copy ${XSDK_ROOT}/LICENSE ${DIST}/licenses/XSDK_LICENSE
+		COMMAND ${CMAKE_COMMAND} -E copy ${XSDK_ROOT}/THIRD_PARTY_NOTICES.md ${DIST}/licenses/XSDK_THIRD_PARTY_NOTICES.md
+		COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/port/xsdk/COPYING.NEWLIB ${DIST}/licenses/
+		VERBATIM)
+endif()
 if(NXDK)
 	# The notices of what nxdk links into default.xbe.
 	add_custom_command(TARGET dist POST_BUILD

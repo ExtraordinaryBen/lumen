@@ -13,7 +13,8 @@ The fonts, `ui/fonts/`, are Lato, under the SIL Open Font License 1.1, whose tex
 `ui/fonts/OFL.txt`.
 
 Built with [xsdk](https://github.com/xenosworks/xsdk) (MIT), whose runtime, newlib, libgcc and libstdc++ are linked into
-both; xsdk's THIRD_PARTY_NOTICES.md lists their licences. The message shown if the UI can't start is in xsdk's bitmap
+both; xsdk's THIRD_PARTY_NOTICES.md lists their licences (it and newlib's
+COPYING.NEWLIB are in the 360 build's `licenses/`). The message shown if the UI can't start is in xsdk's bitmap
 font, X11's misc-fixed 10x20, public domain.
 
 ## Lua 5.4.7 (third_party/lua)
