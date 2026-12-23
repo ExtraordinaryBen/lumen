@@ -17,10 +17,11 @@ public:
     RenderPbkit(int width, int height);
     ~RenderPbkit() override;
 
+    // Waits for the GPU to finish the frame before, then takes back the memory released since. Call it before pb_reset():
+    // until then the GPU may still be reading the last frame's draws, vertices and textures.
+    void WaitIdle();
     // Call after pb_target_back_buffer() and the frame clear; before ctx->Render().
     void BeginFrame();
-    // Call after ctx->Render(). Waits for the GPU to go idle, then frees released resources.
-    void EndFrame();
 
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices) override;
     void RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, Rml::TextureHandle texture) override;
@@ -48,13 +49,26 @@ private:
     void BindTexture(const Texture* t);
     Texture* CreateTexture(int w, int h, const Rml::byte* rgba_premultiplied);
 
+    // Memory the GPU reads, in whole pages. Each allocation is a slow call to the kernel and some are made every frame, so
+    // released ones are kept for the next of their size, up to a limit, once the GPU is done with them.
+    struct Block {
+        void* data;
+        size_t bytes;
+    };
+    void* AllocGpu(size_t bytes);
+    void FreeGpu(void* data, size_t bytes); // at the next WaitIdle()
+    void DropSpare();
+
     int width, height;
+    uint32_t geometry_ids = 0;
     Texture* white = nullptr;
     bool scissor_on = false;
     int sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0; // sx1/sy1 exclusive
     Rml::Matrix4f transform;
     bool has_transform = false;
-    std::vector<void*> pending_free; // GPU memory released this frame
+    std::vector<Block> released; // since the last WaitIdle()
+    std::vector<Block> spare;
+    size_t spare_bytes = 0;
 };
 
 } // namespace lumen

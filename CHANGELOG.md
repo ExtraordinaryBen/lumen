@@ -11,6 +11,8 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
   memory, temperatures, language, region, tray), `lumen.set_tray` and `lumen.power`, and the event `"clock"`
   (docs/PLUGINS.md, "The console").
 - Original Xbox: sound. The music player plays albums from `E:\Music`, `F:\Music` and `G:\Music` (tried only in xemu).
+- Original Xbox: smoother, most of all the visualizer (about 29 to 59 frames a second in xemu), and the log says where each
+  frame's time goes. The visualizer costs the Xbox 360 less too.
 - Original Xbox: Menu > System shows the CPU's and board's temperatures (not yet tried on a console), and `os.date` and
   `os.time` work in plugins.
 - docs/UI.md: how to put covers on a console that's never online.

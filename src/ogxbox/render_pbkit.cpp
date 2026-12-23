@@ -24,14 +24,11 @@ static_assert(offsetof(Rml::Vertex, colour) == 8 && offsetof(Rml::Vertex, tex_co
 enum { ATTR_POSITION = 0, ATTR_DIFFUSE = 3, ATTR_TEXCOORD0 = 9 };
 
 struct RenderPbkit::Geometry {
+    uint32_t id;          // no other geometry's, even once this one is gone
     void* vertices;       // GPU-visible contiguous memory
     uint32_t* indices;    // packed 16-bit pairs, pushed through the pushbuffer
     uint32_t index_dwords;
     std::vector<Rml::Vertex> cpu; // for gradients, which rewrite the texture coordinates
-};
-
-struct RenderPbkit::Gradient {
-    UiGradient g;
 };
 
 struct RenderPbkit::Texture {
@@ -39,9 +36,69 @@ struct RenderPbkit::Texture {
     void* data;
 };
 
-static void* AllocGpu(size_t bytes)
+struct RenderPbkit::Gradient {
+    UiGradient g;
+    // What it was last drawn with, kept while it's the same geometry's: its colours, and the vertices with their places
+    // along them.
+    uint32_t geometry_id = 0;
+    Texture* ramp = nullptr;
+    void* vertices = nullptr;
+    size_t vertex_bytes = 0;
+};
+
+constexpr size_t PAGE_BYTES = 4096, SPARE_MOST_BYTES = 1024 * 1024;
+
+static size_t WholePages(size_t bytes)
 {
-    return MmAllocateContiguousMemoryEx(bytes, 0, MAXRAM, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+    return (bytes + PAGE_BYTES - 1) & ~(PAGE_BYTES - 1);
+}
+
+void* RenderPbkit::AllocGpu(size_t bytes)
+{
+    bytes = WholePages(bytes);
+    for (size_t i = spare.size(); i-- > 0;) {
+        if (spare[i].bytes != bytes) continue;
+        void* data = spare[i].data;
+        spare[i] = spare.back();
+        spare.pop_back();
+        spare_bytes -= bytes;
+        return data;
+    }
+    const auto allocate = [bytes] {
+        return MmAllocateContiguousMemoryEx(bytes, 0, MAXRAM, 0, PAGE_READWRITE | PAGE_WRITECOMBINE);
+    };
+    void* data = allocate();
+    if (!data && !spare.empty()) {
+        DropSpare();
+        data = allocate();
+    }
+    return data;
+}
+
+void RenderPbkit::FreeGpu(void* data, size_t bytes)
+{
+    if (data) released.push_back({ data, WholePages(bytes) });
+}
+
+void RenderPbkit::DropSpare()
+{
+    for (const Block& block : spare) MmFreeContiguousMemory(block.data);
+    spare.clear();
+    spare_bytes = 0;
+}
+
+void RenderPbkit::WaitIdle()
+{
+    while (pb_busy()) {}
+    for (const Block& block : released) {
+        if (spare_bytes + block.bytes <= SPARE_MOST_BYTES) {
+            spare.push_back(block);
+            spare_bytes += block.bytes;
+        } else {
+            MmFreeContiguousMemory(block.data);
+        }
+    }
+    released.clear();
 }
 
 RenderPbkit::RenderPbkit(int width, int height) : width(width), height(height)
@@ -83,10 +140,9 @@ RenderPbkit::RenderPbkit(int width, int height) : width(width), height(height)
 
 RenderPbkit::~RenderPbkit()
 {
-    while (pb_busy()) {}
-    EndFrame();
     ReleaseTexture((Rml::TextureHandle)white);
-    EndFrame();
+    WaitIdle();
+    DropSpare();
 }
 
 void RenderPbkit::BeginFrame()
@@ -128,13 +184,6 @@ void RenderPbkit::BeginFrame()
     ApplyScissor();
 }
 
-void RenderPbkit::EndFrame()
-{
-    while (pb_busy()) {}
-    for (void* mem : pending_free) MmFreeContiguousMemory(mem);
-    pending_free.clear();
-}
-
 RenderPbkit::Texture* RenderPbkit::CreateTexture(int w, int h, const Rml::byte* rgba)
 {
     Texture* t = new Texture;
@@ -146,15 +195,14 @@ RenderPbkit::Texture* RenderPbkit::CreateTexture(int w, int h, const Rml::byte* 
         delete t;
         return nullptr;
     }
-    // A8R8G8B8 is B,G,R,A in memory; RmlUi gives R,G,B,A (premultiplied).
+    // A8R8G8B8 is B,G,R,A in memory; RmlUi gives R,G,B,A (premultiplied). A pixel at a time, as the memory isn't cached.
     for (int y = 0; y < h; y++) {
-        uint8_t* dst = (uint8_t*)t->data + (size_t)y * t->pitch;
+        uint32_t* dst = (uint32_t*)((uint8_t*)t->data + (size_t)y * t->pitch);
         const uint8_t* src = rgba + (size_t)y * w * 4;
-        for (int x = 0; x < w; x++, dst += 4, src += 4) {
-            dst[0] = src[2];
-            dst[1] = src[1];
-            dst[2] = src[0];
-            dst[3] = src[3];
+        for (int x = 0; x < w; x++, src += 4) {
+            uint32_t pixel;
+            __builtin_memcpy(&pixel, src, 4); // memcpy is a call here: nxdk builds with -fno-builtin
+            dst[x] = (pixel & 0xff00ff00u) | (pixel & 0xffu) << 16 | (pixel >> 16 & 0xffu);
         }
     }
     return t;
@@ -177,7 +225,7 @@ void RenderPbkit::ReleaseTexture(Rml::TextureHandle handle)
 {
     Texture* t = (Texture*)handle;
     if (!t) return;
-    pending_free.push_back(t->data);
+    FreeGpu(t->data, (size_t)t->pitch * t->h);
     delete t;
 }
 
@@ -186,6 +234,7 @@ Rml::CompiledGeometryHandle RenderPbkit::CompileGeometry(Rml::Span<const Rml::Ve
     if (vertices.size() > 65535) return 0; // 16-bit hardware indices
 
     Geometry* g = new Geometry;
+    g->id = ++geometry_ids;
     g->vertices = AllocGpu(vertices.size() * sizeof(Rml::Vertex));
     if (!g->vertices) {
         delete g;
@@ -209,7 +258,7 @@ void RenderPbkit::ReleaseGeometry(Rml::CompiledGeometryHandle handle)
 {
     Geometry* g = (Geometry*)handle;
     if (!g) return;
-    pending_free.push_back(g->vertices);
+    FreeGpu(g->vertices, g->cpu.size() * sizeof(Rml::Vertex));
     delete[] g->indices;
     delete g;
 }
@@ -354,7 +403,11 @@ Rml::CompiledShaderHandle RenderPbkit::CompileShader(const Rml::String& name, co
 
 void RenderPbkit::ReleaseShader(Rml::CompiledShaderHandle shader)
 {
-    delete (Gradient*)shader;
+    Gradient* gradient = (Gradient*)shader;
+    if (!gradient) return;
+    ReleaseTexture((Rml::TextureHandle)gradient->ramp);
+    FreeGpu(gradient->vertices, gradient->vertex_bytes);
+    delete gradient;
 }
 
 // A linear gradient is linear in position, so each vertex gets its place along the gradient as a texture
@@ -363,9 +416,13 @@ void RenderPbkit::ReleaseShader(Rml::CompiledShaderHandle shader)
 void RenderPbkit::RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry,
     Rml::Vector2f translation, Rml::TextureHandle)
 {
-    const Gradient* gradient = (const Gradient*)shader;
+    Gradient* gradient = (Gradient*)shader;
     const Geometry* g = (const Geometry*)geometry;
     if (!gradient || !g || g->cpu.empty()) return;
+    if (gradient->geometry_id == g->id) {
+        Draw(gradient->vertices, g->indices, g->index_dwords, gradient->ramp, translation);
+        return;
+    }
 
     const bool linear = gradient->g.kind == UiGradient::LINEAR;
     const size_t n = g->cpu.size();
@@ -393,7 +450,7 @@ void RenderPbkit::RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGe
     Rml::Vertex* v = (Rml::Vertex*)AllocGpu(n * sizeof(Rml::Vertex));
     if (!tex || !v) {
         if (tex) ReleaseTexture((Rml::TextureHandle)tex);
-        if (v) MmFreeContiguousMemory(v);
+        FreeGpu(v, n * sizeof(Rml::Vertex));
         return;
     }
     for (size_t i = 0; i < n; i++) {
@@ -401,9 +458,13 @@ void RenderPbkit::RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGe
         const float u = linear ? (t[i] - lo) / (hi - lo) * (RAMP - 1) + 0.5f : 0.5f;
         v[i].tex_coord = Rml::Vector2f(u / RAMP, 0.5f);
     }
+    ReleaseTexture((Rml::TextureHandle)gradient->ramp);
+    FreeGpu(gradient->vertices, gradient->vertex_bytes);
+    gradient->geometry_id = g->id;
+    gradient->ramp = tex;
+    gradient->vertices = v;
+    gradient->vertex_bytes = n * sizeof(Rml::Vertex);
     Draw(v, g->indices, g->index_dwords, tex, translation);
-    pending_free.push_back(v);
-    ReleaseTexture((Rml::TextureHandle)tex);
 }
 
 } // namespace lumen

@@ -71,8 +71,9 @@ protected:
 		Rml::RenderManager* render = GetRenderManager();
 		if (!frame || !render)
 			return;
-		std::vector<Rml::byte> pixels(frame, frame + size_t(LM_VISUAL_WIDTH) * LM_VISUAL_HEIGHT * 4);
-		texture = render->MakeCallbackTexture([pixels = std::move(pixels)](const Rml::CallbackTextureInterface& out) {
+		// Made in geometry.Render below, while the frame is still the visualizer's latest, so it isn't copied first.
+		texture = render->MakeCallbackTexture([frame](const Rml::CallbackTextureInterface& out) {
+			const Rml::Span<const Rml::byte> pixels(frame, size_t(LM_VISUAL_WIDTH) * LM_VISUAL_HEIGHT * 4);
 			return out.GenerateTexture(pixels, Rml::Vector2i(LM_VISUAL_WIDTH, LM_VISUAL_HEIGHT));
 		});
 		const Rml::Vector2f size = GetBox().GetSize(Rml::BoxArea::Padding);

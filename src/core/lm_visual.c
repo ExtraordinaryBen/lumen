@@ -10,6 +10,9 @@ enum {
 	/* The warp is worked out at the mesh's points and blended between them, as Milkdrop's is. */
 	MESH_X = 32,
 	MESH_Y = 18,
+	/* A mesh cell's pixels, each way. */
+	CELL = 8,
+	CELL_SHIFT = 3,
 	FFT = 512,
 };
 
@@ -154,6 +157,13 @@ static void analyse(lm_visual *v, const float *samples)
 	}
 }
 
+/* A mesh point's pixel kept near enough the picture that 32 bits hold eight of the differences below. */
+static int32_t near_picture(float pixel, int size)
+{
+	const float most = (float)(8 * size);
+	return (int32_t)((pixel < -most ? -most : pixel > most ? most : pixel) * 65536.0f);
+}
+
 /* Each mesh point's source, from the preset and the music now. */
 static void warp_mesh(lm_visual *v, const preset *p, float t)
 {
@@ -180,53 +190,66 @@ static void warp_mesh(lm_visual *v, const preset *p, float t)
 			sy += p->ripple * cosf(su * p->ripple_freq * 3.0f + t * 0.9f);
 			const float px = (su + 1.0f) * 0.5f * (float)(W - 1);
 			const float py = (sy * aspect + 1.0f) * 0.5f * (float)(H - 1);
-			v->mesh_x[my * (MESH_X + 1) + mx] = (int32_t)(px * 65536.0f);
-			v->mesh_y[my * (MESH_X + 1) + mx] = (int32_t)(py * 65536.0f);
+			v->mesh_x[my * (MESH_X + 1) + mx] = near_picture(px, W);
+			v->mesh_y[my * (MESH_X + 1) + mx] = near_picture(py, H);
 		}
 	}
 }
 
-/* The last frame through the mesh into this one, faded. */
+/* A pixel's four bytes at once. By its builtin name, as nxdk builds with -fno-builtin, where memcpy is a call each time. */
+static inline uint32_t load(const uint8_t *pixel)
+{
+	uint32_t value;
+	__builtin_memcpy(&value, pixel, 4);
+	return value;
+}
+
+/* The last frame through the mesh into this one, faded. A cell of the mesh at a time, in 32 bits: the original Xbox's
+ * processor has nothing wider, and this is most of what the visualizer costs. */
 static void warp(lm_visual *v, const preset *p, const uint8_t *from, uint8_t *to)
 {
-	const int cell_w = W / MESH_X, cell_h = H / MESH_Y;
+	_Static_assert(W % MESH_X == 0 && H % MESH_Y == 0 && W / MESH_X == CELL && H / MESH_Y == CELL, "cells of CELL pixels");
+	static const uint8_t black_bytes[4] = { 0, 0, 0, 255 };
+	const uint32_t black = load(black_bytes);
+	const uint32_t decay = (uint32_t)p->decay;
 	for (int y = 0; y < H; y++) {
-		const int my = y / cell_h < MESH_Y ? y / cell_h : MESH_Y - 1;
-		const int32_t fy = (int32_t)(((y - my * cell_h) << 16) / cell_h);
-		for (int x = 0; x < W; x++) {
-			const int mx = x / cell_w < MESH_X ? x / cell_w : MESH_X - 1;
-			const int32_t fx = (int32_t)(((x - mx * cell_w) << 16) / cell_w);
-			const int i = my * (MESH_X + 1) + mx;
-			/* The point's source, blended from its cell's corners, in 16.16. */
-			const int64_t top_x = v->mesh_x[i] + (((int64_t)(v->mesh_x[i + 1] - v->mesh_x[i]) * fx) >> 16);
-			const int64_t bottom_x = v->mesh_x[i + MESH_X + 1] +
-				(((int64_t)(v->mesh_x[i + MESH_X + 2] - v->mesh_x[i + MESH_X + 1]) * fx) >> 16);
-			const int64_t top_y = v->mesh_y[i] + (((int64_t)(v->mesh_y[i + 1] - v->mesh_y[i]) * fx) >> 16);
-			const int64_t bottom_y = v->mesh_y[i + MESH_X + 1] +
-				(((int64_t)(v->mesh_y[i + MESH_X + 2] - v->mesh_y[i + MESH_X + 1]) * fx) >> 16);
-			int64_t sx = top_x + (((bottom_x - top_x) * fy) >> 16);
-			int64_t sy = top_y + (((bottom_y - top_y) * fy) >> 16);
-			if (sx < 0)
-				sx = 0;
-			if (sy < 0)
-				sy = 0;
-			if (sx > (int64_t)(W - 1) << 16)
-				sx = (int64_t)(W - 1) << 16;
-			if (sy > (int64_t)(H - 1) << 16)
-				sy = (int64_t)(H - 1) << 16;
-			const int x0 = (int)(sx >> 16), y0 = (int)(sy >> 16);
-			const int x1 = x0 + 1 < W ? x0 + 1 : x0, y1 = y0 + 1 < H ? y0 + 1 : y0;
-			const unsigned ax = (unsigned)(sx & 0xFFFF) >> 8, ay = (unsigned)(sy & 0xFFFF) >> 8;
-			const uint8_t *a = from + ((size_t)y0 * W + (size_t)x0) * 4, *b = from + ((size_t)y0 * W + (size_t)x1) * 4;
-			const uint8_t *c = from + ((size_t)y1 * W + (size_t)x0) * 4, *d = from + ((size_t)y1 * W + (size_t)x1) * 4;
-			uint8_t *out = to + ((size_t)y * W + (size_t)x) * 4;
-			for (int ch = 0; ch < 3; ch++) {
-				const unsigned top = a[ch] * (256 - ax) + b[ch] * ax;
-				const unsigned bottom = c[ch] * (256 - ax) + d[ch] * ax;
-				const unsigned value = (top * (256 - ay) + bottom * ay) >> 16;
-				out[ch] = (uint8_t)((value * (unsigned)p->decay) >> 8);
+		const int32_t *mesh_x = v->mesh_x + y / CELL * (MESH_X + 1), *mesh_y = v->mesh_y + y / CELL * (MESH_X + 1);
+		const int32_t down = y % CELL;
+		uint8_t *out = to + (size_t)y * W * 4;
+		for (int m = 0; m < MESH_X; m++) {
+			/* The cell's top and bottom edges, eight times too large; each pixel's source is between them. */
+			const int32_t *bottom_mesh_x = mesh_x + MESH_X + 1, *bottom_mesh_y = mesh_y + MESH_X + 1;
+			int32_t top_x = mesh_x[m] * CELL, bottom_x = bottom_mesh_x[m] * CELL;
+			int32_t top_y = mesh_y[m] * CELL, bottom_y = bottom_mesh_y[m] * CELL;
+			const int32_t top_dx = mesh_x[m + 1] - mesh_x[m], bottom_dx = bottom_mesh_x[m + 1] - bottom_mesh_x[m];
+			const int32_t top_dy = mesh_y[m + 1] - mesh_y[m], bottom_dy = bottom_mesh_y[m + 1] - bottom_mesh_y[m];
+			for (int x = 0; x < CELL; x++, out += 4) {
+				int32_t sx = (top_x >> CELL_SHIFT) + (((bottom_x >> CELL_SHIFT) - (top_x >> CELL_SHIFT)) * down >> CELL_SHIFT);
+				int32_t sy = (top_y >> CELL_SHIFT) + (((bottom_y >> CELL_SHIFT) - (top_y >> CELL_SHIFT)) * down >> CELL_SHIFT);
+				top_x += top_dx;
+				bottom_x += bottom_dx;
+				top_y += top_dy;
+				bottom_y += bottom_dy;
+				sx = sx < 0 ? 0 : sx > (W - 1) << 16 ? (W - 1) << 16 : sx;
+				sy = sy < 0 ? 0 : sy > (H - 1) << 16 ? (H - 1) << 16 : sy;
+				const int x0 = sx >> 16, y0 = sy >> 16;
+				const uint8_t *a = from + (size_t)(y0 * W + x0) * 4;
+				const uint8_t *b = x0 + 1 < W ? a + 4 : a;
+				const size_t below = y0 + 1 < H ? W * 4 : 0;
+				const uint8_t *c = a + below, *d = b + below;
+				/* Much of the picture is black. */
+				if ((load(a) | load(b) | load(c) | load(d)) == black) {
+					__builtin_memcpy(out, &black, 4);
+					continue;
+				}
+				const uint32_t ax = (uint32_t)sx >> 8 & 0xFF, ay = (uint32_t)sy >> 8 & 0xFF;
+				/* The four pixels' parts, which add up to 65536. */
+				const uint32_t wd = ax * ay, wc = (ay << 8) - wd, wb = (ax << 8) - wd, wa = 65536 - (ay << 8) - wb;
+				out[0] = (uint8_t)(((a[0] * wa + b[0] * wb + c[0] * wc + d[0] * wd) >> 16) * decay >> 8);
+				out[1] = (uint8_t)(((a[1] * wa + b[1] * wb + c[1] * wc + d[1] * wd) >> 16) * decay >> 8);
+				out[2] = (uint8_t)(((a[2] * wa + b[2] * wb + c[2] * wc + d[2] * wd) >> 16) * decay >> 8);
+				out[3] = 255;
 			}
-			out[3] = 255;
 		}
 	}
 }

@@ -159,6 +159,10 @@ and the `<math.h>` functions pdclib leaves as `assert(0)` (`libc_shims.cpp`), an
 `net_stubs.c` stands in for what isn't there yet, the dev server and CD audio. At 480p the page has a layout of its own, `ui/480p.rcss`
 (docs/UI.md).
 
+**Speed.** The log's `frames:` line, every 30 s, has a frame's time: the page's update, making the draws (`render`), and the
+waits for the GPU and the screen. xemu's speeds aren't the console's: compare one build with another there, no more. nxdk
+builds with `-fno-builtin`, so even a 4-byte `memcpy` is a call; in a loop over pixels, use `__builtin_memcpy`.
+
 **Trying the network in xemu:** `tools/ogxbox/test-net.sh ftp` and `test-net.sh gameshare` boot Lumen with xemu's NAT
 networking (a build without the self-test: `cmake -B build/ogxbox-net ... -DLUMEN_OGXBOX_AUTOTEST=OFF`), forward ports to the
 guest through xemu's monitor, and run a real FTP session (`ftp_test.py`) or a second node, `lgsd`, from the PC build

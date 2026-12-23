@@ -15,6 +15,7 @@
 
 #include <SDL.h>
 
+#include "frame_log.h"
 #include "osk.h"
 #include "render_pbkit.h"
 #include "shell.h"
@@ -32,7 +33,18 @@ namespace {
 
 constexpr uint32_t BACKGROUND = 0xFF0E1420; // the page's own background
 constexpr uint64_t ERROR_SHOWN_MS = 15000;
+#if defined(LUMEN_OGXBOX_AUTOTEST) || defined(LUMEN_OGXBOX_MUSICTEST)
+constexpr uint64_t LOG_EVERY_MS = 5000;
+#else
 constexpr uint64_t LOG_EVERY_MS = 30000;
+#endif
+
+// Microseconds, for timing the parts of a frame.
+uint64_t now_us()
+{
+	static const uint64_t per_second = KeQueryPerformanceFrequency();
+	return KeQueryPerformanceCounter() * 1000000u / per_second;
+}
 
 // 720p when the console's video settings allow it (the user turns HDTV modes on in the system settings), else 480.
 void choose_video_mode()
@@ -104,10 +116,11 @@ uint32_t read_buttons(int *left_trigger, int *right_trigger)
 #if defined(LUMEN_OGXBOX_AUTOTEST) || defined(LUMEN_OGXBOX_OSKTEST) || defined(LUMEN_OGXBOX_MUSICTEST)
 void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 
-// The back buffer, which the GPU has just finished, as a 24-bit BMP: the emulator's window can't be captured on Wayland,
+// The back buffer, once the GPU has finished it, as a 24-bit BMP: the emulator's window can't be captured on Wayland,
 // so the emulator test (tools in the DukeDash repo's history, docs/BUILDING.md) reads these out of the disk image.
 void dump_frame(const char *path)
 {
+	while (pb_busy()) {}
 	const int w = (int)pb_back_buffer_width(), h = (int)pb_back_buffer_height();
 	const DWORD pitch = pb_back_buffer_pitch();
 	const uint8_t *base = (const uint8_t *)pb_back_buffer();
@@ -231,14 +244,27 @@ int main()
 		lm_log("osk: no on-screen keyboard (text can't be typed)");
 	lm_log("ready");
 
-	uint64_t last_log_ms = lm_now_ms();
-	int frames = 0;
+	// Where the frames' time goes, for the log: the core, the page, making the draws, and waiting for the GPU and the screen.
+	lumen::FrameLog frame_log(LOG_EVERY_MS);
+	uint64_t gpu_us = 0, screen_us = 0, core_us = 0, last_start_us = now_us();
+	unsigned frames = 0;
 	[[maybe_unused]] int total_frames = 0;
+	// The GPU draws a frame while the next one is worked out here: only making the next one's draws waits for it. A frame
+	// starts at a refresh of the screen after the last one's start, or at once when that has passed already, so one that
+	// takes a little too long isn't held up for another refresh. At most one a refresh keeps the three buffers apart: the
+	// one shown, the one waiting to be, and the one drawn in.
+	DWORD refresh = pb_get_vbl_counter();
 	for (;;) {
+		const uint64_t waiting_us = now_us();
+		while (pb_get_vbl_counter() == refresh)
+			pb_wait_for_vbl();
+		refresh = pb_get_vbl_counter();
+		screen_us += now_us() - waiting_us;
 		for (SDL_Event e; SDL_PollEvent(&e);) {
 			if (e.type == SDL_CONTROLLERDEVICEADDED) pad_added(e.cdevice.which);
 			else if (e.type == SDL_CONTROLLERDEVICEREMOVED) pad_removed(e.cdevice.which);
 		}
+		const uint64_t start_us = now_us();
 		const uint64_t now_ms = lm_now_ms();
 		int left = 0, right = 0;
 		uint32_t buttons = read_buttons(&left, &right);
@@ -267,6 +293,7 @@ int main()
 #else
 		lm_app_frame(&app, now_ms, buttons);
 #endif
+		core_us += now_us() - start_us;
 		// A line the core asked for (lm_text_ask) is typed on the on-screen keyboard, which has the controller then.
 		if (!osk.Active()) {
 			const char *title, *initial;
@@ -277,17 +304,19 @@ int main()
 			lm_ogxbox_text_done(osk.Accepted() ? osk.Text().c_str() : nullptr);
 		}
 		shell.Update(now_ms);
+		const uint64_t updated_us = now_us();
 
-		pb_wait_for_vbl();
+		render.WaitIdle();
+		const uint64_t render_us = now_us();
+		gpu_us += render_us - updated_us;
 		pb_reset();
 		pb_target_back_buffer();
 		pb_erase_depth_stencil_buffer(0, 0, width, height);
 		pb_fill(0, 0, width, height, BACKGROUND);
-		while (pb_busy()) {}
 		render.BeginFrame();
 		shell.Render();
 		osk.Render();
-		render.EndFrame();
+		const uint64_t rendered_us = now_us();
 		total_frames++;
 #ifdef LUMEN_OGXBOX_OSKTEST
 		if (total_frames == 90) dump_frame("D:\\shot_osk1.bmp");
@@ -308,13 +337,20 @@ int main()
 		if (total_frames == 480) dump_frame("D:\\shot_back.bmp");
 		if (total_frames == 620) dump_frame("D:\\shot_selected.bmp");
 #endif
-		while (pb_finished()) {}
+		const uint64_t swap_us = now_us();
+		while (pb_finished())
+			pb_wait_for_vbl();
+		screen_us += now_us() - swap_us;
 
 		frames++;
-		if (now_ms - last_log_ms >= LOG_EVERY_MS) {
-			lm_log("frames: %d in %u s", frames, (unsigned)((now_ms - last_log_ms) / 1000));
+		if (frame_log.Add(now_ms, updated_us - start_us, rendered_us - render_us, start_us - last_start_us)) {
+			char waits[96];
+			snprintf(waits, sizeof waits, "core %.2f, waiting for the GPU %.2f, the screen %.2f", (double)core_us / frames / 1000.0,
+				(double)gpu_us / frames / 1000.0, (double)screen_us / frames / 1000.0);
+			frame_log.Write(now_ms, waits);
+			gpu_us = screen_us = core_us = 0;
 			frames = 0;
-			last_log_ms = now_ms;
 		}
+		last_start_us = start_us;
 	}
 }
