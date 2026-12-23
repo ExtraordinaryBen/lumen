@@ -16,7 +16,7 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
 - Original Xbox: Menu > System shows the CPU's and board's temperatures (not yet tried on a console), and `os.date` and
   `os.time` work in plugins.
 - Original Xbox: covers scroll more smoothly, as the graphics chip reads them compressed instead of the processor unpacking
-  them first; each takes 64 KB of memory instead of 352.
+  them first; each takes 64 KB of memory instead of 352. New covers are made only while nothing else needs the processor.
 - At 480p the footer's hints fit on their line, and on the original Xbox they say White and Black, not LB and RB.
 - docs/UI.md: how to put covers on a console that's never online.
 

@@ -41,6 +41,10 @@ void lm_log(const char *format, ...)
 	xsdk_log_write("%s", line);
 }
 
+void lm_thread_background(void)
+{
+}
+
 uint64_t lm_now_ms(void)
 {
 	struct timespec now;

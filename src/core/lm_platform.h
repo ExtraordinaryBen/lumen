@@ -16,6 +16,9 @@ extern const char lm_sep;
 void lm_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 /* Milliseconds from a fixed point, never going back. */
 uint64_t lm_now_ms(void);
+/* The calling thread does work that can wait: on the original Xbox, which has one processor, it then runs only while the
+ * others have nothing to do. Nothing on the 360 and a PC, which have processors to spare. */
+void lm_thread_background(void);
 /* Starts the .xex at path, ending Lumen; returns only if it can't, with why in error. */
 int lm_launch(const char *path, char *error, size_t error_bytes);
 /* Starts what the content package at path holds, inside its file at its root ("default.xex", or an original Xbox

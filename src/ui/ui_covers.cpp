@@ -253,6 +253,7 @@ void CoverCache::Forget()
 
 void CoverCache::Work()
 {
+	lm_thread_background();
 	// An older Lumen's covers, all of which this one makes again.
 	struct stat info;
 	if (!old.empty() && stat(old.c_str(), &info) == 0 && remove(old.c_str()) == 0)

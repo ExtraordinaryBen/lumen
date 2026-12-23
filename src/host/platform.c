@@ -41,6 +41,10 @@ void lm_log(const char *format, ...)
 	va_end(args);
 }
 
+void lm_thread_background(void)
+{
+}
+
 uint64_t lm_now_ms(void)
 {
 	return host_now_ms;

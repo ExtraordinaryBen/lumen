@@ -49,6 +49,11 @@ void lm_log(const char *format, ...)
 	InterlockedExchange(&busy, 0);
 }
 
+void lm_thread_background(void)
+{
+	KeSetBasePriorityThread(KeGetCurrentThread(), -1);
+}
+
 uint64_t lm_now_ms(void)
 {
 	/* The kernel's interrupt time: 100 ns units since boot. */
