@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <xboxkrnl/xboxkrnl.h>
 
+#include "lm_clock.h"
 #include "lm_platform.h"
 
 const char lm_platform_name[] = "xbox";
@@ -240,4 +241,206 @@ void lm_audio_close(void) {}
 int lm_cd_read_toc(lm_cd_toc *toc) { (void)toc; return 1; }
 int lm_cd_read(uint32_t sector, uint32_t count, void *out) { (void)sector; (void)count; (void)out; return 1; }
 
-int lm_temperatures(float celsius[4]) { (void)celsius; return -1; }
+/* The system management controller, on the SMBus: its registers and the tray's states as xboxdevwiki.net's "System
+ * Management Controller" has them. */
+enum {
+	SMC_ADDRESS = 0x20,
+	SMC_CPU_TEMPERATURE = 0x09,
+	SMC_BOARD_TEMPERATURE = 0x0A,
+	SMC_TRAY = 0x0C,
+	SMC_TRAY_OPEN = 0,
+	SMC_TRAY_CLOSE = 1,
+	TRAY_OPEN = 0x10,
+	TRAY_EMPTY = 0x40,
+	TRAY_DISC = 0x60,
+};
+
+/* It has a sensor by the CPU and one on the board, none for the GPU or the memory. */
+int lm_temperatures(float celsius[4])
+{
+	ULONG cpu = 0, board = 0;
+	if (!NT_SUCCESS(HalReadSMBusValue(SMC_ADDRESS, SMC_CPU_TEMPERATURE, FALSE, &cpu)) ||
+		!NT_SUCCESS(HalReadSMBusValue(SMC_ADDRESS, SMC_BOARD_TEMPERATURE, FALSE, &board)) || (cpu | board) == 0)
+		return -1;
+	celsius[0] = (float)(cpu & 0xFF);
+	celsius[1] = celsius[2] = 0;
+	celsius[3] = (float)(board & 0xFF);
+	return 0;
+}
+
+const char *lm_tray(void)
+{
+	ULONG state = 0;
+	if (!NT_SUCCESS(HalReadSMCTrayState(&state, NULL)))
+		return NULL;
+	switch (state & 0x70) {
+	case TRAY_OPEN: return "open";
+	case TRAY_EMPTY: return "empty";
+	case TRAY_DISC: return "disc";
+	default: return "moving";
+	}
+}
+
+int lm_tray_move(int open, char *error, size_t error_bytes)
+{
+	const NTSTATUS status = HalWriteSMBusValue(SMC_ADDRESS, SMC_TRAY, FALSE, open ? SMC_TRAY_OPEN : SMC_TRAY_CLOSE);
+	if (NT_SUCCESS(status))
+		return 0;
+	snprintf(error, error_bytes, "the tray didn't answer (%08X)", (unsigned)status);
+	return -1;
+}
+
+int lm_power_off(char *error, size_t error_bytes)
+{
+	HalInitiateShutdown();
+	/* It comes back when something else has the SMBus, and turns off once that's done. */
+	Sleep(3000);
+	snprintf(error, error_bytes, "the console didn't turn off");
+	return -1;
+}
+
+int lm_restart(char *error, size_t error_bytes)
+{
+	XReboot();
+	snprintf(error, error_bytes, "the console didn't restart");
+	return -1;
+}
+
+static int setting_get(ULONG index, void *value, ULONG bytes)
+{
+	ULONG type;
+	return NT_SUCCESS(ExQueryNonVolatileSetting(index, &type, value, bytes, NULL)) ? 0 : -1;
+}
+
+const char *lm_language(void)
+{
+	static const char *const names[] = { NULL, "en", "ja", "de", "fr", "es", "it", "ko", "zh", "pt" };
+	ULONG language = 0;
+	if (setting_get(XC_LANGUAGE, &language, sizeof language) != 0 || language >= sizeof names / sizeof names[0])
+		return NULL;
+	return names[language];
+}
+
+const char *lm_region(void)
+{
+	ULONG region = 0;
+	if (setting_get(XC_FACTORY_GAME_REGION, &region, sizeof region) != 0)
+		return NULL;
+	return region == 1 ? "America" : region == 2 ? "Japan" : region == 4 ? "Europe" : NULL;
+}
+
+/* The clock: the kernel's, which NtSetSystemTime writes to the clock chip too, and the time zone in the EEPROM's user
+ * section, through the kernel, which keeps the section's checksum. Only the settings named here are ever written: the
+ * EEPROM also holds the console's serial number, keys and regions. */
+static const uint64_t EPOCH_TICKS = 116444736000000000ull; /* 1601 to 1970, in 100 ns */
+
+int lm_clock_can_set(void) { return 1; }
+
+int64_t lm_time_ms(void)
+{
+	FILETIME ft;
+	GetSystemTimeAsFileTime(&ft);
+	return (int64_t)(((((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime) - EPOCH_TICKS) / 10000);
+}
+
+int lm_time_set(int64_t unix_ms, char *error, size_t error_bytes)
+{
+	LARGE_INTEGER time;
+	time.QuadPart = (LONGLONG)((uint64_t)unix_ms * 10000 + EPOCH_TICKS);
+	const NTSTATUS status = NtSetSystemTime(&time, NULL);
+	const int64_t off = lm_time_ms() - unix_ms;
+	if (NT_SUCCESS(status) && off > -2000 && off < 2000)
+		return 0;
+	snprintf(error, error_bytes, "the console didn't take the time (%08X)", (unsigned)status);
+	return -1;
+}
+
+/* The zone's settings as they're stored: biases are minutes west of UTC, names four characters without a zero, dates
+ * month, week, day and hour. */
+typedef struct {
+	LONG bias, standard_bias, daylight_bias;
+	char standard_name[4], daylight_name[4];
+	lm_zone_rule standard_date, daylight_date;
+	ULONG misc;
+} stored_zone;
+
+static const struct {
+	ULONG index, type;
+	size_t offset, bytes;
+} zone_settings[] = {
+	{ XC_TIMEZONE_BIAS, REG_DWORD, offsetof(stored_zone, bias), 4 },
+	{ XC_TZ_STD_NAME, REG_BINARY, offsetof(stored_zone, standard_name), 4 },
+	{ XC_TZ_STD_DATE, REG_BINARY, offsetof(stored_zone, standard_date), 4 },
+	{ XC_TZ_STD_BIAS, REG_DWORD, offsetof(stored_zone, standard_bias), 4 },
+	{ XC_TZ_DLT_NAME, REG_BINARY, offsetof(stored_zone, daylight_name), 4 },
+	{ XC_TZ_DLT_DATE, REG_BINARY, offsetof(stored_zone, daylight_date), 4 },
+	{ XC_TZ_DLT_BIAS, REG_DWORD, offsetof(stored_zone, daylight_bias), 4 },
+	{ XC_MISC, REG_DWORD, offsetof(stored_zone, misc), 4 },
+};
+enum { ZONE_SETTINGS = sizeof zone_settings / sizeof zone_settings[0] };
+
+static int stored_get(stored_zone *stored)
+{
+	memset(stored, 0, sizeof *stored);
+	for (size_t i = 0; i < ZONE_SETTINGS; i++) {
+		if (setting_get(zone_settings[i].index, (char *)stored + zone_settings[i].offset, zone_settings[i].bytes) != 0)
+			return -1;
+	}
+	return 0;
+}
+
+int lm_time_zone_get(lm_time_zone *zone)
+{
+	stored_zone stored;
+	memset(zone, 0, sizeof *zone);
+	if (stored_get(&stored) != 0)
+		return -1;
+	zone->offset = (int)-(stored.bias + stored.standard_bias);
+	zone->summer_shift = (int)(stored.standard_bias - stored.daylight_bias);
+	memcpy(zone->name, stored.standard_name, 4);
+	memcpy(zone->summer_name, stored.daylight_name, 4);
+	zone->summer_starts = stored.daylight_date;
+	zone->summer_ends = stored.standard_date;
+	zone->summer_on = (stored.misc & XC_MISC_FLAG_DISABLE_DST) == 0;
+	/* A new EEPROM's zone is all zeros: UTC, without a name. */
+	if (zone->name[0] == '\0')
+		strcpy(zone->name, "UTC");
+	zone->now = lm_zone_offset_at(zone, lm_time_ms() / 1000);
+	return 0;
+}
+
+int lm_time_zone_set(const lm_time_zone *zone, char *error, size_t error_bytes)
+{
+	stored_zone was, wanted, now;
+	if (stored_get(&was) != 0) {
+		snprintf(error, error_bytes, "the console's settings can't be read");
+		return -1;
+	}
+	wanted = was;
+	wanted.bias = -zone->offset;
+	wanted.standard_bias = 0;
+	wanted.daylight_bias = -zone->summer_shift;
+	/* strncpy fills with zeros and leaves none after four characters, as it's stored. */
+	strncpy(wanted.standard_name, zone->name, 4);
+	strncpy(wanted.daylight_name, zone->summer_name, 4);
+	wanted.daylight_date = zone->summer_starts;
+	wanted.standard_date = zone->summer_ends;
+	wanted.misc = zone->summer_on ? was.misc & ~(ULONG)XC_MISC_FLAG_DISABLE_DST : was.misc | XC_MISC_FLAG_DISABLE_DST;
+	for (size_t i = 0; i < ZONE_SETTINGS; i++) {
+		char *value = (char *)&wanted + zone_settings[i].offset;
+		if (memcmp(value, (char *)&was + zone_settings[i].offset, zone_settings[i].bytes) == 0)
+			continue;
+		const NTSTATUS status = ExSaveNonVolatileSetting(zone_settings[i].index, zone_settings[i].type, value,
+			zone_settings[i].bytes);
+		if (!NT_SUCCESS(status)) {
+			snprintf(error, error_bytes, "the console didn't take setting %u (%08X)", (unsigned)zone_settings[i].index,
+				(unsigned)status);
+			return -1;
+		}
+	}
+	if (stored_get(&now) != 0 || memcmp(&now, &wanted, sizeof now) != 0) {
+		snprintf(error, error_bytes, "the console's settings don't read back as written");
+		return -1;
+	}
+	return 0;
+}

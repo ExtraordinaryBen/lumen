@@ -569,13 +569,37 @@ static int64_t utc_offset_seconds(void)
 	SystemTimeToFileTime(&utc, &utc_ft);
 	const int64_t l = (int64_t)(((uint64_t)local_ft.dwHighDateTime << 32) | local_ft.dwLowDateTime);
 	const int64_t u = (int64_t)(((uint64_t)utc_ft.dwHighDateTime << 32) | utc_ft.dwLowDateTime);
-	return (l - u) / 10000000;
+	/* To the minute, as the two are read a moment apart. */
+	const int64_t minute = 600000000;
+	return (l - u + (l < u ? -minute / 2 : minute / 2)) / minute * 60;
 }
 
 struct tm *localtime_r(const time_t *time, struct tm *result)
 {
 	const time_t shifted = (time_t)((int64_t)*time + utc_offset_seconds());
 	return gmtime_r(&shifted, result);
+}
+
+/* By the offset from UTC now, as localtime_r is, so the two agree. */
+time_t lm_mktime(struct tm *local)
+{
+	const int64_t months = (int64_t)local->tm_year * 12 + local->tm_mon + 1900 * 12;
+	int64_t year = months / 12;
+	int month = (int)(months % 12); /* 0 is January */
+	if (month < 0) {
+		month += 12;
+		year--;
+	}
+	/* The days to the month's first (Howard Hinnant's days_from_civil), then the rest as it adds up. */
+	const int64_t y = month < 2 ? year - 1 : year;
+	const int64_t era = (y >= 0 ? y : y - 399) / 400;
+	const int64_t yoe = y - era * 400;
+	const int64_t doy = (153 * (month < 2 ? month + 10 : month - 2) + 2) / 5;
+	const int64_t days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468 + local->tm_mday - 1;
+	const time_t time = (time_t)(days * 86400 + (int64_t)local->tm_hour * 3600 + (int64_t)local->tm_min * 60 +
+		local->tm_sec - utc_offset_seconds());
+	localtime_r(&time, local);
+	return time;
 }
 
 /* ---- fcntl and ioctl: sockets only ---- */

@@ -44,11 +44,16 @@ void lm_system_open(lm_app *app)
 	}
 	lm_page_add(page, "Memory", text, LM_ACT_NONE, 0);
 	float celsius[4];
-	if (lm_temperatures(celsius) == 0)
-		snprintf(text, sizeof text, "CPU %.0f \xC2\xB0" "C \xC2\xB7 GPU %.0f \xC2\xB0" "C \xC2\xB7 memory %.0f \xC2\xB0" "C \xC2\xB7 board %.0f \xC2\xB0" "C",
-			(double)celsius[0], (double)celsius[1], (double)celsius[2], (double)celsius[3]);
-	else
-		snprintf(text, sizeof text, "not available");
+	static const char *const sensors[4] = { "CPU", "GPU", "memory", "board" };
+	snprintf(text, sizeof text, "not available");
+	if (lm_temperatures(celsius) == 0) {
+		size_t n = 0;
+		for (int i = 0; i < 4; i++) {
+			if (celsius[i] > 0 && n < sizeof text)
+				n += (size_t)snprintf(text + n, sizeof text - n, "%s%s %.0f \xC2\xB0" "C", n ? " \xC2\xB7 " : "", sensors[i],
+					(double)celsius[i]);
+		}
+	}
 	lm_page_add(page, "Temperatures", text, LM_ACT_NONE, 0);
 	if (lm_address(text, sizeof text) != 0)
 		snprintf(text, sizeof text, "no network");

@@ -1,5 +1,5 @@
 #!/bin/bash
-# test-net.sh [ftp|gameshare|luasocket|http] [tag]: the network on the original Xbox, in xemu: boots Lumen with FTP on and xemu's NAT networking, forwards the
+# test-net.sh [ftp|gameshare|luasocket|http|clock] [tag]: the network on the original Xbox, in xemu: boots Lumen with FTP on and xemu's NAT networking, forwards the
 # host's port 2121 to the guest's 21 (and each passive data port) through xemu's monitor, runs a real FTP session (ftp_test.py), then stops xemu cleanly
 # and reads lumen.log out of the disk image. Same risks and requirements as run-xemu-gpu.sh; BIOS=... picks the BIOS.
 set -e
@@ -18,9 +18,11 @@ ftp) printf 'ftp = on\n' > "$W/lumen.ini" ;;
 gameshare) printf 'gameshare = on\ngameshare_name = Xbox test\ngameshare_folder = E:\\Games\ngameshare_peer = 10.0.2.2\nftp = off\n' > "$W/lumen.ini" ;;
 http) printf 'ftp = off\n' > "$W/lumen.ini"; mkdir -p "$W/plugins"; cp -r "$DIST/plugins/." "$W/plugins/"; cp -r "$HERE/httptest" "$W/plugins/httptest" ;;
 luasocket) printf 'ftp = off\n' > "$W/lumen.ini"; mkdir -p "$W/plugins"; cp -r "$DIST/plugins/." "$W/plugins/"; cp -r "$HERE/socktest" "$W/plugins/socktest" ;;
-*) echo "usage: $0 [ftp|gameshare|luasocket|http] [tag]"; exit 2 ;;
+clock) printf 'ftp = off\n' > "$W/lumen.ini"; mkdir -p "$W/plugins"; cp -r "$DIST/plugins/clock" "$W/plugins/"; cp -r "$HERE/clocktest" "$W/plugins/clocktest"
+    sed -i 's/^local SERVERS = .*/local SERVERS = { "10.0.2.2:49923" }/' "$W/plugins/clock/main.lua" ;;
+*) echo "usage: $0 [ftp|gameshare|luasocket|http|clock] [tag]"; exit 2 ;;
 esac
-case "$WHAT" in luasocket|http) PLUGINS=$W/plugins ;; esac
+case "$WHAT" in luasocket|http|clock) PLUGINS=$W/plugins ;; esac
 python3 -I "$HERE/make-hdd.py" "$W/hdd.qcow2" "$DIST/default.xbe" "$DIST/ui:ui" "$DIST/lib:lib" "${PLUGINS:-$DIST/plugins}:plugins" "$DIST/cacert.pem" "$W/lumen.ini" \
     --e "$ROOT/build/ogxbox/games:Games" >/dev/null
 BIOS_FILE=${BIOS:-$ROOT/build/Complex_4627.bin}
@@ -50,7 +52,7 @@ set +e
 python3 -I "$HERE/${WHAT}_test.py" "$W/mon.sock" 2121
 RESULT=$?
 set -e
-kill $XPID 2>/dev/null; wait $XPID 2>/dev/null || true; trap - EXIT
+kill $XPID 2>/dev/null || true; wait $XPID 2>/dev/null || true; trap - EXIT
 OUT=$W/out; rm -rf "$OUT"
 python3 -I "$HERE/hdd-get.py" "$W/hdd.qcow2" "$OUT" lumen.log >/dev/null 2>&1 || true
 echo "---- lumen.log (network, FTP) ----"

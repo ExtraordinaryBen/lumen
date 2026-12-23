@@ -2,6 +2,8 @@
  * launching only records what would have started. */
 #include "platform_host.h"
 
+#include "lm_clock.h"
+
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
@@ -132,6 +134,110 @@ int lm_temperatures(float celsius[4])
 {
 	(void)celsius;
 	return -1;
+}
+
+/* The PC's clock and settings are its own: only read. For tests, $LUMEN_CONSOLE makes a console up: its clock is that
+ * many seconds off the PC's, starting in UTC, and what's set, moved or turned off is kept for the run and printed. */
+static int64_t clock_off_ms;
+static lm_time_zone made_up_zone = { .name = "UTC", .summer_on = 1 };
+static int tray_open;
+
+static int made_up(void)
+{
+	static int known = -1;
+	if (known < 0) {
+		const char *off = getenv("LUMEN_CONSOLE");
+		known = off != NULL && *off != '\0';
+		if (known)
+			clock_off_ms = atoll(off) * 1000;
+	}
+	return known;
+}
+
+static int not_here(char *error, size_t error_bytes)
+{
+	snprintf(error, error_bytes, "not on a PC");
+	return -1;
+}
+
+int lm_clock_can_set(void) { return made_up(); }
+
+int64_t lm_time_ms(void)
+{
+	struct timespec now;
+	made_up();
+	clock_gettime(CLOCK_REALTIME, &now);
+	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000 + clock_off_ms;
+}
+
+int lm_time_set(int64_t unix_ms, char *error, size_t error_bytes)
+{
+	if (!made_up())
+		return not_here(error, error_bytes);
+	clock_off_ms += unix_ms - lm_time_ms();
+	printf("clock set: %lld, %lld s off the PC's\n", (long long)(unix_ms / 1000),
+		(long long)((clock_off_ms + (clock_off_ms < 0 ? -500 : 500)) / 1000));
+	return 0;
+}
+
+int lm_time_zone_get(lm_time_zone *zone)
+{
+	if (made_up()) {
+		*zone = made_up_zone;
+		zone->now = lm_zone_offset_at(zone, lm_time_ms() / 1000);
+		return 0;
+	}
+	const time_t now = time(NULL);
+	struct tm local;
+	memset(zone, 0, sizeof *zone);
+	localtime_r(&now, &local);
+	/* The PC's rules aren't asked: what it comes to now. */
+	zone->offset = zone->now = (int)(local.tm_gmtoff / 60);
+	snprintf(zone->name, sizeof zone->name, "%s", local.tm_zone);
+	return 0;
+}
+
+int lm_time_zone_set(const lm_time_zone *zone, char *error, size_t error_bytes)
+{
+	if (!made_up())
+		return not_here(error, error_bytes);
+	made_up_zone = *zone;
+	printf("zone set: %s %d, %s +%d from %d/%d/%d/%d to %d/%d/%d/%d, %s\n", zone->name, zone->offset, zone->summer_name,
+		zone->summer_shift, zone->summer_starts.month, zone->summer_starts.week, zone->summer_starts.day,
+		zone->summer_starts.hour, zone->summer_ends.month, zone->summer_ends.week, zone->summer_ends.day,
+		zone->summer_ends.hour, zone->summer_on ? "on" : "off");
+	return 0;
+}
+
+const char *lm_language(void) { return made_up() ? "en" : NULL; }
+const char *lm_region(void) { return made_up() ? "Europe" : NULL; }
+const char *lm_tray(void) { return !made_up() ? NULL : tray_open ? "open" : "empty"; }
+
+int lm_tray_move(int open, char *error, size_t error_bytes)
+{
+	if (!made_up())
+		return not_here(error, error_bytes);
+	tray_open = open;
+	printf("tray: %s\n", open ? "open" : "closed");
+	return 0;
+}
+
+int lm_power_off(char *error, size_t error_bytes)
+{
+	if (!made_up())
+		return not_here(error, error_bytes);
+	host_exited = 1;
+	printf("turned off\n");
+	return 0;
+}
+
+int lm_restart(char *error, size_t error_bytes)
+{
+	if (!made_up())
+		return not_here(error, error_bytes);
+	host_exited = 1;
+	printf("restarted\n");
+	return 0;
 }
 
 int host_text_pending;

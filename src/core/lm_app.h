@@ -297,6 +297,8 @@ typedef struct lm_app {
 	/* Goes up when covers may have changed (a plugin fetched some, a CD's details came, or X scanned again), so the UI
 	 * looks again. */
 	uint32_t art_version;
+	/* Goes up when the clock or time zone is set, so the page shows the new time at once. */
+	uint32_t clock_version;
 	/* The Guide or a dialog of XAM's is showing (lm_system_ui_open): a launch or an exit waits for it to close. */
 	int system_ui;
 	char pending_launch[LM_PATH_BYTES];
@@ -427,6 +429,8 @@ void lm_app_ask_text(lm_app *app, const char *title, const char *initial, size_t
 int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes);
 /* Ends Lumen, back to the dashboard: at once, or once the Guide closes. */
 void lm_app_exit(lm_app *app);
+/* Turns the console off, or starts it again when restart is 1; back only if it can't, with why in error. */
+int lm_app_power(lm_app *app, int restart, char *error, size_t error_bytes);
 /* A music CD's details, from a plugin: kept in lumen.db, and shown at once when it's the CD in the drive. */
 void lm_app_set_cd_info(lm_app *app, const lm_cd_info *info);
 /* Game Share's node started or stopped, as its setting says. */

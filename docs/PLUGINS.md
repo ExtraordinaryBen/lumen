@@ -424,7 +424,7 @@ lumen.log("weather for " .. settings.city .. " in " .. settings.units)
 
 | Call | |
 | --- | --- |
-| `lumen.on(event, fn)` | `fn()` when it happens: `"library"`, the games scanned again; `"disc"`, what's in the disc drive changed; `"network"`, the games on the network changed |
+| `lumen.on(event, fn)` | `fn()` when it happens: `"library"`, the games scanned again; `"disc"`, what's in the disc drive changed; `"network"`, the games on the network changed; `"clock"`, a plugin set the console's clock |
 
 ### Saved values
 
@@ -474,6 +474,43 @@ Each `set` waits for the disk: save when something changes, not every frame.
 | `lumen.mkdir(path)` | makes a folder (its parent must be there); true when it's there, made or as it was, or nil and why |
 | `lumen.setting(key)` | a setting's value as `lumen.ini` has it (`"yes"` for `online`), or nil for a key that isn't one. A plugin fetching from the internet by itself waits while `online` is `"no"` |
 | `lumen.address()` | the console's IP address, or nil |
+
+### The console
+
+What the console's kernel says and does. A PC has none of it to set: there, what changes something returns nil and why.
+
+| Call | |
+| --- | --- |
+| `lumen.clock()` | the time and zone: `{ time, offset, can_set, zone }`. `time` is in seconds since 1970, UTC, with a fraction; `offset` the minutes east of UTC now, summer time included, so `time + offset * 60` is local time; `can_set` whether the calls below work here; `zone` as `lumen.set_time_zone` takes it |
+| `lumen.set_time(seconds)` | sets the console's clock, in seconds since 1970, UTC; true, or nil and why. Plugins hear the event `"clock"` |
+| `lumen.set_time_zone(zone)` | sets the console's time zone; true, or nil and why |
+| `lumen.console()` | `{ kernel, memory_free, memory_total, temperatures, language, region, tray }`: memory in bytes; `temperatures` in degrees Celsius, `{ cpu, gpu, memory, board }`; `language` as `"en"`; `region`, its games', `"America"`, `"Japan"` or `"Europe"`; `tray`, the disc drive's, `"open"`, `"empty"`, `"disc"` or `"moving"`. Each is there when this console says it |
+| `lumen.set_tray(state)` | opens or closes the disc tray: `"open"` or `"closed"`; true, or nil and why |
+| `lumen.power(action)` | `"off"` turns the console off, `"restart"` starts it again, `"dashboard"` ends Lumen as Menu > Exit does; nil and why when it can't (an FTP copy is running, say) |
+
+| | Original Xbox | Xbox 360 |
+| --- | --- | --- |
+| `lumen.clock` | yes | yes |
+| `lumen.set_time`, `lumen.set_time_zone` | yes | not yet |
+| `lumen.console` | all but `gpu` and `memory` temperatures | `kernel`, memory and `language` |
+| `lumen.set_tray`, `lumen.power` `"off"` and `"restart"` | yes | not yet |
+
+A zone is what the consoles store: winter's offset, and a rule for summer time, from which they work out the days.
+
+```lua
+lumen.set_time_zone({
+	offset = -480, name = "PST",                      -- minutes east of UTC in winter; 1 to 4 characters
+	summer_name = "PDT", summer_shift = 60,           -- what summer time adds, 60 unless said
+	summer_starts = { 3, 2, 0, 2 },                   -- { month, week, day, hour }: March's 2nd Sunday at 2:00
+	summer_ends = { 11, 1, 0, 2 },                    -- week 5 is the last, day 0 Sunday, the hour local time
+	summer_on = true,                                 -- false keeps the rule but not summer time
+})
+```
+
+A zone without summer time has only `offset` and `name`. The zone lasts: it's written to the console's settings (its
+EEPROM, on the original Xbox), which other dashboards and games read too, and which wear a little with each write. Set
+it when the player chooses one, not at each start. Only the clock's own settings can be written; the console's serial
+number, keys and regions are out of plugins' reach.
 
 ### HTTP and HTTPS
 
@@ -608,6 +645,7 @@ Each is a working example of part of the API, worth reading when writing somethi
 | Plugin | What it does | Read it for |
 | --- | --- | --- |
 | **netcheck** | Menu > System > Network check: tests sockets, DNS and HTTPS on the console, `PASS`/`FAIL` for each | sockets in tasks, `lumen.wait_socket`, a page filling in as work goes on |
+| **clock** | Menu > System > Clock: the console's time from an NTP server, at start or when asked, or typed; its time zone from a list | `lumen.set_time`, `lumen.set_time_zone`, UDP with `lumen.wait_socket`, a page kept up to date, `lumen.settings` |
 | **covers** | a cover for each game without one, and a name for each title nothing else names, from the archive.org copy of XboxUnity's covers, then a cover pack on GitHub (docs/UI.md, "Covers"); "Fetch covers" in Menu > Games shows each title as it goes | `lumen.http` downloads with `to`, `lumen.set_title`, `lumen.art_changed`, events, the `online` setting |
 | **cdinfo** | a music CD's album, artist, year and track titles from MusicBrainz as it goes in, and its cover from the Cover Art Archive (docs/MUSIC.md) | `lumen.disc`, `lumen.set_disc_info`, JSON APIs |
 | **gameshare** | Game Share's pages (docs/GAMESHARE.md): the games other consoles share, downloading one with its progress, the consoles found, this console's shared games | driving a local HTTP API, a live progress page, `format` |

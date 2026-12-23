@@ -155,7 +155,9 @@ and the `<math.h>` functions pdclib leaves as `assert(0)` (`libc_shims.cpp`), an
 **Trying the network in xemu:** `tools/ogxbox/test-net.sh ftp` and `test-net.sh gameshare` boot Lumen with xemu's NAT
 networking (a build without the self-test: `cmake -B build/ogxbox-net ... -DLUMEN_OGXBOX_AUTOTEST=OFF`), forward ports to the
 guest through xemu's monitor, and run a real FTP session (`ftp_test.py`) or a second node, `lgsd`, from the PC build
-(`gameshare_test.py`). `test-net.sh luasocket` and `test-net.sh http` run a plugin that talks to the host
+(`gameshare_test.py`). `test-net.sh clock` sets the clock and time zone, starts
+the console again, has the Clock plugin ask an NTP server on the host, turns the console off, and checks the EEPROM
+xemu was left with. `test-net.sh luasocket` and `test-net.sh http` run a plugin that talks to the host
 (`socktest/`, `httptest/`), and the host side (`luasocket_test.py`, `http_test.py`).
 
 **Trying it in xemu** (`tools/ogxbox/`): `test-xemu.sh` builds a hard-disk image with Lumen as the dashboard and generated

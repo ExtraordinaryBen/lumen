@@ -43,7 +43,8 @@ if(NXDK)
 	# LUA_USE_C89: that makes Lua's integers 32-bit in the library while Lumen's own files (which see _WIN32, so the 64-bit
 	# default) use 64, and luaL_checkversion then refuses the mismatch (the sizes of game files need 64 bits anyway).
 	# -U_WIN32 also makes LUA_DIRSEP "/", which nxdk's file functions refuse ("lib\socket/url.lua"): its paths want backslashes.
-	target_compile_options(lua PRIVATE -U_WIN32 "-DLUA_DIRSEP=\"\\\\\"")
+	target_compile_options(lua PRIVATE -U_WIN32 "-DLUA_DIRSEP=\"\\\\\""
+		"SHELL:-include ${CMAKE_SOURCE_DIR}/port/lua/lua_nxdk.h")
 endif()
 
 # LuaSocket's C core (socket.core, mime.core); its Lua modules go into lib/.
@@ -218,7 +219,7 @@ else()
 endif()
 
 set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/core/lm_disc.c src/core/lm_editor.c
-	src/core/lm_cd.c src/core/lm_decoder.c src/core/lm_exif.c src/core/lm_ftp.c src/core/lm_photos.c src/core/lm_tags.c src/core/lm_dev.c src/core/lm_gameshare.c src/core/lm_music.c
+	src/core/lm_cd.c src/core/lm_clock.c src/core/lm_decoder.c src/core/lm_exif.c src/core/lm_ftp.c src/core/lm_photos.c src/core/lm_tags.c src/core/lm_dev.c src/core/lm_gameshare.c src/core/lm_music.c
 	src/core/lm_native.c src/core/lm_player.c src/core/lm_visual.c src/core/lm_fileops.c src/core/lm_files.c
 	src/core/lm_folders.c src/core/lm_games.c src/core/lm_http.c src/core/lm_library.c src/core/lm_lua.c
 	src/core/lm_netgames.c src/core/lm_plugins.c src/core/lm_resolve.c src/core/lm_settings.c src/core/lm_stfs.c
@@ -424,7 +425,7 @@ if(NOT XSDK AND NOT NXDK)
 	add_test(NAME gameshare_queue COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/queue.sh $<TARGET_FILE:lgsd>)
 	set_tests_properties(gameshare_queue PROPERTIES SKIP_RETURN_CODE 77)
 	# In parts that run side by side (ctest -j), those waiting on real time apart from the rest.
-	foreach(part main discs network music ftp)
+	foreach(part main discs network music ftp clock)
 		add_test(NAME host_${part} COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST}
 			${CMAKE_BINARY_DIR}/native $<TARGET_FILE:lgsd>)
 		set_tests_properties(host_${part} PROPERTIES ENVIRONMENT LUMEN_HOST_PART=${part})

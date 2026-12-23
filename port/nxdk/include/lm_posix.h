@@ -43,6 +43,8 @@ long long _ftelli64(FILE *file);
 /* The re-entrant time conversions. */
 struct tm *localtime_r(const time_t *time, struct tm *result);
 struct tm *gmtime_r(const time_t *time, struct tm *result);
+/* mktime: local time as a time_t, its fields brought into range. */
+time_t lm_mktime(struct tm *local);
 
 /* string.h's and netdb.h's, which nxdk and lwIP lack. */
 char *strtok_r(char *text, const char *delimiters, char **save);

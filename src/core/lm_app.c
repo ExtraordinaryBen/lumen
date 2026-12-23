@@ -538,6 +538,29 @@ void lm_app_exit(lm_app *app)
 	lm_exit();
 }
 
+int lm_app_power(lm_app *app, int restart, char *error, size_t error_bytes)
+{
+	if (app->system_ui) {
+		snprintf(error, error_bytes, "the Guide is open");
+		return -1;
+	}
+	if (lm_ftp_busy(app->ftp)) {
+		snprintf(error, error_bytes, "a file is being copied over FTP");
+		return -1;
+	}
+	lm_log("power: %s", restart ? "starting the console again" : "turning the console off");
+	lm_music_stop(app);
+	lm_app_gameshare_stop(app);
+	lm_app_ftp_stop(app);
+	const int result = restart ? lm_restart(error, error_bytes) : lm_power_off(error, error_bytes);
+	if (result != 0) {
+		lm_log("power: %s", error);
+		lm_app_gameshare_apply(app);
+		lm_app_ftp_apply(app);
+	}
+	return result;
+}
+
 void lm_app_gameshare_apply(lm_app *app)
 {
 	const int on = app->settings[LM_SET_GAMESHARE] == 1;

@@ -82,8 +82,43 @@ typedef struct lm_cd_toc {
 } lm_cd_toc;
 int lm_cd_read_toc(lm_cd_toc *toc);
 int lm_cd_read(uint32_t sector, uint32_t count, void *out);
-/* Temperatures in degrees Celsius: the CPU, the GPU, the memory and the board; 0 when read, -1 when this platform
- * can't yet. */
+/* Temperatures in degrees Celsius: the CPU, the GPU, the memory and the board, each 0 when this console has no such
+ * sensor; 0 when read, -1 when this platform can't yet. */
 int lm_temperatures(float celsius[4]);
+
+/* The console's clock and time zone, kept by the system, so what's set here the system's dashboard and games see too.
+ * Both consoles keep the time as UTC, and a zone as minutes and a rule for summer time. */
+typedef struct lm_zone_rule {
+	/* The hour, local time, of the week'th (5: the last) such day (0: Sunday) of the month (1 to 12; 0: no rule). */
+	uint8_t month, week, day, hour;
+} lm_zone_rule;
+typedef struct lm_time_zone {
+	/* Minutes east of UTC, in winter; what summer time adds; and what it comes to now. */
+	int offset, summer_shift, now;
+	/* Up to four characters, "PST" and "PDT". */
+	char name[5], summer_name[5];
+	lm_zone_rule summer_starts, summer_ends;
+	/* Whether summer time is kept: the player can turn it off, the rule staying. */
+	int summer_on;
+} lm_time_zone;
+/* Whether lm_time_set and lm_time_zone_set work here. */
+int lm_clock_can_set(void);
+/* The time, in milliseconds since 1970, UTC. */
+int64_t lm_time_ms(void);
+int lm_time_set(int64_t unix_ms, char *error, size_t error_bytes);
+int lm_time_zone_get(lm_time_zone *zone);
+/* Writes what's different to the console's settings, and reads it back: 0 when it's there. */
+int lm_time_zone_set(const lm_time_zone *zone, char *error, size_t error_bytes);
+
+/* The console's language, as "en", and its games' region, "America", "Japan" or "Europe"; NULL when not known. */
+const char *lm_language(void);
+const char *lm_region(void);
+/* The disc tray: "open", "empty", "disc" or "moving"; NULL when not known. lm_tray_move opens or closes it. */
+const char *lm_tray(void);
+int lm_tray_move(int open, char *error, size_t error_bytes);
+/* Turns the console off, or starts it again; returns only if it can't, with why in error. lm_app_power (lm_app.h) is
+ * what ends Lumen properly first. */
+int lm_power_off(char *error, size_t error_bytes);
+int lm_restart(char *error, size_t error_bytes);
 
 #endif

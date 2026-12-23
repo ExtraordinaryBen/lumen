@@ -11,6 +11,7 @@
 #include "lualib.h"
 
 #include "lm_app.h"
+#include "lm_clock.h"
 #include "lm_disc.h"
 #include "lm_db.h"
 #include "lm_http.h"
@@ -917,7 +918,214 @@ static int c_http_cancel(lua_State *L)
 	return 0;
 }
 
+/* The console: its clock, and what else its kernel says and does (lm_platform.h). */
+
+static void push_rule(lua_State *L, const lm_zone_rule *rule, const char *field)
+{
+	const int numbers[4] = { rule->month, rule->week, rule->day, rule->hour };
+	lua_createtable(L, 4, 0);
+	for (int i = 0; i < 4; i++) {
+		lua_pushinteger(L, numbers[i]);
+		lua_rawseti(L, -2, i + 1);
+	}
+	lua_setfield(L, -2, field);
+}
+
+/* clock(): { time, offset, can_set, zone = { offset, name, summer_name, summer_shift, summer_starts, summer_ends,
+ * summer_on } }, the summer fields there when the zone has summer time. */
+static int c_clock(lua_State *L)
+{
+	lm_time_zone zone;
+	lua_createtable(L, 0, 4);
+	lua_pushnumber(L, (lua_Number)lm_time_ms() / 1000);
+	lua_setfield(L, -2, "time");
+	lua_pushboolean(L, lm_clock_can_set());
+	lua_setfield(L, -2, "can_set");
+	if (lm_time_zone_get(&zone) != 0) {
+		lua_pushinteger(L, 0);
+		lua_setfield(L, -2, "offset");
+		return 1;
+	}
+	lua_pushinteger(L, zone.now);
+	lua_setfield(L, -2, "offset");
+	lua_createtable(L, 0, 7);
+	lua_pushinteger(L, zone.offset);
+	lua_setfield(L, -2, "offset");
+	lua_pushstring(L, zone.name);
+	lua_setfield(L, -2, "name");
+	if (zone.summer_starts.month != 0) {
+		lua_pushstring(L, zone.summer_name);
+		lua_setfield(L, -2, "summer_name");
+		lua_pushinteger(L, zone.summer_shift);
+		lua_setfield(L, -2, "summer_shift");
+		push_rule(L, &zone.summer_starts, "summer_starts");
+		push_rule(L, &zone.summer_ends, "summer_ends");
+		lua_pushboolean(L, zone.summer_on);
+		lua_setfield(L, -2, "summer_on");
+	}
+	lua_setfield(L, -2, "zone");
+	return 1;
+}
+
+/* True, or nil and why, as result says; the clock on the page follows. */
+static int clock_result(lua_State *L, int result, const char *error)
+{
+	if (result == 0) {
+		lua_of(L)->app->clock_version++;
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	lua_pushnil(L);
+	lua_pushstring(L, error);
+	return 2;
+}
+
+/* set_time(seconds since 1970, UTC): from 2005, when the 360 came, to 2099. */
+static int c_set_time(lua_State *L)
+{
+	const lua_Number time = luaL_checknumber(L, 1);
+	char error[LM_LABEL_BYTES];
+	luaL_argcheck(L, time >= 1104537600.0 && time < 4070908800.0, 1, "a time in seconds since 1970, from 2005 to 2098");
+	const int64_t was = lm_time_ms();
+	const int result = lm_time_set((int64_t)(time * 1000), error, sizeof error);
+	if (result == 0)
+		lm_log("clock: set, moved by %lld s", (long long)(((int64_t)(time * 1000) - was) / 1000));
+	return clock_result(L, result, error);
+}
+
+static void rule_field(lua_State *L, const char *field, lm_zone_rule *rule)
+{
+	uint8_t *const numbers[4] = { &rule->month, &rule->week, &rule->day, &rule->hour };
+	if (lua_getfield(L, 1, field) == LUA_TTABLE) {
+		for (int i = 0; i < 4; i++) {
+			lua_rawgeti(L, -1, i + 1);
+			const lua_Integer number = lua_tointeger(L, -1);
+			/* What doesn't fit is out of every range lm_zone_wrong takes. */
+			*numbers[i] = number < 0 || number > 255 ? 255 : (uint8_t)number;
+			lua_pop(L, 1);
+		}
+	}
+	lua_pop(L, 1);
+}
+
+/* set_time_zone(zone): a table as clock()'s zone. */
+static int c_set_time_zone(lua_State *L)
+{
+	lm_time_zone zone = { 0 };
+	char error[LM_LABEL_BYTES];
+	luaL_checktype(L, 1, LUA_TTABLE);
+	lua_getfield(L, 1, "offset");
+	luaL_argcheck(L, lua_isinteger(L, -1) && lua_tointeger(L, -1) > -10000 && lua_tointeger(L, -1) < 10000, 1,
+		"a zone needs an offset, in whole minutes east of UTC");
+	zone.offset = (int)lua_tointeger(L, -1);
+	lua_getfield(L, 1, "name");
+	const char *name = luaL_optstring(L, -1, "");
+	lua_getfield(L, 1, "summer_name");
+	const char *summer_name = luaL_optstring(L, -1, "");
+	luaL_argcheck(L, strlen(name) <= 4 && strlen(summer_name) <= 4, 1, "a zone's names are 1 to 4 characters");
+	strcpy(zone.name, name);
+	strcpy(zone.summer_name, summer_name);
+	rule_field(L, "summer_starts", &zone.summer_starts);
+	rule_field(L, "summer_ends", &zone.summer_ends);
+	if (zone.summer_starts.month) {
+		lua_getfield(L, 1, "summer_shift");
+		const lua_Integer shift = luaL_optinteger(L, -1, 60);
+		zone.summer_shift = shift < 0 || shift > 10000 ? 10000 : (int)shift;
+		lua_getfield(L, 1, "summer_on");
+		zone.summer_on = lua_isnil(L, -1) || lua_toboolean(L, -1);
+	} else {
+		zone.summer_on = 1;
+	}
+	const char *wrong = lm_zone_wrong(&zone);
+	luaL_argcheck(L, wrong == NULL, 1, wrong);
+	const int result = lm_time_zone_set(&zone, error, sizeof error);
+	if (result == 0)
+		lm_log("clock: the time zone is %s, %d minutes from UTC", zone.name, zone.offset);
+	return clock_result(L, result, error);
+}
+
+static void text_field(lua_State *L, const char *field, const char *text)
+{
+	if (text == NULL)
+		return;
+	lua_pushstring(L, text);
+	lua_setfield(L, -2, field);
+}
+
+/* console(): { kernel, memory_free, memory_total, temperatures = { cpu, gpu, memory, board }, language, region, tray },
+ * each there when this console says it. */
+static int c_console(lua_State *L)
+{
+	static const char *const sensors[4] = { "cpu", "gpu", "memory", "board" };
+	char kernel[LM_LABEL_BYTES];
+	uint64_t free_bytes, total_bytes;
+	float celsius[4];
+	lua_createtable(L, 0, 7);
+	lm_kernel_version(kernel, sizeof kernel);
+	text_field(L, "kernel", kernel);
+	if (lm_memory(&free_bytes, &total_bytes) == 0) {
+		lua_pushinteger(L, (lua_Integer)free_bytes);
+		lua_setfield(L, -2, "memory_free");
+		lua_pushinteger(L, (lua_Integer)total_bytes);
+		lua_setfield(L, -2, "memory_total");
+	}
+	if (lm_temperatures(celsius) == 0) {
+		lua_createtable(L, 0, 4);
+		for (int i = 0; i < 4; i++) {
+			if (celsius[i] <= 0)
+				continue;
+			lua_pushnumber(L, (lua_Number)celsius[i]);
+			lua_setfield(L, -2, sensors[i]);
+		}
+		lua_setfield(L, -2, "temperatures");
+	}
+	text_field(L, "language", lm_language());
+	text_field(L, "region", lm_region());
+	text_field(L, "tray", lm_tray());
+	return 1;
+}
+
+static int done_or_why(lua_State *L, int result, const char *error)
+{
+	if (result == 0) {
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	lua_pushnil(L);
+	lua_pushstring(L, error);
+	return 2;
+}
+
+/* set_tray("open" or "closed") */
+static int c_set_tray(lua_State *L)
+{
+	static const char *const states[] = { "closed", "open", NULL };
+	char error[LM_LABEL_BYTES];
+	const int open = luaL_checkoption(L, 1, NULL, states);
+	return done_or_why(L, lm_tray_move(open, error, sizeof error), error);
+}
+
+/* power("off", "restart" or "dashboard"): ends Lumen. */
+static int c_power(lua_State *L)
+{
+	static const char *const actions[] = { "off", "restart", "dashboard", NULL };
+	char error[LM_LABEL_BYTES];
+	const int action = luaL_checkoption(L, 1, NULL, actions);
+	lm_app *app = lua_of(L)->app;
+	if (action == 2) {
+		lm_app_exit(app);
+		return done_or_why(L, 0, NULL);
+	}
+	return done_or_why(L, lm_app_power(app, action == 1, error, sizeof error), error);
+}
+
 static const luaL_Reg primitives[] = {
+	{ "clock", c_clock },
+	{ "set_time", c_set_time },
+	{ "set_time_zone", c_set_time_zone },
+	{ "console", c_console },
+	{ "set_tray", c_set_tray },
+	{ "power", c_power },
 	{ "log", c_log },
 	{ "notify", c_notify },
 	{ "now", c_now },

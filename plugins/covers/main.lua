@@ -334,4 +334,6 @@ end, { area = "games" })
 lumen.after(START_MS, auto)
 lumen.on("library", auto)
 lumen.on("disc", auto)
+-- HTTPS fails while the clock is wrong, so what was asked for before it was put right is asked for again.
+lumen.on("clock", auto)
 lumen.on("network", auto)

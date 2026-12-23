@@ -23,6 +23,11 @@ local lumen = {
 	disc = C.disc,
 	set_disc_info = C.set_disc_info,
 	art_changed = C.art_changed,
+	clock = C.clock,
+	set_time_zone = C.set_time_zone,
+	console = C.console,
+	set_tray = C.set_tray,
+	power = C.power,
 }
 
 -- The plugin whose code is running, so a callback's errors are put down to the plugin that registered it.
@@ -491,6 +496,15 @@ function lumen._event(name)
 	for _, listener in ipairs(listeners[name] or {}) do
 		call(listener.plugin, listener.fn)
 	end
+end
+
+-- Sets the console's clock, in seconds since 1970, UTC. Plugins listening for "clock" are told, as HTTPS needs it right.
+function lumen.set_time(seconds)
+	local ok, err = C.set_time(seconds)
+	if ok then
+		lumen._event("clock")
+	end
+	return ok, err
 end
 
 -- The menu: entries plugins add to the Menu's areas (Start on the games), Plugins unless they say another.

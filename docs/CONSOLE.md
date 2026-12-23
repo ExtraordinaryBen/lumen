@@ -132,7 +132,7 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    `default.xbe` for an original Xbox game) inside it; the log has `launch: package <path>, its <file>`. Handed to
    the loader as a file, as before, one went to the stock dashboard (`exit: status 0, launching launch:\4D530004`).
    If one doesn't start, send the `launch:` lines and say what the screen did; a `refused` line has XAM's code.
-7. **Plugins.** `plugin cdinfo: loaded`, `plugin covers: loaded`, `plugin gameshare: loaded` and
+7. **Plugins.** `plugin cdinfo: loaded`, `plugin clock: loaded`, `plugin covers: loaded`, `plugin gameshare: loaded` and
    `plugin netcheck: loaded`. (hello is an example now, in `examples/plugins/`: a `plugins\hello` left on the drive by
    an older Lumen still loads, and can be deleted.)
 8. **Sockets.** Open "Network check" in Menu > System: it runs netcheck's checks, showing each and logging `PASS:`/`FAIL:`

@@ -5,6 +5,13 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
 ## Unreleased
 - Covers: a game XboxUnity's archive has no cover for gets one from a cover pack on GitHub, which has 559 more original
   Xbox titles and 581 more Xbox 360 ones. `tools/fetch_covers.py` does the same.
+- A Clock plugin, Menu > System > Clock: the console's time from an internet time server (at each start, unless turned
+  off), from a list of time zones with today's summer time rules, or typed. On the Xbox 360 it only shows them for now.
+- Plugins reach more of the console: `lumen.clock`, `lumen.set_time`, `lumen.set_time_zone`, `lumen.console` (kernel,
+  memory, temperatures, language, region, tray), `lumen.set_tray` and `lumen.power`, and the event `"clock"`
+  (docs/PLUGINS.md, "The console").
+- Original Xbox: Menu > System shows the CPU's and board's temperatures (not yet tried on a console), and `os.date` and
+  `os.time` work in plugins.
 - docs/UI.md: how to put covers on a console that's never online.
 
 ## 0.5.0: the original Xbox

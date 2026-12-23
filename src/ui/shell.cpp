@@ -228,6 +228,7 @@ struct Shell::State {
 	Rml::String toasts;
 	time_t minute = 0;
 	bool clock_12h = false;
+	uint32_t clock_version = 0;
 	// The app's theme version the palette was last set on the page at.
 	uint32_t theme_version = UINT32_MAX;
 	// Game Share's download as last shown (the app's download_version), and its row's place in the list or the cover
@@ -843,10 +844,11 @@ struct Shell::State {
 	{
 		const time_t now = time(nullptr);
 		const bool twelve = app->settings[LM_SET_CLOCK] == 1;
-		if (now / 60 == minute && twelve == clock_12h)
+		if (now / 60 == minute && twelve == clock_12h && clock_version == app->clock_version)
 			return;
 		minute = now / 60;
 		clock_12h = twelve;
+		clock_version = app->clock_version;
 		struct tm local;
 		localtime_r(&now, &local);
 		char text[16];

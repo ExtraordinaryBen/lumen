@@ -1748,5 +1748,141 @@ check "LuaSocket TCP loopback round trip" has "PASS: TCP loopback round trip"
 
 fi
 
+if part clock; then
+# The console's clock and the rest of its kernel (lumen.clock, set_time, set_time_zone, console, set_tray, power), on the
+# console $LUMEN_CONSOLE makes up, its clock that many seconds off; then plugins/clock.
+CLK="$WORK/clk"
+mkdir -p "$CLK/plugins/t"
+cp -r "$DIST/lib" "$DIST/ui" "$CLK/"
+runclk() { HOST_BASE="$CLK" runlib_base "$@"; }
+cat >"$CLK/plugins/t/main.lua" <<'LUA'
+local function near(a, b) return math.abs(a - b) < 5 end
+local c = lumen.clock()
+lumen.log("fresh", near(c.time, os.time() + 1000), c.offset, c.can_set, c.zone.name, c.zone.summer_name)
+local US = { offset = -480, name = "PST", summer_name = "PDT", summer_starts = { 3, 2, 0, 2 }, summer_ends = { 11, 1, 0, 2 } }
+local SYDNEY = { offset = 600, name = "AEST", summer_name = "AEDT", summer_starts = { 10, 1, 0, 2 }, summer_ends = { 4, 1, 0, 3 } }
+local function offsets(...)
+	local out = {}
+	for i, time in ipairs({ ... }) do
+		assert(lumen.set_time(time))
+		out[i] = lumen.clock().offset
+	end
+	return table.unpack(out)
+end
+assert(lumen.set_time_zone(US))
+-- A minute either side of 2027-03-14 10:00 UTC and 2027-11-07 09:00 UTC.
+lumen.log("pacific", offsets(1805018340, 1805018460, 1825577940, 1825578060))
+assert(lumen.set_time_zone(SYDNEY))
+-- 2027-04-03 16:00 UTC and 2027-10-02 16:00 UTC.
+lumen.log("sydney", offsets(1806767940, 1806768060, 1822492740, 1822492860))
+SYDNEY.summer_on = false
+assert(lumen.set_time_zone(SYDNEY))
+lumen.log("no summer", lumen.clock().offset, lumen.clock().zone.summer_on)
+local function refused(what, fn, ...)
+	local ok, err = pcall(fn, ...)
+	lumen.log("refused", what, not ok, (tostring(err):gsub("\n.*", "")))
+end
+refused("offset", lumen.set_time_zone, { offset = 2000, name = "X" })
+refused("name", lumen.set_time_zone, { offset = 0, name = "TOOLONG" })
+refused("rule", lumen.set_time_zone, { offset = 0, name = "X", summer_name = "Y", summer_starts = { 13, 1, 0, 2 }, summer_ends = { 4, 1, 0, 3 } })
+refused("half a rule", lumen.set_time_zone, { offset = 0, name = "X", summer_name = "Y", summer_starts = { 3, 1, 0, 2 } })
+refused("time", lumen.set_time, 12345)
+refused("power", lumen.power, "up")
+lumen.log("after", lumen.clock().zone.name, lumen.clock().zone.offset)
+local console = lumen.console()
+lumen.log("console", console.language, console.region, console.tray, console.kernel ~= nil, console.memory_free < console.memory_total)
+lumen.set_tray("open")
+lumen.log("tray", lumen.console().tray)
+lumen.on("clock", function() lumen.log("told") end)
+lumen.set_time(1805018340)
+lumen.menu("Turn off", function() lumen.power("off") end)
+lumen.menu("Start again", function() lumen.power("restart") end)
+LUA
+export LUMEN_CONSOLE=1000
+runclk start pick:Plugins pick:"Turn off"
+check "lumen.clock gives the time and zone" has "[t] fresh true 0 true UTC nil"
+check "summer time starts and ends on the minute" has "[t] pacific -480 -420 -420 -480"
+check "and south of the equator" has "[t] sydney 660 600 600 660"
+check "summer time can be off" has "[t] no summer 600 false"
+check "a zone the console couldn't store is refused" bash -c "[ \$(grep -cE '\[t\] refused (offset|name|rule|half a rule) true' '$WORK/out') -eq 4 ]"
+check "a time long past is refused, and an unknown power action" bash -c "[ \$(grep -cE '\[t\] refused (time|power) true' '$WORK/out') -eq 2 ]"
+check "what's refused changes nothing" has "[t] after AEST 600"
+check "lumen.console says what the console does" has "[t] console en Europe empty true true"
+check "lumen.set_tray opens the tray" has "[t] tray open"
+check "plugins hear that the clock was set" has "[t] told"
+check "lumen.power turns the console off" bash -c "grep -qx 'turned off' '$WORK/out' && grep -qF 'power: turning the console off' '$WORK/out'"
+runclk start pick:Plugins pick:"Start again"
+check "or starts it again" bash -c "grep -qx 'restarted' '$WORK/out'"
+unset LUMEN_CONSOLE
+cat >"$CLK/plugins/t/main.lua" <<'LUA'
+lumen.log("set", lumen.clock().can_set, lumen.set_time(1805018340))
+lumen.log("zone", lumen.set_time_zone({ offset = 0, name = "UTC" }))
+lumen.log("tray", lumen.console().tray, lumen.set_tray("open"))
+lumen.log("power", lumen.power("off"))
+LUA
+runclk wait:100
+check "a PC's own clock, tray and power are left alone" bash -c "grep -qF '[t] set false nil not on a PC' '$WORK/out' && grep -qF '[t] zone nil not on a PC' '$WORK/out' && grep -qF '[t] tray nil nil not on a PC' '$WORK/out' && grep -qF '[t] power nil not on a PC' '$WORK/out'"
+
+# plugins/clock, asking tests/ntp_server.py. Its server setting is in lumen.db, set here by a plugin of its name.
+rm -rf "$CLK/plugins/t"
+ntp() { # its arguments; sets NTP to where it answers
+	[ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null
+	rm -f "$WORK/ntp_port"
+	python3 -I "$(dirname "$0")/ntp_server.py" "$WORK/ntp_port" "$@" &
+	SERVER_PID=$!
+	for _ in $(seq 50); do [ -s "$WORK/ntp_port" ] && break; sleep 0.1; done
+	NTP="127.0.0.1:$(cat "$WORK/ntp_port")"
+}
+clock_settings() { # server, at_start
+	mkdir -p "$CLK/plugins/clock"
+	echo "lumen.store.set('server', '$1') lumen.store.set('at_start', $2)" >"$CLK/plugins/clock/main.lua"
+	runclk wait:50
+	cp "$DIST/plugins/clock/"*.lua "$CLK/plugins/clock/"
+}
+export LUMEN_CONSOLE=-86400
+ntp
+clock_settings "$NTP" true
+runclk real:1500 screen
+check "clock sets a clock a day slow by itself at start" bash -c "grep -qE '^clock set: [0-9]+, 0 s off' '$WORK/out' && grep -qF 'notify: Clock: it was 24 hours slow, now right' '$WORK/out'"
+printf 'online = no\n' >"$CLK/lumen.ini"
+runclk real:1000
+check "not when Lumen isn't to go online by itself" lacks "clock set"
+rm "$CLK/lumen.ini"
+clock_settings "$NTP" false
+runclk real:1000
+check "nor when its own setting is No" lacks "clock set"
+runclk start pick:System pick:Clock pick:"Set it from the internet" real:1000 screen
+check "asked, it sets it and says so" bash -c "grep -qE '^clock set: [0-9]+, 0 s off' '$WORK/out' && grep -qE '^\|.*Set it from the internet +it was 24 hours slow, now right' '$WORK/out'"
+runclk start pick:System pick:Clock pick:"Time zone" pick:"Pacific (US and Canada)" screen pick:"Summer time" screen
+check "a zone is chosen from the list, with today's rules" has "zone set: PST -480, PDT +60 from 3/2/0/2 to 11/1/0/2, on"
+check "the page names it" bash -c "grep -qE '^\|.*Time zone +Pacific \(US and Canada\) · UTC-8' '$WORK/out'"
+check "and its summer time turns off" has "zone set: PST -480, PDT +60 from 3/2/0/2 to 11/1/0/2, off"
+runclk start pick:System pick:Clock pick:"Set it by hand" type:"2027-07-04 12:30" real:200 screen
+check "a time is typed" bash -c "grep -q '^clock set: 1814704200,' '$WORK/out' && grep -qE '^\|.*Time +12:30:0[0-9], Sunday 4 July 2027' '$WORK/out'"
+runclk start pick:System pick:Clock pick:"Set it by hand" type:"2027-02-30 12:30" real:200
+check "a day that isn't one is refused" bash -c "! grep -q '^clock set' '$WORK/out' && grep -qF \"that isn't a date and time\" '$WORK/out'"
+export LUMEN_CONSOLE=1
+runclk start pick:System pick:Clock pick:"Set it from the internet" real:1000
+check "a clock that's right is left as it is" bash -c "! grep -q '^clock set' '$WORK/out' && grep -qF 'Clock: it was right' '$WORK/out'"
+export LUMEN_CONSOLE=-86400
+ntp --bad stratum
+clock_settings "$NTP" true
+runclk real:1000
+check "a server that doesn't know the time isn't believed" bash -c "! grep -q '^clock set' '$WORK/out' && grep -qF \"the server doesn't know the time\" '$WORK/out'"
+ntp --bad cookie
+clock_settings "$NTP" true
+runclk real:4000
+check "nor is an answer to something else" lacks "clock set"
+ntp --off -999999999
+clock_settings "$NTP" true
+runclk real:1000
+check "nor a time long past" bash -c "! grep -q '^clock set' '$WORK/out' && grep -qF \"the server's time is long past\" '$WORK/out'"
+unset LUMEN_CONSOLE
+runclk start pick:System pick:Clock screen
+check "where the clock can't be set, the page only shows it" bash -c "grep -qE '^\|.*Setting them from Lumen +not on this system' '$WORK/out' && ! grep -qF 'Set it by hand' '$WORK/out'"
+kill "$SERVER_PID" 2>/dev/null
+SERVER_PID=""
+fi
+
 echo "checks: $failures failed"
 [ "$failures" -eq 0 ]

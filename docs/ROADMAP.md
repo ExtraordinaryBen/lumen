@@ -45,6 +45,37 @@ Built with nxdk since 0.5.0 (docs/BUILDING.md, "The original Xbox"), and tried o
 
 Known: the log once gave a frame time of 4294942142 ms, so a clock there may step back.
 
+## The kernel, for plugins
+
+`lumen.clock`, `set_time`, `set_time_zone`, `console`, `set_tray` and `power` (docs/PLUGINS.md, "The console") are there on
+the original Xbox, tried in xemu but for the tray and the temperatures, which it doesn't have. On the 360 they only
+read, so far.
+
+**The 360's writes, each tried on a console before the next.** Xenia's tables give the kernel's exports by number;
+only a console says how they behave:
+
+1. `lumen.set_time`: `NtSetSystemTime` (0xF9). Whether the clock keeps it through a power-off, or the SMC has to be told.
+2. `lumen.set_time_zone`: `ExSetXConfigSetting` (0x18), settings 1 to 7 of the user category, laid out as the original
+   Xbox's, and summer time's switch in the retail flags; or XAM's `XamSetTimeZoneInformation` (0x4AB). They're in flash
+   memory, so: read them all and keep a copy first. newlib's TZ is set as Lumen starts, so it has to be set again.
+3. Temperatures and the tray's state: `HalSendSMCMessage` (0x29), which only asks.
+4. `lumen.set_tray`: `HalOpenCloseODDTray` (0x24). `lumen.power`: `HalReturnToFirmware` (0x28).
+
+**Next, on both:**
+
+| For plugins | Original Xbox | Xbox 360 | |
+| --- | --- | --- | --- |
+| Fan speed, read and set | the SMC, 0x05, 0x06 and 0x10 | `HalSendSMCMessage` | setting it can overheat a console: never under the system's own speed, and given back as Lumen ends |
+| The light | the SMC, 0x07 and 0x08 | the ring of light, `HalSendSMCMessage` | harmless; a different shape on each |
+| Rumble | SDL's | `XamInputSetState` | harmless |
+| Video: the cable, widescreen, 480p, 720p | `XC_VIDEO`, `HalReadSMBusValue` 0x04 | `ExGetXConfigSetting`, `HalGetCurrentAVPack` (0x22) | reading first; a wrong mode leaves no picture |
+| Controllers: which are in, their buttons in a page | what Lumen reads already | the same | the most useful to plugins |
+| Drives: sizes, free space | what Menu > System reads already | the same | |
+
+**Not planned:** calling any export by number, or reading and writing memory, from Lua. A wrong argument takes the console
+down rather than the plugin, and the same calls reach the keys, the serial number and the flash memory a console
+doesn't start without. A native plugin is the place for that, once xsdk loads them.
+
 ## Milestones
 
 1. **Shell.** Boots, home menu, game list from folders, launching, Lua 5.4 plugins with pages, menu entries, tasks

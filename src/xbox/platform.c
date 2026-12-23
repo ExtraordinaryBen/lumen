@@ -16,6 +16,7 @@
 #include "xsdk/xam.h"
 
 #include "lm_app.h"
+#include "lm_clock.h"
 #include "xbox_platform.h"
 
 enum {
@@ -141,6 +142,76 @@ int lm_memory(uint64_t *free_bytes, uint64_t *total_bytes)
 		return -1;
 	*free_bytes = (uint64_t)mm.title.available_pages * 4096;
 	*total_bytes = (uint64_t)mm.total_physical_pages * 4096;
+	return 0;
+}
+
+/* The console's clock and settings. Reading only, for now: NtSetSystemTime, ExSetXConfigSetting and HalSendSMCMessage
+ * are among the kernel's exports, but xsdk doesn't import them and they've not been tried (docs/ROADMAP.md, "The
+ * kernel, for plugins"). */
+static int not_yet(char *error, size_t error_bytes)
+{
+	snprintf(error, error_bytes, "not on the Xbox 360 yet");
+	return -1;
+}
+
+int lm_clock_can_set(void) { return 0; }
+int lm_time_set(int64_t unix_ms, char *error, size_t error_bytes) { (void)unix_ms; return not_yet(error, error_bytes); }
+int lm_time_zone_set(const lm_time_zone *zone, char *error, size_t error_bytes)
+{
+	(void)zone;
+	return not_yet(error, error_bytes);
+}
+int lm_tray_move(int open, char *error, size_t error_bytes) { (void)open; return not_yet(error, error_bytes); }
+int lm_power_off(char *error, size_t error_bytes) { return not_yet(error, error_bytes); }
+int lm_restart(char *error, size_t error_bytes) { return not_yet(error, error_bytes); }
+const char *lm_tray(void) { return NULL; }
+const char *lm_region(void) { return NULL; }
+
+const char *lm_language(void)
+{
+	/* 10 isn't used. */
+	static const char *const names[] = { NULL, "en", "ja", "de", "fr", "es", "it", "ko", "zh", "pt", NULL, "pl", "ru" };
+	uint8_t language = 0;
+	uint16_t bytes = 0;
+	if (!NT_SUCCESS(ExGetXConfigSetting(XCONFIG_USER_CATEGORY, XCONFIG_USER_LANGUAGE, &language, sizeof language, &bytes)) ||
+		language >= sizeof names / sizeof names[0])
+		return NULL;
+	return names[language];
+}
+
+int64_t lm_time_ms(void)
+{
+	struct timespec now;
+	clock_gettime(CLOCK_REALTIME, &now);
+	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static lm_zone_rule rule_of(const SYSTEMTIME *date)
+{
+	const lm_zone_rule rule = { (uint8_t)date->month, (uint8_t)date->day, (uint8_t)date->day_of_week,
+		(uint8_t)date->hour };
+	return rule;
+}
+
+int lm_time_zone_get(lm_time_zone *zone)
+{
+	TIME_ZONE_INFORMATION info = { 0 };
+	memset(zone, 0, sizeof *zone);
+	if (GetTimeZoneInformation(&info) == 0xFFFFFFFFu)
+		return -1;
+	zone->offset = -(info.bias + info.standard_bias);
+	zone->summer_shift = info.standard_bias - info.daylight_bias;
+	for (int i = 0; i < 4; i++) {
+		zone->name[i] = (char)info.standard_name[i];
+		zone->summer_name[i] = (char)info.daylight_name[i];
+	}
+	if (zone->name[0] == '\0')
+		strcpy(zone->name, "UTC");
+	zone->summer_starts = rule_of(&info.daylight_date);
+	zone->summer_ends = rule_of(&info.standard_date);
+	/* XAM gives no dates when summer time is turned off, which can't be told here from a zone without it. */
+	zone->summer_on = zone->summer_starts.month != 0;
+	zone->now = lm_zone_offset_at(zone, lm_time_ms() / 1000);
 	return 0;
 }
 
