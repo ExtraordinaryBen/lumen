@@ -101,7 +101,7 @@ uint32_t read_buttons(int *left_trigger, int *right_trigger)
 	return held;
 }
 
-#if defined(LUMEN_OGXBOX_AUTOTEST) || defined(LUMEN_OGXBOX_OSKTEST)
+#if defined(LUMEN_OGXBOX_AUTOTEST) || defined(LUMEN_OGXBOX_OSKTEST) || defined(LUMEN_OGXBOX_MUSICTEST)
 void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 
 // The back buffer, which the GPU has just finished, as a 24-bit BMP: the emulator's window can't be captured on Wayland,
@@ -135,7 +135,9 @@ void dump_frame(const char *path)
 	fclose(f);
 	lm_log("dump: wrote %s (%dx%d)", path, w, h);
 }
+#endif
 
+#ifdef LUMEN_OGXBOX_AUTOTEST
 // Buttons held at a frame of the self-test: right three times (to the last game), Y for its page, B back, then up five
 // times to "Launch Test" (tools/ogxbox/testgame) and A, which starts it: its marker file, E:\\Games\\LaunchTest\\launched.txt,
 // is how the test knows Lumen's launch worked.
@@ -149,6 +151,22 @@ uint32_t scripted_buttons(int frame)
 	if (press(450) || press(480) || press(510) || press(540) || press(570)) held |= LM_IN_UP;
 	if (press(650)) held |= LM_IN_A;
 	return held;
+}
+#endif
+
+#ifdef LUMEN_OGXBOX_MUSICTEST
+// The sound's self-test, in milliseconds from the first frame: Back for Music, A for its first album, A for Play, which shows
+// Now Playing, A to pause and A to go on; then, with the last track playing, B back to the games and A, which starts one.
+uint32_t scripted_music_buttons(uint64_t ms)
+{
+	static const struct { uint32_t at, button; } steps[] = {
+		{ 3000, LM_IN_BACK }, { 4000, LM_IN_A }, { 5000, LM_IN_A }, { 7000, LM_IN_A }, { 8500, LM_IN_A },
+		{ 24000, LM_IN_B }, { 25000, LM_IN_B }, { 26000, LM_IN_B }, { 27500, LM_IN_A },
+	};
+	for (const auto &step : steps)
+		if (ms >= step.at && ms < step.at + 250)
+			return step.button;
+	return 0;
 }
 #endif
 
@@ -215,7 +233,7 @@ int main()
 
 	uint64_t last_log_ms = lm_now_ms();
 	int frames = 0;
-	int total_frames = 0;
+	[[maybe_unused]] int total_frames = 0;
 	for (;;) {
 		for (SDL_Event e; SDL_PollEvent(&e);) {
 			if (e.type == SDL_CONTROLLERDEVICEADDED) pad_added(e.cdevice.which);
@@ -226,6 +244,10 @@ int main()
 		uint32_t buttons = read_buttons(&left, &right);
 #ifdef LUMEN_OGXBOX_AUTOTEST
 		buttons |= scripted_buttons(total_frames);
+#endif
+#ifdef LUMEN_OGXBOX_MUSICTEST
+		static const uint64_t first_ms = now_ms;
+		buttons |= scripted_music_buttons(now_ms - first_ms);
 #endif
 #ifdef LUMEN_OGXBOX_OSKTEST
 		buttons = scripted_osk_buttons(total_frames);
@@ -271,6 +293,13 @@ int main()
 		if (total_frames == 90) dump_frame("D:\\shot_osk1.bmp");
 		if (total_frames == 170) dump_frame("D:\\shot_osk2.bmp");
 		if (total_frames == 280) dump_frame("D:\\shot_osk3.bmp");
+#endif
+#ifdef LUMEN_OGXBOX_MUSICTEST
+		static bool dumped;
+		if (!dumped && now_ms - first_ms > 11000) {
+			dumped = true;
+			dump_frame("D:\\shot_playing.bmp");
+		}
 #endif
 #ifdef LUMEN_OGXBOX_AUTOTEST
 		if (total_frames == 120) dump_frame("D:\\shot_home.bmp");

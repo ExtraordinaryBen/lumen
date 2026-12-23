@@ -6,7 +6,7 @@ whichever page is open, and stops when a game starts. Now Playing shows it with 
 ## Albums
 
 An album is a folder of music files: MP3, FLAC, Ogg Vorbis or WAV. Lumen looks for them in the music folders,
-`hdd:\Music`, `usb0:\Music` and `usb1:\Music` unless `lumen.ini` has `music = <folder>` lines, and in folders in those,
+`hdd:\Music`, `usb0:\Music` and `usb1:\Music` (on the original Xbox `E:\Music`, `F:\Music` and `G:\Music`) unless `lumen.ini` has `music = <folder>` lines, and in folders in those,
 three deep:
 
 ```

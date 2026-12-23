@@ -92,6 +92,10 @@ void lm_music_default_roots(lm_app *app)
 		static const char *const roots[] = { "hdd:\\Music", "usb0:\\Music", "usb1:\\Music" };
 		for (size_t i = 0; i < sizeof roots / sizeof roots[0]; i++)
 			snprintf(app->music_roots[app->music_root_count++], LM_PATH_BYTES, "%s", roots[i]);
+	} else if (strcmp(lm_platform_name, "xbox") == 0) {
+		static const char *const roots[] = { "E:\\Music", "F:\\Music", "G:\\Music" };
+		for (size_t i = 0; i < sizeof roots / sizeof roots[0]; i++)
+			snprintf(app->music_roots[app->music_root_count++], LM_PATH_BYTES, "%s", roots[i]);
 	} else if (lm_path_join(app->music_roots[0], LM_PATH_BYTES, app->base, "music") == 0) {
 		app->music_root_count = 1;
 	}

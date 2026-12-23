@@ -285,7 +285,7 @@ elseif(NXDK)
 
 	add_library(printf STATIC third_party/printf/src/printf/printf.c)
 	target_compile_definitions(printf PRIVATE PRINTF_MAX_INTEGRAL_DIGITS_FOR_DECIMAL=15)
-	add_executable(lumen ${CORE_SOURCES} src/ogxbox/main.cpp src/ogxbox/osk.cpp src/ogxbox/render_pbkit.cpp src/ogxbox/platform.c
+	add_executable(lumen ${CORE_SOURCES} src/ogxbox/main.cpp src/ogxbox/osk.cpp src/ogxbox/render_pbkit.cpp src/ogxbox/platform.c src/ogxbox/audio.c
 		src/ogxbox/net_stubs.c port/nxdk/posix.c port/nxdk/printf_shims.c port/nxdk/libc_shims.cpp)
 	target_include_directories(lumen PRIVATE src/core src/ogxbox ${CMAKE_BINARY_DIR}/shaders ${NXDK_DIR}/lib/sdl/SDL2/include)
 	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto printf
@@ -299,6 +299,11 @@ elseif(NXDK)
 	option(LUMEN_OGXBOX_AUTOTEST "Original Xbox: press buttons and save screenshots, for the emulator test" OFF)
 	# -DLUMEN_OGXBOX_OSKTEST=ON: asks for a line at frame 60 and types the answer with scripted buttons (on-screen keyboard).
 	option(LUMEN_OGXBOX_OSKTEST "Original Xbox: type on the on-screen keyboard by script, for the emulator test" OFF)
+	# -DLUMEN_OGXBOX_MUSICTEST=ON: opens the first album in Music and plays it (tools/ogxbox/test-music.sh).
+	option(LUMEN_OGXBOX_MUSICTEST "Original Xbox: play the first album by script, for the emulator test" OFF)
+	if(LUMEN_OGXBOX_MUSICTEST)
+		target_compile_definitions(lumen PRIVATE LUMEN_OGXBOX_MUSICTEST)
+	endif()
 	if(LUMEN_OGXBOX_OSKTEST)
 		target_compile_definitions(lumen PRIVATE LUMEN_OGXBOX_OSKTEST)
 	endif()

@@ -107,10 +107,13 @@ Tried in xemu, and not yet on a console:
   against `cacert.pem` and the clock) and **LuaSocket** (TCP, UDP, `socket.url`);
 - the **on-screen keyboard** (`src/ogxbox/osk.cpp`, drawn by a second RmlUi context over the page), typing a line by scripted
   buttons (`-DLUMEN_OGXBOX_OSKTEST=ON`, run with `DIST=build/ogxbox-osk/dist/Lumen tools/ogxbox/test-xemu.sh`); its logic,
-  `osk_model.h`, is tested on a PC (`ctest -R osk`).
+  `osk_model.h`, is tested on a PC (`ctest -R osk`);
+- **music** from `E:\Music`, `F:\Music` and `G:\Music` (`src/ogxbox/audio.c`): WAV, MP3, FLAC and Ogg Vorbis, a pause, and a
+  game started while it plays. `tools/ogxbox/test-music.sh` plays files of known tones and measures what xemu played, with a
+  build of its own (`cmake -B build/ogxbox-music ... -DLUMEN_OGXBOX_MUSICTEST=ON`).
 
 Built but hardly tried: favorites, settings, Files, Photos. Retail XBEs' own title images haven't been tried (generated
-ones in each format have). Not done: sound, so music is silent, CD audio, the disc drive, temperatures and the dev server.
+ones in each format have). Not done: CD audio, the disc drive, temperatures and the dev server.
 
 ```bash
 git clone --recursive https://github.com/XboxDev/nxdk.git ~/nxdk

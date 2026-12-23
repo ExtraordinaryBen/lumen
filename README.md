@@ -5,7 +5,7 @@ Lua plugins. MIT licensed, built with [xsdk](https://github.com/xenosworks/xsdk)
 [nxdk](https://github.com/XboxDev/nxdk) (the original Xbox), with no Microsoft SDK material.
 
 **Status: 0.5.0, early but running on real Xbox 360s.** The original Xbox build has only run in an emulator (xemu) so far,
-and has no sound or disc drive yet (docs/BUILDING.md, "The original Xbox"). It boots to your favorite games, lists the games in your game
+and has no disc drive yet (docs/BUILDING.md, "The original Xbox"). It boots to your favorite games, lists the games in your game
 folders, extracted or as Games on Demand, arcade and original Xbox packages, as a list or as covers, named from their
 headers and cached in `lumen.db`, and launches them. It plays music, shows photos (JPEG, PNG, GIF, APNG and WebP, animated
 ones too, BMP, TGA), shares games with other consoles running Lumen, serves the console's drives over FTP, and loads Lua

@@ -37,9 +37,10 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
 
 Built with nxdk since 0.5.0 (docs/BUILDING.md, "The original Xbox"), and tried only in xemu. Next, in this order:
 
-1. A run on a console: the memory (64 MB), controllers, video modes, F: and G:, and retail games' own icons.
+1. A run on a console: the memory (64 MB), controllers, video modes, F: and G:, retail games' own icons, and whether music
+   keeps up with the visualizer on (the log says `audio: ran dry` when it doesn't).
 2. What's built but hardly tried there: favorites, settings, Files, Photos.
-3. Sound, then the development server (the sockets it needs are there).
+3. The development server (the sockets it needs are there). Sound is done, in xemu.
 4. The disc drive: games first, then music CDs. Temperatures.
 5. The look at 480p: larger covers for a 4:3 screen, shorter list rows, widescreen, smoothed edges; and a run at 720p.
 

@@ -26,12 +26,18 @@ const size_t lm_drive_count = sizeof lm_drives / sizeof lm_drives[0];
 const char lm_native_suffix[] = ".dll";
 
 /* Opened and closed for each line, so a crash keeps what came before it; each starts with the seconds since the console
- * started, which tells a slow start from a restart. */
+ * started, which tells a slow start from a restart. One thread at a time: a second can't open the file meanwhile, and its
+ * line was lost. */
 void lm_log(const char *format, ...)
 {
+	static volatile LONG busy;
+	while (InterlockedExchange(&busy, 1) != 0)
+		Sleep(1);
 	FILE *f = fopen("D:\\lumen.log", "a");
-	if (!f)
+	if (!f) {
+		InterlockedExchange(&busy, 0);
 		return;
+	}
 	const uint64_t ms = (uint64_t)KeQueryInterruptTime() / 10000u;
 	fprintf(f, "[%u.%03u] ", (unsigned)(ms / 1000), (unsigned)(ms % 1000));
 	va_list args;
@@ -40,6 +46,7 @@ void lm_log(const char *format, ...)
 	va_end(args);
 	fputc('\n', f);
 	fclose(f);
+	InterlockedExchange(&busy, 0);
 }
 
 uint64_t lm_now_ms(void)
@@ -66,6 +73,8 @@ void lm_ogxbox_mount_drives(void)
 
 int lm_launch(const char *path, char *error, size_t error_bytes)
 {
+	/* The controller would go on reading memory that's the title's by then. The player has stopped (lm_music_stop). */
+	lm_audio_close();
 	/* Does not return when it works: the kernel restarts into the title. */
 	XLaunchXBE(path);
 	snprintf(error, error_bytes, "The console would not start %s", path);
@@ -234,10 +243,7 @@ void lm_ogxbox_text_done(const char *text)
 	}
 }
 
-/* Sound and CDs: not yet. */
-int lm_audio_open(void) { return 1; }
-void lm_audio_write(const float *frames, size_t count) { (void)frames; (void)count; }
-void lm_audio_close(void) {}
+/* CDs: not yet. Sound is audio.c's. */
 int lm_cd_read_toc(lm_cd_toc *toc) { (void)toc; return 1; }
 int lm_cd_read(uint32_t sector, uint32_t count, void *out) { (void)sector; (void)count; (void)out; return 1; }
 
