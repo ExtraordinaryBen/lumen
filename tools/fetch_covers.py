@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fetches covers for Lumen's games from XboxUnity's community covers, as archived on archive.org in November 2023
-(ITEM below), into a covers folder as <title ID>.jpg or .png, which Lumen looks for (docs/UI.md, "Covers"). Run on a
+(ITEM below), or for a title those have none for from the pack in github.com/fuwamocoanon/xbox360-nxe-boxart (PACK;
+more titles, but 219x300), into a covers folder as <title ID>.jpg or .png, which Lumen looks for (docs/UI.md, "Covers"). Run on a
 PC, then copy the folder to the console beside lumen.xex. Only the standard library.
 
   fetch_covers.py <covers folder> --db <lumen.db> [<title ID> ...] [--force]
@@ -18,6 +19,9 @@ import urllib.error
 import urllib.request
 
 ITEM = "https://archive.org/download/xboxunity-covers-fulldump_202311/xboxunity-covers-fulldump"
+# At one commit, so what's there can't change.
+PACK = ("https://raw.githubusercontent.com/fuwamocoanon/xbox360-nxe-boxart/"
+        "d66f3251189a768116e72b55324f13242c02de02/packs/OGArt")
 USER_AGENT = "Lumen fetch_covers.py"
 # Between requests, to be gentle with archive.org.
 PAUSE_S = 0.25
@@ -58,6 +62,31 @@ def extension(data):
     return None
 
 
+def from_archive(title_id):
+    """The title's best cover in the archive and what to call it, or None and why."""
+    listing = fetch(f"{ITEM}/{title_id}.json")
+    time.sleep(PAUSE_S)
+    covers = json.loads(listing) if listing else []
+    if not covers:
+        return None, "no covers"
+    cover_id = best_cover(covers)
+    data = fetch(f"{ITEM}/{title_id}/{cover_id}/front.png")
+    time.sleep(PAUSE_S)
+    if not data or not extension(data):
+        return None, f"cover {cover_id} isn't there or isn't an image"
+    return data, f"{covers[0].get('name', '')}, cover {cover_id}"
+
+
+def from_pack(title_id):
+    """The title's cover in the pack, or None: 360 games and original Xbox games are in folders of their own."""
+    for path in (f"x360/{title_id[:4]}/{title_id}.jpg", f"xdb/{title_id}.jpg"):
+        data = fetch(f"{PACK}/{path}")
+        time.sleep(PAUSE_S)
+        if data and extension(data):
+            return data
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("covers")
@@ -84,26 +113,20 @@ def main():
             print(f"{title_id}: has {have[0]}")
             kept += 1
             continue
-        listing = fetch(f"{ITEM}/{title_id}.json")
-        time.sleep(PAUSE_S)
-        covers = json.loads(listing) if listing else []
-        if not covers:
-            print(f"{title_id}: no covers")
-            missing += 1
-            continue
-        cover_id = best_cover(covers)
-        data = fetch(f"{ITEM}/{title_id}/{cover_id}/front.png")
-        time.sleep(PAUSE_S)
-        ext = extension(data) if data else None
-        if ext is None:
-            print(f"{title_id}: cover {cover_id} isn't there or isn't an image")
-            missing += 1
-            continue
+        data, what = from_archive(title_id)
+        if data is None:
+            data = from_pack(title_id)
+            if data is None:
+                print(f"{title_id}: {what}")
+                missing += 1
+                continue
+            what = "from the pack"
+        ext = extension(data)
         for old in have:
             os.remove(os.path.join(args.covers, old))
         with open(os.path.join(args.covers, f"{title_id}{ext}"), "wb") as out:
             out.write(data)
-        print(f"{title_id}: {covers[0].get('name', '')}, cover {cover_id} ({len(data) // 1024} KB)")
+        print(f"{title_id}: {what} ({len(data) // 1024} KB)")
         fetched += 1
     print(f"{fetched} fetched, {kept} already there, {missing} without one")
 

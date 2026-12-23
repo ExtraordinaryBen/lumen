@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. docs/ROADMAP.md has what's planned; the commit messages have the rest.
 
+## Unreleased
+- Covers: a game XboxUnity's archive has no cover for gets one from a cover pack on GitHub, which has 559 more original
+  Xbox titles and 581 more Xbox 360 ones. `tools/fetch_covers.py` does the same.
+- docs/UI.md: how to put covers on a console that's never online.
+
 ## 0.5.0: the original Xbox
 - Lumen builds for the original Xbox with nxdk, as `default.xbe` (docs/BUILDING.md, "The original Xbox"). Experimental: it
   has run in xemu, not yet on a console. Working there: the games (folders with a `default.xbe`, named from it) as a list

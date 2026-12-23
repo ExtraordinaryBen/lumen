@@ -42,7 +42,6 @@ Built with nxdk since 0.5.0 (docs/BUILDING.md, "The original Xbox"), and tried o
 3. Sound, then the development server (the sockets it needs are there).
 4. The disc drive: games first, then music CDs. Temperatures.
 5. The look at 480p: larger covers for a 4:3 screen, shorter list rows, widescreen, smoothed edges; and a run at 720p.
-6. A cover source with more original Xbox games: XboxUnity's archive had 32 of 60 picked at random.
 
 Known: the log once gave a frame time of 4294942142 ms, so a clock there may step back.
 

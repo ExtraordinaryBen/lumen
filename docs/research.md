@@ -50,7 +50,8 @@ textures suit the NV2A, which samples DXT1, and save the memory there's little o
    atlases have to fit; plausible, but Lumen's use on the 360 should be measured first. 128 MB consoles have room.
 4. **The screen:** the layout is designed at 1280x720. RmlUi's dp scaling covers 640x480, but 4:3 probably wants a
    layout of its own.
-5. **Covers:** XboxUnity's archive is the 360's; original Xbox covers need researching.
+5. **Covers:** XboxUnity's archive has about half the original Xbox games; the pack in github.com/fuwamocoanon/xbox360-nxe-boxart
+   fills in the rest (docs/UI.md, "Covers").
 
 ### An order, if we go ahead
 

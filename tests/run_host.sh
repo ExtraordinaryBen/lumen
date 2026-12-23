@@ -881,6 +881,22 @@ end)' real:1500
 	# (200, 30, 30) as DXT1 keeps it, in 5, 6 and 5 bits.
 	check "and the cover shows on the games' covers" bash -c "grep -qE '^pixel 640,326 = FFC[0-9A-F]1[0-9A-F][12][0-9A-F]' '$WORK/out'"
 
+	# With a pack named too: what the copy hasn't comes from the pack, what it has still comes from it.
+	rm -f "$PKG/covers/58410001.png"
+	printf '%s\n' "$H/dump/" "$H/pack/" >"$PKG/plugins/covers/source.txt"
+	runpkg start pick:Games pick:"Fetch covers" real:3000 screen
+	check "a cover both have is the copy's" has "[covers] 58410001 Alpha Demand fetched cover 76"
+	check "an original Xbox game the copy has none for gets the pack's" bash -c "grep -qF '[covers] 4C410099 Original Box fetched from the pack' '$WORK/out' && test -s '$PKG/covers/4C410099.png'"
+	check "a 360 game whose cover in the copy isn't an image gets the pack's" bash -c "grep -qF '[covers] 584111F0 Café Arcade fetched from the pack' '$WORK/out' && test -s '$PKG/covers/584111F0.png'"
+	check "a title neither has is said so" bash -c "grep -qF '[covers] 4D5309F0 Two Discs not fetched no covers' '$WORK/out' && grep -qF 'Done: 3 fetched, 1 without one' '$WORK/out'"
+	# A copy that doesn't answer (nothing listens on port 1).
+	rm -f "$PKG/covers/58410001.png"
+	printf '%s\n' "http://127.0.0.1:1/dump" "$H/pack" >"$PKG/plugins/covers/source.txt"
+	runpkg real:8000
+	check "by itself, a copy that doesn't answer is waited for" bash -c "grep -qF '[covers] 58410001 Alpha Demand not fetched' '$WORK/out' && ! test -e '$PKG/covers/58410001.png'"
+	runpkg start pick:Games pick:"Fetch covers" real:3000 screen
+	check "asked for, the pack's is taken" has "[covers] 58410001 Alpha Demand fetched from the pack"
+
 	# Fetched by themselves (the "Covers and names online" setting, Yes unless lumen.ini says no): plugins/covers names a
 	# title nothing else names, an encrypted .xex's, and fetches its cover; a title the copy has nothing for is left a
 	# while before it's asked about again.
@@ -900,7 +916,11 @@ end)' real:1500
 	runauto real:7000
 	check "and isn't asked about again on the next start" lacks "4C410099"
 	check "nor is a title it's named and found a cover for" lacks "415607E1"
+	printf '%s\n' "$H/dump/" "$H/pack/" >"$AUTO/plugins/covers/source.txt"
+	runauto real:7000
+	check "until there's another source to ask" has "[covers] 4C410099 empty fetched from the pack"
 	rm -rf "$AUTO/covers" "$AUTO/lumen.db"
+	echo "$H/dump/" >"$AUTO/plugins/covers/source.txt"
 	printf 'online = no\n' >"$AUTO/lumen.ini"
 	runauto real:7000 screen
 	check "with the setting No, nothing's fetched" bash -c "! grep -qF '[covers]' '$WORK/out' && ! test -e '$AUTO/covers/415607E1.png' && grep -qE '^\|  locked' '$WORK/out'"

@@ -7,7 +7,8 @@ Paths: /hello (a body and an X-Test header), /echo (the method, the X-Thing head
 (404), /redirect (302 to /hello), /big (64 KB), /slow (answers after 5 s), /file (a small binary file); /dump/, laid
 out as the archive of XboxUnity's covers is, for plugins/covers: 58410001 has two covers, the official one 76 a PNG;
 4C410099 has none; 584111F0's one cover isn't an image; 415607E1's listing names it "Locked Away"; any other title
-isn't there. /mb/ws/2/discid/<disc ID>, as MusicBrainz answers for a disc, for plugins/cdinfo: any disc is "Test Album"
+isn't there. /pack/, laid out as the cover pack on GitHub is: 4C410099 among the original Xbox games, 584111F0 and
+58410001 among the 360's. /mb/ws/2/discid/<disc ID>, as MusicBrainz answers for a disc, for plugins/cdinfo: any disc is "Test Album"
 by "Test Band & Friends", two tracks, its release with no cover of its own but its release group's, at
 /caa/release-group/rg-1/front-500, a redirect to a green PNG; /mb/agent, the User-Agent the last lookup came with."""
 import http.server
@@ -61,6 +62,9 @@ DUMP = {
     "/dump/584111F0/5/front.png": b"<html>not an image</html>",
     "/dump/415607E1.json": listing("415607E1", [(3, "true", '"5"', "2012-01-01 00:00:00")], "Locked Away"),
     "/dump/415607E1/3/front.png": png(5, 7, (30, 200, 30)),
+    "/pack/xdb/4C410099.jpg": png(5, 7, (30, 30, 200)),
+    "/pack/x360/5841/584111F0.jpg": png(5, 7, (30, 30, 200)),
+    "/pack/x360/5841/58410001.jpg": png(5, 7, (30, 30, 200)),
     "/caa/img/rg-1.png": png(5, 5, (0, 200, 0)),
 }
 

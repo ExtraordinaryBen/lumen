@@ -207,16 +207,52 @@ thread for textures whose images are gone and removes them (`ui: <folder>: <n> c
 keeping those whose folder isn't there either, as on a USB drive not plugged in; damaged ones are removed too. An
 older Lumen's `covers.db` is removed. Without the folder, covers are decoded as they're shown.
 
-`tools/fetch_covers.py` fills `covers/` on a PC from XboxUnity's community covers, as archived on archive.org in
-2023, taking the title IDs from a `lumen.db` (copied off the console after Lumen has run there) or the command line:
+Covers come from two places, asked in this order:
+
+1. XboxUnity's community covers, as archived on archive.org in 2023: 440x600, for about 4,900 titles, some 700 of them
+   original Xbox games.
+2. For a title those have none for, the pack in
+   [xbox360-nxe-boxart](https://github.com/fuwamocoanon/xbox360-nxe-boxart), at one fixed commit: 219x300, for about
+   6,050 titles, 1,253 of them original Xbox games.
+
+On the console the bundled covers plugin fetches them, through `lumen.http`: by itself, unless Covers and names online
+is No, and with "Fetch covers" in Menu > Games, whose page shows what came; leave Games and open it again to see them.
+Titles with a cover already are left alone. When archive.org doesn't answer, the plugin by itself tries again another
+time, while Fetch covers takes the pack's. A `source.txt` in the plugin's folder can name other copies laid out the same
+way: the archive's on its first line and the pack's on its second. With only a first line, no pack is asked.
+
+### Covers without the internet
+
+A cover on the console needs no network, so a console that's never online can have its covers copied over, by FTP or
+on a USB drive, into the `covers` folder beside `lumen.xex` (`default.xbe` on the original Xbox). Make the folder if it
+isn't there. Either way below, scan for games (Menu > Games) or restart Lumen afterwards.
+
+**For the games you have** (the sharper covers, and little to copy): `tools/fetch_covers.py` fills `covers/` on a PC
+with internet from the same two places, taking the title IDs from a `lumen.db` (copied off the console after Lumen has run there) or the command line:
 
 ```bash
 python3 tools/fetch_covers.py covers --db lumen.db
 ```
 
-It saves each as `covers/<title ID>.jpg`, skipping titles that already have one. On the console, the bundled covers
-plugin does the same: "Fetch covers" in Menu > Games, through `lumen.http`. A `source.txt` in its folder can name
-another copy laid out the same way. The covers page shows what it fetched; leave Games and open it again to see them.
+It saves each as `covers/<title ID>.jpg`, skipping titles that already have one.
+
+**For every game**: the pack, once downloaded. On its GitHub page choose Code > Download ZIP (about 150 MB), and unpack
+it. Lumen looks for the files in `covers` itself, not in folders inside it:
+
+- Original Xbox games: copy the files in `packs/OGArt/xdb` (1,253, 33 MB) into `covers`.
+- Xbox 360 games: the files are in folders by the title ID's first four digits, so gather them first. On Linux or macOS,
+  in the unpacked folder:
+
+  ```bash
+  mkdir -p covers
+  find packs/OGArt/x360 -name '*.jpg' -not -path '*/5855/*' -exec cp {} covers/ \;
+  ```
+
+  That leaves out folder `5855`, 2,325 Xbox Live Indie Games. The consoles' hard disks (FATX) hold at most 4,096 files
+  in a folder, and all of the pack is over 6,000; without the indie games, both kinds together fit.
+
+A title with a cover isn't fetched again, so games covered by the pack keep its smaller covers even once the console
+is online: delete a file from `covers` to have it fetched.
 
 ## On a PC
 

@@ -78,8 +78,11 @@ your own risk: see LICENSE.
 
 ## Cover art
 
-The bundled covers plugin and `tools/fetch_covers.py` fetch XboxUnity's community covers, from their archive.org
-mirror, into `covers/`. None of that art is in Lumen itself.
+The bundled covers plugin and `tools/fetch_covers.py` fetch covers into `covers/`: XboxUnity's community covers, from
+their archive.org mirror, then, for games those lack, the pack in
+[xbox360-nxe-boxart](https://github.com/fuwamocoanon/xbox360-nxe-boxart). A console that's never online can have them
+copied over: docs/UI.md, "Covers without the internet". None of that art is in Lumen itself; it belongs to the games'
+publishers.
 
 ## Contributing
 
