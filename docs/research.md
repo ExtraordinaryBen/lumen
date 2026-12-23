@@ -62,6 +62,9 @@ textures suit the NV2A, which samples DXT1, and save the memory there's little o
 4. **Networking:** LuaSocket and curl with mbedtls over lwIP.
 5. **The original Xbox's own:** the `.xbe` library, the disc drive, temperatures over SMBus, `XLaunchXBE`.
 
+**Since then:** built, for 0.5.0. nxdk at `112f0f4` marks its HAL and pbkit MIT and `lib/usb` Apache-2.0 and MIT, with no GPL notice left in
+them, so what follows was about the older nxdk; a released build still has to carry the notices of the nxdk libraries it links.
+
 Settle the licence before step 2: linking nxdk's GPL HAL and USB code makes a distributed original Xbox build GPL as a
 whole, where Lumen is MIT. The 360 build isn't affected.
 

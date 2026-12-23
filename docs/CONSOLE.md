@@ -68,7 +68,7 @@ anyone on the LAN with the token can replace Lumen: remove `dev.txt` when you're
 Lumen writes `lumen.log` beside `lumen.xex`. Send it back after a run, and `lumen.db` too if the library looks wrong.
 Each step below gives what the log or the screen should show. Run 1 to 10 on the first start, then 11 and 12.
 
-1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.4.7 on xbox360, from game:\`,
+1. **It starts.** The log has, in this order, `display 1280x720`, `lumen 0.5.0 on xbox360, from game:\`,
    `lua: Lua 5.4.7 ready`, the two `rml: font ui/fonts/LatoLatin-...` lines and `ui: RmlUi 6.3, 1280x720`.
    From the second start on, the games come from `lumen.db` at once (`library: <n> games from lumen.db`), and with Scan
    for games at start on, or the game folders changed, are scanned again in the background

@@ -94,15 +94,23 @@ Lumen also builds for the original Xbox, with [nxdk](https://github.com/XboxDev/
 same core and the same RmlUi page; a game there is a folder with a `default.xbe` under `E:\Games`, `F:\Games` or
 `G:\Games`.
 
-Tried in xemu (and not yet on a console): the games library (name, title ID and title image from each XBE's certificate,
-cached in `lumen.db`), the list, a game's page, moving by buttons, Lua 5.4 and the plugins that need no network, starting
-a game, the network (an address by DHCP, or the one in the console's own network settings), **FTP** (a real client's login,
-the drives' listing, uploads, downloads, resuming, renaming and deleting) and **Game Share** (a second node finds the
-console, lists its games with their names and title IDs, and downloads one from it, verified). **HTTP and HTTPS** (`lumen.http`: GET, POST, a download to a file, a 404, and HTTPS to a public site with the
-certificate chain checked against `cacert.pem` and the clock) and **LuaSocket** (TCP, UDP, `socket.url`) work too. Built but not yet tried
-there: covers, favorites, settings, Files, Music, Photos. The **on-screen keyboard** (`src/ogxbox/osk.cpp`, drawn by a second RmlUi context over the page; its logic in `osk_model.h` is tested on a PC, `ctest -R osk`) types a line by scripted buttons in xemu (`-DLUMEN_OGXBOX_OSKTEST=ON`, run with `DIST=build/ogxbox-osk/dist/Lumen tools/ogxbox/test-xemu.sh`). Not done: the dev server, sound, CD audio, and the
-title images of retail XBEs in XPR format (the BMP ones some tools write, and generated XPR files, are tested; real retail
-XPRs aren't).
+Tried in xemu, and not yet on a console:
+
+- the games (name, title ID and title image from each XBE's certificate, cached in `lumen.db`) as a list and as covers, a
+  game's page, moving by buttons, and starting a game;
+- Lua 5.4 and the plugins, with covers fetched from the internet;
+- the network: an address by DHCP, or the one in the console's own network settings;
+- **FTP**: a real client's login, the drives' listing, uploads, downloads, resuming, renaming and deleting;
+- **Game Share**: a second node finds the console, lists its games with their names and title IDs, and downloads one,
+  verified;
+- **HTTP and HTTPS** (`lumen.http`: GET, POST, a download to a file, a 404, and a public site's certificate chain checked
+  against `cacert.pem` and the clock) and **LuaSocket** (TCP, UDP, `socket.url`);
+- the **on-screen keyboard** (`src/ogxbox/osk.cpp`, drawn by a second RmlUi context over the page), typing a line by scripted
+  buttons (`-DLUMEN_OGXBOX_OSKTEST=ON`, run with `DIST=build/ogxbox-osk/dist/Lumen tools/ogxbox/test-xemu.sh`); its logic,
+  `osk_model.h`, is tested on a PC (`ctest -R osk`).
+
+Built but hardly tried: favorites, settings, Files, Photos. Retail XBEs' own title images haven't been tried (generated
+ones in each format have). Not done: sound, so music is silent, CD audio, the disc drive, temperatures and the dev server.
 
 ```bash
 git clone --recursive https://github.com/XboxDev/nxdk.git ~/nxdk
@@ -113,7 +121,7 @@ cmake --build build/ogxbox                                # build/ogxbox/dist/Lu
 ```
 
 Copy `dist/Lumen` to the console and start `default.xbe`, or install it as the dashboard (`C:\xboxdash.xbe`, the rest of the
-folder beside it). Add `-DLUMEN_OGXBOX_AUTOTEST=ON` for a build that presses a few buttons and saves screenshots.
+folder beside it). Add `-DLUMEN_OGXBOX_AUTOTEST=ON` for a build that presses a few buttons and saves screenshots (not for a console: it starts a game by itself).
 
 **The network.** nxdk's lwIP allows four sockets as shipped, and FTP and Game Share need more, so `port/nxdk/build-nxdk.sh`
 builds nxdk's libraries with the limits in `port/nxdk/lwip_defines.txt` (32 sockets and the pools to match), which Lumen is

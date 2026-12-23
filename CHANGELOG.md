@@ -2,6 +2,17 @@
 
 What changed in each version, newest first. docs/ROADMAP.md has what's planned; the commit messages have the rest.
 
+## 0.5.0: the original Xbox
+- Lumen builds for the original Xbox with nxdk, as `default.xbe` (docs/BUILDING.md, "The original Xbox"). Experimental: it
+  has run in xemu, not yet on a console. Working there: the games (folders with a `default.xbe`, named from it) as a list
+  or as covers, starting them, `lumen.db`, plugins, covers from the internet, HTTP and HTTPS, LuaSocket, FTP, Game Share
+  (tried with a PC), and typing on an on-screen keyboard. Not there yet: sound, the disc drive, temperatures and the
+  development server.
+- A layout for 480p, `ui/480p.rcss`, added after `shell.rcss` on small screens, so themes work there too.
+- A theme, Glass, in `themes/glass`.
+- `lumen.platform` is `"xbox"` on the original Xbox.
+- `lumen_host --size 640x480` draws the page at another size.
+
 ## 0.4.7: a slideshow
 - Photos: Y starts a slideshow from the open picture, a new one every 5 s by default. X changes the interval (3, 5, 10
   or 30 s, kept as `photo_interval` in `lumen.ini`). B stops it. Each picture fades in over the last.

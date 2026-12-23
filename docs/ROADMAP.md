@@ -33,6 +33,19 @@ network (they've only been started from the gameshare plugin's pages there so fa
 
 Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's first frame.
 
+## The original Xbox: 0.5.0
+
+Built with nxdk since 0.5.0 (docs/BUILDING.md, "The original Xbox"), and tried only in xemu. Next, in this order:
+
+1. A run on a console: the memory (64 MB), controllers, video modes, F: and G:, and retail games' own icons.
+2. What's built but hardly tried there: favorites, settings, Files, Photos.
+3. Sound, then the development server (the sockets it needs are there).
+4. The disc drive: games first, then music CDs. Temperatures.
+5. The look at 480p: larger covers for a 4:3 screen, shorter list rows, widescreen, smoothed edges; and a run at 720p.
+6. A cover source with more original Xbox games: XboxUnity's archive had 32 of 60 picked at random.
+
+Known: the log once gave a frame time of 4294942142 ms, so a clock there may step back.
+
 ## Milestones
 
 1. **Shell.** Boots, home menu, game list from folders, launching, Lua 5.4 plugins with pages, menu entries, tasks
@@ -65,7 +78,8 @@ Known on the console: about 0.6 s of XAM's grey screen before xsdk shows Lumen's
      folders, and a full-screen viewer (also from A on a picture in Files) turns each upright by its EXIF orientation,
      with a caption; a slideshow (Y) with a crossfade; `lumen.exif` for plugins. Planned next: the gallery of thumbnails, then zoom.
    - Later: categories of folders, such as emulators, each with folders of its own, as `[<category>]` sections of
-     `lumen.ini`; original Xbox games as folders with a `default.xbe`.
+     `lumen.ini`; original Xbox games as folders with a `default.xbe`
+     on the 360 (the original Xbox build has them).
 4. **Plugin system, part 2.** Native plugins: `.xex` DLLs loaded with `XexLoadImage`, exporting one versioned table of
    C functions, for what Lua can't do fast. More Lua API: games' actions (Y on a game), settings pages,
    images, permissions per plugin.

@@ -1,9 +1,11 @@
 # Lumen
 
-An open-source dashboard for RGH and JTAG Xbox 360 consoles, with Lua plugins. MIT licensed, built with
-[xsdk](https://github.com/xenosworks/xsdk), with no Microsoft SDK material.
+An open-source dashboard for RGH and JTAG Xbox 360 consoles, and, new and experimental, for modded original Xboxes, with
+Lua plugins. MIT licensed, built with [xsdk](https://github.com/xenosworks/xsdk) (the 360) and
+[nxdk](https://github.com/XboxDev/nxdk) (the original Xbox), with no Microsoft SDK material.
 
-**Status: 0.4.7, early but running on real consoles.** It boots to your favorite games, lists the games in your game
+**Status: 0.5.0, early but running on real Xbox 360s.** The original Xbox build has only run in an emulator (xemu) so far,
+and has no sound or disc drive yet (docs/BUILDING.md, "The original Xbox"). It boots to your favorite games, lists the games in your game
 folders, extracted or as Games on Demand, arcade and original Xbox packages, as a list or as covers, named from their
 headers and cached in `lumen.db`, and launches them. It plays music, shows photos (JPEG, PNG, GIF, APNG and WebP, animated
 ones too, BMP, TGA), shares games with other consoles running Lumen, serves the console's drives over FTP, and loads Lua
@@ -24,6 +26,7 @@ Lumen is for homebrew on a console you own. It includes no games, keys or Micros
 | Plugins: writing one, a walkthrough, the API | `src/core/prelude.lua`, `src/core/lm_lua.c`, `lib/` | [docs/PLUGINS.md](docs/PLUGINS.md) |
 | Plugin recipes to copy, and an example plugin | `examples/plugins/` | [docs/PLUGIN_COOKBOOK.md](docs/PLUGIN_COOKBOOK.md) |
 | Console: display, controllers, launching | `src/xbox/` | [docs/CONSOLE.md](docs/CONSOLE.md) |
+| The original Xbox: display, controllers, on-screen keyboard | `src/ogxbox/`, `port/nxdk/` | [docs/BUILDING.md](docs/BUILDING.md) |
 | PC: without a window for tests, in a window for trying it | `src/host/` | [docs/BUILDING.md](docs/BUILDING.md) |
 | Bundled plugins | `plugins/` | [docs/PLUGINS.md](docs/PLUGINS.md) |
 | Music: albums from the music folders, and the player | `src/core/lm_music.c`, `lm_player.c`, `lm_decoder.c` | [docs/MUSIC.md](docs/MUSIC.md) |
@@ -45,6 +48,8 @@ cd build/host/dist/Lumen && ../../lumen_host --base . screen down a screen
 # Console: needs xsdk and its toolchain (docs/BUILDING.md)
 cmake -S . -B build/xbox -G Ninja -DCMAKE_TOOLCHAIN_FILE=$HOME/xsdk/cmake/xsdk.cmake && cmake --build build/xbox
 # then copy build/xbox/dist/Lumen to the console (docs/CONSOLE.md)
+
+# Original Xbox: needs nxdk (docs/BUILDING.md, "The original Xbox")
 ```
 
 ## A plugin
