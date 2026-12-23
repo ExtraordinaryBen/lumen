@@ -22,6 +22,7 @@
 #include <lwip/netdb.h>
 #include <unistd.h>
 #include <stdio.h>
+#include <pdclib/_PDCLIB_glue.h>
 
 /* ---- threads ---- */
 
@@ -81,6 +82,51 @@ static const char *clean(const char *path, char *out, size_t bytes)
 	out[n] = 0;
 	return out;
 }
+
+/* ---- stdio's paths ---- */
+
+/* What pdclib's fopen, freopen, rename and remove call to reach the drives, here instead of its own so that their paths are
+ * cleaned as open's and stat's are: "covers/4D530004.jpg" was found by stat and then refused by fopen. */
+_PDCLIB_fd_t _PDCLIB_open(const char *const original, unsigned int mode)
+{
+	char cleaned[MAX_PATH];
+	DWORD access, disposition;
+	switch (mode & (_PDCLIB_FREAD | _PDCLIB_FWRITE | _PDCLIB_FAPPEND | _PDCLIB_FRW)) {
+	case _PDCLIB_FREAD: access = GENERIC_READ; disposition = OPEN_EXISTING; break;
+	case _PDCLIB_FWRITE: access = GENERIC_WRITE; disposition = CREATE_ALWAYS; break;
+	case _PDCLIB_FAPPEND:
+	case _PDCLIB_FWRITE | _PDCLIB_FAPPEND: access = GENERIC_WRITE; disposition = OPEN_ALWAYS; break;
+	case _PDCLIB_FREAD | _PDCLIB_FRW: access = GENERIC_READ | GENERIC_WRITE; disposition = OPEN_EXISTING; break;
+	case _PDCLIB_FWRITE | _PDCLIB_FRW: access = GENERIC_READ | GENERIC_WRITE; disposition = CREATE_ALWAYS; break;
+	case _PDCLIB_FAPPEND | _PDCLIB_FRW:
+	case _PDCLIB_FWRITE | _PDCLIB_FAPPEND | _PDCLIB_FRW:
+		access = GENERIC_READ | GENERIC_WRITE; disposition = OPEN_ALWAYS; break;
+	default: errno = EINVAL; return _PDCLIB_NOHANDLE;
+	}
+	HANDLE h = CreateFileA(clean(original, cleaned, sizeof cleaned), access, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL,
+		disposition, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (h == INVALID_HANDLE_VALUE) {
+		fail();
+		return _PDCLIB_NOHANDLE;
+	}
+	if (mode & _PDCLIB_FAPPEND) {
+		const LARGE_INTEGER zero = { .QuadPart = 0 };
+		if (!SetFilePointerEx(h, zero, NULL, FILE_END)) {
+			fail();
+			CloseHandle(h);
+			return _PDCLIB_NOHANDLE;
+		}
+	}
+	return h;
+}
+
+int _PDCLIB_rename(const char *from, const char *to)
+{
+	char cleaned_from[MAX_PATH], cleaned_to[MAX_PATH];
+	return MoveFileA(clean(from, cleaned_from, sizeof cleaned_from), clean(to, cleaned_to, sizeof cleaned_to)) ? 0 : fail();
+}
+
+int remove(const char *path) { return unlink(path); }
 
 /* ---- directories ---- */
 
