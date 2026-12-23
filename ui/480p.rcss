@@ -1,0 +1,151 @@
+/* The page on a small screen: 480 lines, the original Xbox's usual picture. The shell adds this after shell.rcss when the
+   screen is under 640 lines (src/ui/shell.cpp), so a theme that replaces shell.rcss keeps it. shell.rcss is laid out for
+   1280x720 and scaled down here through dp (1dp is 0.75 of a pixel at 480 lines); text at that scale is small and falls
+   between sizes, so what's read has whole-pixel sizes of its own below, larger than the scale would make it. */
+
+/* A column: the content takes what the header and footer leave, and the footer stays at the bottom. */
+body {
+	display: flex;
+	flex-direction: column;
+	padding: 26px 40px;
+	font-size: 18px;
+}
+
+#header {
+	flex: 0 0 auto;
+	height: 40px;
+}
+
+#name {
+	font-size: 26px;
+}
+
+#path {
+	margin-left: 16px;
+	font-size: 19px;
+}
+
+#clock {
+	margin-left: 14px;
+	font-size: 22px;
+}
+
+#download {
+	margin-left: 14px;
+	max-width: 190px;
+	font-size: 15px;
+}
+
+#download-bar {
+	width: 48px;
+	height: 6px;
+	margin-right: 8px;
+}
+
+#content {
+	/* From nothing up, not from its own height, or a long list would push the footer off the screen. */
+	flex: 1 1 0px;
+	height: 0px;
+	min-height: 0;
+	margin-top: 12px;
+}
+
+/* The list: nine rows and a half, so it shows that there are more. */
+.row {
+	height: 36px;
+	line-height: 36px;
+	padding: 0 12px;
+}
+
+.detail {
+	max-width: 300px;
+	margin-left: 16px;
+}
+
+/* The covers: room for the first and last to reach the middle. Both sides together must be less than the row's width, or the
+   row grows past the screen and its middle isn't the screen's. */
+#cover-row {
+	padding: 0 224px;
+}
+
+#covers {
+	padding-top: 30px;
+}
+
+/* The covers' cards and caption. */
+.blank {
+	overflow: hidden;
+	font-size: 17px;
+	line-height: 20px;
+}
+
+/* Five lines of a long name fit under the icon. */
+.blank.icon {
+	padding-top: 14px;
+}
+
+.download-percent {
+	font-size: 14px;
+	line-height: 18px;
+}
+
+#cover-title {
+	font-size: 24px;
+}
+
+#cover-count {
+	font-size: 16px;
+}
+
+/* The footer: one line, always. The version is in Menu > System. */
+#footer {
+	flex: 0 0 auto;
+	margin-top: 10px;
+	font-size: 15px;
+}
+
+#hints {
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.button {
+	padding: 0 6px;
+	margin: 0 4px 0 10px;
+	border-radius: 8px;
+}
+
+#version {
+	display: none;
+}
+
+#toasts {
+	right: 40px;
+	bottom: 60px;
+	width: 350px;
+}
+
+.toast {
+	line-height: 23px;
+}
+
+/* The photo viewer's words. */
+#photo-message {
+	font-size: 21px;
+}
+
+#photo-caption {
+	padding: 40px 40px 24px 40px;
+}
+
+#photo-caption .photo-name {
+	font-size: 23px;
+}
+
+#photo-caption .photo-info {
+	font-size: 17px;
+}
+
+#photo-caption .photo-hints {
+	font-size: 15px;
+}

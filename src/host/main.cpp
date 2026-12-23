@@ -1,6 +1,7 @@
 // lumen_host: Lumen's core on a PC without a window, for tests and for writing plugins. It runs a script of button
 // presses and waits against a simulated clock:
-//   lumen_host --base <folder> [--lua <code>] <step>...
+//   lumen_host --base <folder> [--lua <code>] [--size <width>x<height>] <step>...
+// The UI is 1280x720 unless --size says otherwise (640x480 is the original Xbox's usual picture).
 // Steps: up, down, left, right, a, b, x, y, lb, rb, start, back (a press, then a frame); wait:<ms> (frames of 16 ms
 // until that much time has passed); real:<ms> (frames for that long by the PC's clock, a frame each 16 ms of it, for
 // what waits on the network); type:<text> and type-cancel (answer the question Lumen is asking for text, as the
@@ -30,8 +31,8 @@ extern "C" {
 
 namespace {
 
-constexpr int WIDTH = 1280;
-constexpr int HEIGHT = 720;
+int screen_width = 1280;
+int screen_height = 720;
 constexpr uint64_t FRAME_MS = 16;
 constexpr uint32_t BACKGROUND = 0xFF0E1420;
 
@@ -39,7 +40,7 @@ lm_app app;
 
 // The UI, when the script wants to see it.
 struct Ui {
-	lumen::RenderSoft render{ WIDTH, HEIGHT };
+	lumen::RenderSoft render{ screen_width, screen_height };
 	lumen::Shell shell;
 	bool drawn = false;
 
@@ -125,7 +126,13 @@ int main(int argc, char** argv)
 			base = argv[++first_step];
 		else if (strcmp(argv[first_step], "--lua") == 0 && first_step + 1 < argc)
 			code = argv[++first_step];
-		else
+		else if (strcmp(argv[first_step], "--size") == 0 && first_step + 1 < argc) {
+			if (sscanf(argv[++first_step], "%dx%d", &screen_width, &screen_height) != 2 || screen_width < 64 || screen_height < 64 ||
+				screen_width > 4096 || screen_height > 4096) {
+				fprintf(stderr, "lumen_host: bad --size %s\n", argv[first_step]);
+				return 2;
+			}
+		} else
 			break;
 	}
 	// Absolute, as the console's game:\ is, so the UI can tell game folders from its own files.
@@ -140,7 +147,7 @@ int main(int argc, char** argv)
 	for (int i = first_step; i < argc; i++) {
 		if (strncmp(argv[i], "shot:", 5) == 0 || strncmp(argv[i], "pixel:", 6) == 0) {
 			ui = std::make_unique<Ui>();
-			if (!ui->shell.Init(ui->render, WIDTH, HEIGHT, app)) {
+			if (!ui->shell.Init(ui->render, screen_width, screen_height, app)) {
 				fprintf(stderr, "lumen_host: the UI didn't start\n");
 				ui->shell.Shutdown();
 				ui.reset();
@@ -204,7 +211,7 @@ int main(int argc, char** argv)
 			}
 		} else if (strncmp(step, "pixel:", 6) == 0) {
 			int x = -1, y = -1;
-			if (sscanf(step + 6, "%d,%d", &x, &y) != 2 || x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT) {
+			if (sscanf(step + 6, "%d,%d", &x, &y) != 2 || x < 0 || y < 0 || x >= screen_width || y >= screen_height) {
 				fprintf(stderr, "lumen_host: bad step %s\n", step);
 				status = 2;
 				break;

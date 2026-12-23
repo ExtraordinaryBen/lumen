@@ -220,6 +220,9 @@ Everything after the palette is free to change, within what the renderers draw a
 - **The screen is 1280x720** on the console and in `lumen_sdl`'s window, which scales it, and `dp` is a pixel at
   that size. `body`'s padding (36dp top and bottom, 64dp at the sides) keeps everything inside a TV's title-safe
   area: keep text inside it.
+- **On the original Xbox it's usually 640x480**, where `dp` is 0.75 of a pixel and `ui/480p.rcss` is added after your
+  `shell.rcss`: the sizes of text, rows and the footer there are its own, in pixels, and its rules win over yours.
+  See it on a PC with `lumen_host --base <folder> --size 640x480 wait:300 shot:480p.png`.
 - **Read from a sofa.** Text under 18dp is hard to read on a TV, and thin text on a busy cover harder still.
 - **What's drawn:** solid colours, gradients (`decorator: linear-gradient`, `radial-gradient`, `conic-gradient` and
   their repeating forms, up to 8 colour stops, `var()` colours included), borders, rounded corners, images,

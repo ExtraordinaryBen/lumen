@@ -356,12 +356,6 @@ add_custom_target(dist ALL
 		${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md ${CMAKE_SOURCE_DIR}/third_party/cacert/cacert.pem ${DIST}/
 	VERBATIM)
 add_dependencies(dist ${MAIN_TARGET})
-if(NXDK)
-	# The original Xbox's page also fits a 4:3 screen (port/nxdk/ogxbox.rcss).
-	add_custom_command(TARGET dist POST_BUILD
-		COMMAND sh -c "cat '${CMAKE_SOURCE_DIR}/ui/shell.rcss' '${CMAKE_SOURCE_DIR}/port/nxdk/ogxbox.rcss' > '${DIST}/ui/shell.rcss'"
-		VERBATIM)
-endif()
 if(MAIN_BINARY)
 	add_custom_command(TARGET dist POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy ${MAIN_BINARY} ${DIST}/

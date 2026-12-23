@@ -22,6 +22,7 @@ RmlUi at all.
 | Part | Where |
 | --- | --- |
 | The page and its look | `ui/shell.rml`, `ui/shell.rcss`, `ui/fonts/`, `ui/images/` |
+| The page at 480 lines (the original Xbox) | `ui/480p.rcss`, added after `shell.rcss` on a screen under 640 lines |
 | The shell: the core's pages on the page | `src/ui/shell.cpp` |
 | Font engine on stb_truetype (instead of FreeType) | `src/ui/ui_font.cpp` |
 | Files from Lumen's folder, RmlUi's log, image decoding (stb_image) | `src/ui/ui_system.cpp` |

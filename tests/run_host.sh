@@ -230,6 +230,16 @@ check "a screenshot is written" test -s "$WORK/home.png"
 check "no RmlUi errors" lacks "rml: error"
 check "no RmlUi warnings" lacks "rml: warning"
 check "the UI leaves nothing behind" has "left over: 0 geometries, 0 textures"
+# At 640x480, the original Xbox's screen: ui/480p.rcss's layout, with its footer on one line at the bottom, a page longer
+# than the screen included (System is): the A button's green, the last hint's button, and nothing on a line below.
+run --size 640x480 wait:300 pixel:44,446 pixel:486,446 pixel:44,462 shot:"$WORK/480p.png"
+check "the UI starts at 640x480" has "ui: RmlUi 6.3, 640x480"
+check "480p: the footer is at the bottom" has "pixel 44,446 = FF5CC25C"
+check "480p: its last button is on the same line" has "pixel 486,446 = FFC3CEDB"
+check "480p: and nothing wraps below" has "pixel 44,462 = FF0E1420"
+check "480p: its stylesheet loads, without RmlUi errors or warnings" bash -c "! grep -qE '480p.rcss|rml: (error|warning)' '$WORK/out'"
+run --size 640x480 start pick:System wait:300 pixel:44,446
+check "480p: a long list leaves the footer where it is" has "pixel 44,446 = FF5CC25C"
 # Covers, set in lumen.ini for these runs.
 printf 'games_view = covers\n' >"$WORK/base/lumen.ini"
 run real:800 pixel:640,326 start wait:300 shot:"$WORK/back.png"
@@ -237,6 +247,8 @@ check "the first time, a cover is made in the background" has "ui: alpha: making
 check "it's logged with how long each part took" bash -c "grep -E 'ui: cover .*alpha/cover.png: made from 80x80 in' '$WORK/out' | grep -q 'decode'"
 check "then the cover is drawn in the middle of the row" bash -c "grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"
 check "covers are released once another page is on top" has "left over: 0 geometries, 0 textures"
+run --size 640x480 real:800 pixel:243,235 pixel:250,235 pixel:390,235 pixel:399,235
+check "480p: the first cover is in the middle of the screen too, its edges as far from each side" bash -c "grep -qx 'pixel 243,235 = FF0E1420' '$WORK/out' && grep -qx 'pixel 399,235 = FF0E1420' '$WORK/out' && ! grep -qE '^pixel (250|390),235 = FF0E1420' '$WORK/out' && [ \$(grep -c '^pixel' '$WORK/out') -eq 4 ]"
 check "the covers are kept in cache/covers" bash -c "ls '$WORK/base/cache/covers/'*.lmc >/dev/null"
 run wait:100 pixel:640,326
 check "the next start draws them from cache/covers at once" bash -c "grep -qF 'ui: alpha: lumen:cover/' '$WORK/out' && grep -qE '^pixel 640,326 = FF[CDEF]' '$WORK/out'"

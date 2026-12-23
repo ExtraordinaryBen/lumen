@@ -1345,15 +1345,23 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 	Rml::Factory::RegisterElementInstancer("logo", &logo_instancer);
 	Visualizer::app = &app;
 	s.context = Rml::CreateContext("main", Rml::Vector2i(width, height));
-#ifdef LUMEN_OGXBOX
-	// The page is laid out in dp, designed at 1280x720; a 480p screen shows the same proportions smaller.
-	if (s.context)
-		s.context->SetDensityIndependentPixelRatio(height >= 640 ? 1.0f : (float)height / 640.0f);
-#endif
+	// The page is laid out in dp, designed at 1280x720; a 480p screen (the original Xbox's) shows it smaller, with
+	// ui/480p.rcss's sizes for what's read.
+	const bool small = height < 640;
+	if (s.context && small)
+		s.context->SetDensityIndependentPixelRatio((float)height / 640.0f);
 	s.document = s.context ? s.context->LoadDocument("ui/shell.rml") : nullptr;
 	if (!s.document) {
 		lm_log("ui: ui/shell.rml didn't load");
 		return false;
+	}
+	if (small) {
+		const auto sheet = Rml::Factory::InstanceStyleSheetFile("ui/480p.rcss");
+		const Rml::StyleSheetContainer* page = s.document->GetStyleSheetContainer();
+		if (sheet && page)
+			s.document->SetStyleSheetContainer(page->CombineStyleSheetContainer(*sheet));
+		else
+			lm_log("ui: ui/480p.rcss didn't load, so the page is laid out for a larger screen");
 	}
 	s.document->UpdateDocument();
 	s.ReadPalette();

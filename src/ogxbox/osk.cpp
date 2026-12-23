@@ -23,14 +23,14 @@ const char* const PAGE = R"(<rml><head><style>
 body { width: 100%; height: 100%; font-family: LatoLatin; font-size: 20dp; color: #dfe6ee; }
 #scrim { width: 100%; height: 100%; background-color: #0a0f18e6; display: flex; align-items: center; justify-content: center; }
 #panel { width: 640dp; padding: 18dp 20dp; background-color: #172133; border-radius: 14dp; border: 2dp #263347; }
-#title { font-size: 22dp; color: #a9b6c6; margin-bottom: 8dp; }
+#title { font-size: 24dp; color: #a9b6c6; margin-bottom: 8dp; }
 #field { height: 46dp; line-height: 46dp; padding: 0 14dp; margin-bottom: 12dp; background-color: #0e1420; border-radius: 8dp; font-size: 24dp; white-space: pre; overflow: hidden; }
 .caret { color: #4fc3b0; }
 .row { display: flex; margin-bottom: 6dp; }
 .key { width: 54dp; height: 44dp; line-height: 44dp; margin-right: 6dp; text-align: center; background-color: #263347; border-radius: 8dp; }
 .act { width: 114dp; height: 44dp; line-height: 44dp; margin-right: 6dp; text-align: center; background-color: #1f2c42; border-radius: 8dp; color: #a9b6c6; }
 .sel { background-color: #4fc3b0; color: #0e1420; }
-#hint { margin-top: 8dp; font-size: 16dp; color: #6f7d8f; }
+#hint { margin-top: 8dp; font-size: 20dp; white-space: nowrap; color: #6f7d8f; }
 </style></head><body><div id="scrim"><div id="panel">
 <div id="title"></div><div id="field"></div><div id="keys"></div>
 <div id="hint">A type   B delete   X space   Y keys   LB RB cursor   START done   BACK cancel</div>

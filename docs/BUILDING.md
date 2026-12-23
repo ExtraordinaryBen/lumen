@@ -141,7 +141,8 @@ and the `<math.h>` functions pdclib leaves as `assert(0)` (`libc_shims.cpp`), an
 (`third_party/printf`, as pdclib's prints nothing for `%f`). The link takes them before pdclib's (`-force:multiple`).
 `lm_posix.h` is force-included because nxdk's own empty `unistd.h` is found first. `src/ogxbox/` is the platform (what
 `lm_platform.h` asks for), the NV2A renderer (`render_pbkit.cpp`, shaders `vs.vs.cg` and `ps.ps.cg`) and the entry point;
-`net_stubs.c` stands in for the network modules until lwIP is wired in.
+`net_stubs.c` stands in for what isn't there yet, the dev server and CD audio. At 480p the page has a layout of its own, `ui/480p.rcss`
+(docs/UI.md).
 
 **Trying the network in xemu:** `tools/ogxbox/test-net.sh ftp` and `test-net.sh gameshare` boot Lumen with xemu's NAT
 networking (a build without the self-test: `cmake -B build/ogxbox-net ... -DLUMEN_OGXBOX_AUTOTEST=OFF`), forward ports to the
