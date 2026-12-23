@@ -13,12 +13,12 @@ add() { # folder title id format [cover]
     return 0
 }
 add Halo "Halo: Combat Evolved" 4D530004 dxt1
-add NinjaGaiden "Ninja Gaiden Black" 54510009 argb
-add JSRF "Jet Set Radio Future" 53450013 dxt5
-add PGR2 "Project Gotham Racing 2" 4D53004A rgb565
-add Orta "Panzer Dragoon Orta" 53450016 bmp
-add Fable "Fable" 4D530064 dxt1
-add Otogi2 "Otogi 2" 4D53006A none
+add NinjaGaiden "Ninja Gaiden Black" 5443000D argb
+add JSRF "Jet Set Radio Future" 5345000A dxt5
+add PGR2 "Project Gotham Racing 2" 4D53004B rgb565
+add Orta "Panzer Dragoon Orta" 53450007 bmp
+add Fable "Fable" 4D53000D dxt1
+add Otogi2 "Otogi 2" 46530004 none
 add NoName "" 4D530070 argb
 [ -n "$2" ] && { mkdir -p "$OUT/LaunchTest"; cp "$2" "$OUT/LaunchTest/default.xbe"; }
 ls "$OUT"
