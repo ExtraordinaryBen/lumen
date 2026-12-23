@@ -356,6 +356,18 @@ add_custom_target(dist ALL
 		${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md ${CMAKE_SOURCE_DIR}/third_party/cacert/cacert.pem ${DIST}/
 	VERBATIM)
 add_dependencies(dist ${MAIN_TARGET})
+if(NXDK)
+	# The notices of what nxdk links into default.xbe.
+	add_custom_command(TARGET dist POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${DIST}/licenses
+		COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/port/nxdk/NOTICES.txt ${NXDK_DIR}/LICENSES/MIT.txt
+			${NXDK_DIR}/LICENSES/Apache-2.0.txt ${NXDK_DIR}/LICENSES/CC0-1.0.txt ${NXDK_DIR}/LICENSES/NCSA.txt ${DIST}/licenses/
+		COMMAND ${CMAKE_COMMAND} -E copy ${NXDK_DIR}/lib/net/lwip/COPYING ${DIST}/licenses/lwIP.txt
+		COMMAND ${CMAKE_COMMAND} -E copy ${NXDK_DIR}/lib/sdl/SDL2/COPYING.txt ${DIST}/licenses/SDL2.txt
+		COMMAND ${CMAKE_COMMAND} -E copy ${NXDK_DIR}/lib/libcxx/LICENSE.TXT ${DIST}/licenses/libcxx.txt
+		COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/third_party/printf/LICENSE ${DIST}/licenses/printf.txt
+		VERBATIM)
+endif()
 if(MAIN_BINARY)
 	add_custom_command(TARGET dist POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E copy ${MAIN_BINARY} ${DIST}/

@@ -1,0 +1,91 @@
+name: consoles
+# Builds both consoles' Lumen, and keeps each dist/Lumen folder as a download on the run's page. Builds only: nothing here
+# runs them. The steps are tools/ci/'s, which run the same way in a container on a PC (docs/BUILDING.md).
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  # Mondays and Thursdays: GitHub deletes a cache no run has used for 7 days, and the 360's GCC takes most of an hour to
+  # build again. Runs on the default branch, whose caches every branch and tag can use.
+  schedule:
+    - cron: '23 9 * * 1,4'
+
+permissions:
+  contents: read
+
+env:
+  WORK: /opt/lumen-ci
+
+jobs:
+  xbox360:
+    name: Xbox 360
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: tools/ci/xbox360.sh deps
+      - name: Get the toolchain, if it's kept
+        id: toolchain
+        uses: actions/cache/restore@v6
+        with:
+          path: /opt/lumen-ci/xsdk-gcc
+          key: xsdk-gcc-trixie-${{ hashFiles('tools/ci/xbox360.sh') }}
+      - name: Build the toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: tools/ci/xbox360.sh toolchain
+      # Kept at once, so that a mistake in Lumen doesn't cost another hour.
+      - name: Keep the toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: /opt/lumen-ci/xsdk-gcc
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+      - name: Build Lumen
+        run: tools/ci/xbox360.sh build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lumen-xbox360
+          path: build/ci-xbox360/dist
+          if-no-files-found: error
+
+  ogxbox:
+    name: Original Xbox
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 45
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@v7
+      - name: Install the compilers
+        run: tools/ci/ogxbox.sh deps
+      # Arch's Clang moves on, so the libraries are kept for one version of it only.
+      - name: Note Clang's version
+        id: clang
+        run: echo "version=$(clang -dumpversion)" >> "$GITHUB_OUTPUT"
+      - name: Get nxdk, if it's kept
+        id: nxdk
+        uses: actions/cache/restore@v6
+        with:
+          path: /opt/lumen-ci/nxdk
+          key: nxdk-${{ steps.clang.outputs.version }}-${{ hashFiles('tools/ci/ogxbox.sh', 'port/nxdk/build-nxdk.sh', 'port/nxdk/lwip_defines.txt') }}
+      - name: Build nxdk
+        if: steps.nxdk.outputs.cache-hit != 'true'
+        run: tools/ci/ogxbox.sh nxdk
+      - name: Keep nxdk
+        if: steps.nxdk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: /opt/lumen-ci/nxdk
+          key: ${{ steps.nxdk.outputs.cache-primary-key }}
+      - name: Build Lumen
+        run: tools/ci/ogxbox.sh build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lumen-original-xbox
+          path: build/ci-ogxbox/dist
+          if-no-files-found: error

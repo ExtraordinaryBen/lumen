@@ -164,3 +164,20 @@ games on E:, boots it in xemu, and reads `lumen.log` and the screenshots back ou
 (`~/.local/share/aether-emu/xbox/`), and, on this author's machine, xemu's Vulkan renderer on the real GPU: its OpenGL
 renderer failed an assertion and once hung the GPU. `xemu-where.py` says where a stuck guest is, decoding nxdk assertions and kernel stack traces against `build/ogxbox/lumen.map`.
 
+## Builds on GitHub
+
+`.github/workflows/ci.yml` builds and tests Lumen on a PC. `consoles.yml` builds both consoles' on every push to `main`,
+every `v*` tag and every pull request, or by hand (Actions > consoles > Run workflow), and keeps `lumen-xbox360` and
+`lumen-original-xbox`, each a `Lumen` folder to copy to a console, on the run's page. It only builds: nothing there runs them.
+
+Its steps are `tools/ci/xbox360.sh` (Debian 13) and `tools/ci/ogxbox.sh` (Arch), which name the xsdk and nxdk commits used.
+xsdk's GCC is built from source, which takes most of an hour, then kept in GitHub's cache until the script changes or no run
+has used it for a week; a run every Monday and Thursday keeps it in use. GitHub stops those after 60 days without activity in
+the repository (Actions > consoles > Enable workflow starts them again). A tag can use `main`'s cache but not another tag's, so
+after a change to the script let `main`'s run finish before pushing a tag. To try a script as GitHub runs it:
+
+```bash
+git archive -o /tmp/lumen.tar HEAD
+docker run --rm -v /tmp/lumen.tar:/src.tar:ro archlinux bash -c \
+  'mkdir /lumen && cd /lumen && tar xf /src.tar && for s in deps nxdk build; do tools/ci/ogxbox.sh $s || exit 1; done'
+```

@@ -479,5 +479,5 @@ SOFTWARE.
 Marco Paland's printf as Eyal Rozenberg maintains it (github.com/eyalroz/printf), MIT, with its licence beside it in
 `third_party/printf/LICENSE`. Only the original Xbox build uses it: nxdk's libc prints nothing for `%f`, `%e` and `%g`.
 nxdk itself (MIT, with pbkit, lwIP, PDCLib and SDL2 under their own licences; NVIDIA's Cg compiler is a build tool only and
-isn't shipped) is a build dependency of that port.
+isn't shipped) is linked into that build, whose `licenses/` folder has the notices (port/nxdk/NOTICES.txt).
 
