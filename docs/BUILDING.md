@@ -111,6 +111,10 @@ Tried in xemu, and not yet on a console:
 - **music** from `E:\Music`, `F:\Music` and `G:\Music` (`src/ogxbox/audio.c`): WAV, MP3, FLAC and Ogg Vorbis, a pause, and a
   game started while it plays. `tools/ogxbox/test-music.sh` plays files of known tones and measures what xemu played, with a
   build of its own (`cmake -B build/ogxbox-music ... -DLUMEN_OGXBOX_MUSICTEST=ON`).
+  xemu 0.8.139 is silent on a PC's speakers here: it plays only the APU's sound, and nxdk's goes straight to the AC97
+  output, which it can only write to a WAV file. To listen, make that file a pipe: `mkfifo sound.pipe`,
+  `pacat --format=s16le --rate=48000 --channels=2 < sound.pipe &`, then xemu with
+  `-audio driver=wav,path=sound.pipe,out.frequency=48000`.
 
 Built but hardly tried: favorites, settings, Files, Photos. Retail XBEs' own title images haven't been tried (generated
 ones in each format have). Not done: CD audio, the disc drive, temperatures and the dev server.
