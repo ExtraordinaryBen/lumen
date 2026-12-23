@@ -125,7 +125,8 @@ void lm_games_fill(lm_app *app, lm_page *page)
 	}
 	page->selected = select;
 	if (app->category == LM_CATEGORY_FAVORITES)
-		snprintf(page->empty, sizeof page->empty, "No favorites yet: X on a game adds it. RB shows all games.");
+		snprintf(page->empty, sizeof page->empty, "No favorites yet: X on a game adds it. %s shows all games.",
+			strcmp(lm_platform_name, "xbox") == 0 ? "Black" : "RB");
 	else
 		snprintf(page->empty, sizeof page->empty, "No games found. Menu > Games > Game folders says where Lumen looks.");
 	lm_page_clamp(page);

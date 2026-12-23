@@ -211,6 +211,7 @@ struct Shell::State {
 	int photo_direction = 1;
 	Rml::String photo_caption;
 	Rml::Context* context = nullptr;
+	bool small = false; // a 480p screen, laid out by ui/480p.rcss
 	Rml::ElementDocument* document = nullptr;
 	bool initialised = false;
 
@@ -299,9 +300,13 @@ struct Shell::State {
 		}
 	}
 
+	// What the buttons do on this page, on one line. A 480p screen hasn't the room for all of them on the longest: it goes
+	// without the triggers' on the games and the visualizer's on Now Playing.
 	void ShowHints(const lm_page& page)
 	{
 		Rml::String rml;
+		// The original Xbox's controller has White and Black where the 360's has its bumpers.
+		static const char* const bumpers = strcmp(lm_platform_name, "xbox") == 0 ? "White Black" : "LB RB";
 		auto hint = [&](const char* button, const char* key, const char* what) {
 			rml += Rml::String("<span class=\"button ") + button + (rml.empty() ? " first" : "") + "\">" + key + "</span>" + what;
 		};
@@ -316,7 +321,7 @@ struct Shell::State {
 		}
 		if (page.kind == LM_PAGE_GAMES) {
 			// The favorites and every game at least.
-			hint("bumper", "LB RB", "category");
+			hint("bumper", bumpers, "category");
 			hint("start", "Start", "menu");
 			hint("start", "Back", "music");
 		} else if (page.kind == LM_PAGE_BROWSE) {
@@ -330,9 +335,10 @@ struct Shell::State {
 			hint("y", "Y", "actions");
 		} else if (page.kind == LM_PAGE_PLAYER) {
 			hint("a", "A", "pause");
-			hint("bumper", "LB RB", "track");
+			hint("bumper", bumpers, "track");
 			hint("bumper", "Left Right", "seek");
-			hint("bumper", "Up Down", "visualizer");
+			if (!small)
+				hint("bumper", "Up Down", "visualizer");
 			hint("x", "X", "shuffle");
 			hint("y", "Y", "stop");
 			hint("b", "B", "back");
@@ -341,7 +347,7 @@ struct Shell::State {
 		} else if (page.kind == LM_PAGE_COLOR) {
 			hint("a", "A", "choose");
 			hint("bumper", "Left Right", "change");
-			hint("bumper", "LB RB", "more");
+			hint("bumper", bumpers, "more");
 			hint("b", "B", "done");
 		} else if (page.kind == LM_PAGE_EDITOR) {
 			hint("a", "A", "edit line");
@@ -356,7 +362,7 @@ struct Shell::State {
 		// The triggers, on any list long enough to want them.
 		const bool lists = page.kind == LM_PAGE_GAMES || page.kind == LM_PAGE_LIST || page.kind == LM_PAGE_BROWSE ||
 			page.kind == LM_PAGE_FILES;
-		if (lists && page.count >= LM_FAST_MIN_ITEMS)
+		if (lists && page.count >= LM_FAST_MIN_ITEMS && !(small && page.kind == LM_PAGE_GAMES))
 			hint("bumper", "LT RT", "scroll");
 		SetText("hints", rml);
 	}
@@ -1350,7 +1356,7 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 	s.context = Rml::CreateContext("main", Rml::Vector2i(width, height));
 	// The page is laid out in dp, designed at 1280x720; a 480p screen (the original Xbox's) shows it smaller, with
 	// ui/480p.rcss's sizes for what's read.
-	const bool small = height < 640;
+	const bool small = s.small = height < 640;
 	if (s.context && small)
 		s.context->SetDensityIndependentPixelRatio((float)height / 640.0f);
 	s.document = s.context ? s.context->LoadDocument("ui/shell.rml") : nullptr;

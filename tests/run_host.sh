@@ -233,14 +233,20 @@ check "no RmlUi warnings" lacks "rml: warning"
 check "the UI leaves nothing behind" has "left over: 0 geometries, 0 textures"
 # At 640x480, the original Xbox's screen: ui/480p.rcss's layout, with its footer on one line at the bottom, a page longer
 # than the screen included (System is): the A button's green, the last hint's button, and nothing on a line below.
-run --size 640x480 wait:300 pixel:44,446 pixel:486,446 pixel:44,462 shot:"$WORK/480p.png"
+run --size 640x480 wait:300 pixel:44,446 pixel:463,446 pixel:44,462 shot:"$WORK/480p.png"
 check "the UI starts at 640x480" has "ui: RmlUi 6.3, 640x480"
 check "480p: the footer is at the bottom" has "pixel 44,446 = FF5CC25C"
-check "480p: its last button is on the same line" has "pixel 486,446 = FFC3CEDB"
+check "480p: its last button is on the same line" has "pixel 463,446 = FFC3CEDB"
 check "480p: and nothing wraps below" has "pixel 44,462 = FF0E1420"
 check "480p: its stylesheet loads, without RmlUi errors or warnings" bash -c "! grep -qE '480p.rcss|rml: (error|warning)' '$WORK/out'"
 run --size 640x480 start pick:System wait:300 pixel:44,446
 check "480p: a long list leaves the footer where it is" has "pixel 44,446 = FF5CC25C"
+# With 20 games the triggers scroll too, which there isn't room to say: the footer ends after its last whole hint.
+MANY="$WORK/many"
+for n in $(seq 1 20); do mkdir -p "$MANY/games/Game$n"; touch "$MANY/games/Game$n/default.xex"; done
+cp -r "$DIST/lib" "$DIST/ui" "$MANY/"
+HOST_BASE="$MANY" runlib_base --size 640x480 wait:300 pixel:463,446 pixel:555,446
+check "480p: with many games, no hint is cut off" bash -c "grep -qx 'pixel 463,446 = FFC3CEDB' '$WORK/out' && grep -qx 'pixel 555,446 = FF0E1420' '$WORK/out'"
 # Covers, set in lumen.ini for these runs.
 printf 'games_view = covers\n' >"$WORK/base/lumen.ini"
 run real:800 pixel:640,326 start wait:300 shot:"$WORK/back.png"
@@ -1281,6 +1287,9 @@ print("%.1f" % (n / 48000), " ".join(pitch))
 PY
 	}
 	pitches_are() { pitches | grep -qE "$1"; }
+
+	runmu --size 640x480 back a a wait:300 pixel:461,446 pixel:555,446
+	check "480p: Now Playing's footer has room for its last button, B" bash -c "grep -qx 'pixel 461,446 = FFDF5555' '$WORK/out' && grep -qx 'pixel 555,446 = FF0E1420' '$WORK/out'"
 
 	runmu back screen a screen
 	check "Back on the games lists the albums, by artist, with their tracks counted" bash -c "grep -qE '^\|> Second +Other Band · 1 track' '$WORK/out' && grep -qE '^\|  First Album +Test Artist · 4 tracks' '$WORK/out'"
