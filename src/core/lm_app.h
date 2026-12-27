@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "lm_cd.h"
+#include "lm_dialog.h"
 #include "lm_ftp.h"
 #include "lm_gameshare.h"
 #include "lm_library.h"
@@ -379,6 +380,8 @@ typedef struct lm_app {
 	uint64_t scroll_since_ms;
 	uint64_t scroll_last_ms;
 	uint32_t scroll_owed;
+	/* The dialog over the page (lm_dialog.h), which has the buttons while it's open. */
+	lm_dialog dialog;
 	/* Text being asked for: until it's given, the buttons do nothing. */
 	struct {
 		int active;

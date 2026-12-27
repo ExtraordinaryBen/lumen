@@ -210,6 +210,9 @@ end
 
 local http_waiting = {}
 local resolve_waiting = {}
+-- Package jobs and dialogs, by the task they're for.
+local job_waiting = {}
+local dialogs = {}
 
 function lumen.http(url, options)
 	local _, main = coroutine.running()
@@ -228,7 +231,126 @@ function lumen.http(url, options)
 			http_waiting[id] = nil
 			return response, why
 		end
+		if options and options.progress and options.progress(C.http_progress(id)) == false then
+			http_waiting[id] = nil
+			C.http_cancel(id)
+			return nil, "cancelled"
+		end
 		lumen.sleep(0)
+	end
+end
+
+-- Packages: a signature or checksum checked and a zip unpacked, on a thread of Lumen's own (lm_package.c), waited for
+-- inside a task.
+
+local function in_task(what)
+	local _, main = coroutine.running()
+	if main or not running_task then
+		error(what .. " works only inside lumen.spawn", 3)
+	end
+end
+
+-- Waits for job; progress(done, total) is called each frame, and returning false asks it to stop.
+local function wait_job(job, err, progress)
+	if not job then
+		return nil, err
+	end
+	job_waiting[job] = running_task
+	while true do
+		local done, result, why = C.job_result(job)
+		if done then
+			job_waiting[job] = nil
+			C.job_free(job)
+			return result, why
+		end
+		if progress and progress(C.job_progress(job)) == false then
+			C.job_cancel(job)
+		end
+		lumen.sleep(0)
+	end
+end
+
+-- Whether signature (DER, ECDSA with SHA-256) is data's under key, a PEM public key: true, or nil and why.
+function lumen.verify(data, signature, key)
+	in_task("lumen.verify")
+	return wait_job(C.job_verify(data, signature, key))
+end
+
+-- A file's SHA-256 as hex, or nil and why.
+function lumen.sha256(path, progress)
+	in_task("lumen.sha256")
+	local job, err = C.job_sha256(path)
+	return wait_job(job, err, progress)
+end
+
+-- Unpacks files, a list of { path =, size =, sha256 = }, from a zip into folder: all of them, or none. True, or nil and
+-- why.
+function lumen.unzip(zip, folder, files, progress)
+	in_task("lumen.unzip")
+	local job, err = C.job_unzip(zip, folder, files)
+	return wait_job(job, err, progress)
+end
+
+-- The dialog: a box over the page, with buttons. It belongs to the task that opened it, and goes when that ends.
+
+local Dialog = {}
+Dialog.__index = Dialog
+
+local dialog_fields
+
+function lumen.dialog(def)
+	in_task("lumen.dialog")
+	if type(def) ~= "table" then
+		error("lumen.dialog needs a table: { title =, text =, image =, progress =, status =, buttons = { \"OK\" }, selected = }", 2)
+	end
+	local fields = dialog_fields(def)
+	local id = C.dialog_open()
+	if not id then
+		return nil, "another dialog is open"
+	end
+	local dialog = setmetatable({ id = id, plugin = current, buttons = def.buttons or { "OK" } }, Dialog)
+	C.dialog_set(id, fields)
+	dialogs[id] = { dialog = dialog, task = running_task }
+	return dialog
+end
+
+-- Changes what's given, as lumen.dialog takes it; image = false and progress = false take those away.
+function Dialog:update(def)
+	local fields = dialog_fields(def)
+	self.buttons = def.buttons or self.buttons
+	C.dialog_set(self.id, fields)
+end
+
+function Dialog:is_open()
+	return dialogs[self.id] ~= nil
+end
+
+function Dialog:close()
+	dialogs[self.id] = nil
+	C.dialog_close(self.id)
+end
+
+-- The button pressed, its place and its label; nil while it's open, and when it was closed with B.
+function Dialog:answer()
+	if self.pressed then
+		return self.pressed, self.buttons[self.pressed]
+	end
+end
+
+-- Waits until it's answered or closed: the answer.
+function Dialog:wait()
+	in_task("dialog:wait")
+	while self:is_open() do
+		lumen.sleep(0)
+	end
+	return self:answer()
+end
+
+function lumen._dialog(id, answer)
+	local entry = dialogs[id]
+	dialogs[id] = nil
+	if entry and answer > 0 then
+		entry.dialog.pressed = answer
 	end
 end
 
@@ -378,6 +500,21 @@ function lumen._tick()
 			resolve_waiting[id] = nil
 		end
 	end
+	for job, task in pairs(job_waiting) do
+		if not task:running() then
+			-- Freed once it has stopped, as freeing it before would wait for that.
+			C.job_cancel(job)
+			if C.job_result(job) then
+				C.job_free(job)
+				job_waiting[job] = nil
+			end
+		end
+	end
+	for _, entry in pairs(dialogs) do
+		if not entry.task:running() then
+			entry.dialog:close()
+		end
+	end
 end
 
 -- Pages: lists on the dashboard's stack. Items are { label = , detail = , action = function(item, page) }, or strings.
@@ -397,6 +534,27 @@ local function image_path(plugin, path)
 	end
 	local dir = plugin and plugin_dirs[plugin]
 	return dir and lumen.join(dir, path) or path
+end
+
+-- A dialog's fields as lm_lua.c takes them.
+dialog_fields = function(def)
+	local fields = { progress = def.progress, selected = def.selected }
+	for _, key in ipairs({ "title", "text", "status" }) do
+		fields[key] = def[key] ~= nil and tostring(def[key]) or nil
+	end
+	if def.image ~= nil then
+		fields.image = def.image and image_path(current, def.image) or false
+	end
+	if def.buttons ~= nil then
+		if type(def.buttons) ~= "table" or #def.buttons < 1 or #def.buttons > 4 then
+			error("a dialog's buttons are a list of one to four labels", 3)
+		end
+		fields.buttons = {}
+		for i, label in ipairs(def.buttons) do
+			fields.buttons[i] = tostring(label)
+		end
+	end
+	return fields
 end
 
 local function rows_of(items, what, plugin)

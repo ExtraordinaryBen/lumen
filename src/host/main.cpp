@@ -90,6 +90,16 @@ std::string screen_text()
 	for (const lm_toast& toast : app.toasts)
 		if (toast.until_ms > app.now_ms)
 			text += std::string("|* ") + toast.text + "\n";
+	if (app.dialog.id) {
+		const lm_dialog& dialog = app.dialog;
+		text += std::string("|[ ") + dialog.title + "\n|[ " + dialog.text + "\n";
+		if (dialog.progress >= 0)
+			text += "|[ " + std::to_string(dialog.progress / 10) + "% " + dialog.status + "\n";
+		text += "|[";
+		for (int i = 0; i < dialog.button_count; i++)
+			text += std::string(i == dialog.selected ? " >" : " ") + dialog.buttons[i];
+		text += "\n";
+	}
 	return text + "+\n";
 }
 

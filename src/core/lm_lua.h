@@ -29,6 +29,8 @@ void lm_lua_menu_select(struct lm_lua *lua, size_t index);
 /* Whether the plugin has settings (lumen.settings), and their page opened. */
 int lm_lua_has_settings(struct lm_lua *lua, const char *plugin);
 void lm_lua_open_settings(struct lm_lua *lua, const char *plugin);
+/* The dialog a plugin opened was answered: its button, from 1, or 0 for B. */
+void lm_lua_dialog(struct lm_lua *lua, int id, int answer);
 /* The plugins' actions for a game (lumen.game_action), those that apply to it, added to page as LM_ACT_GAME_ACTION
  * items, each's arg what lm_lua_game_action takes. */
 void lm_lua_add_game_actions(struct lm_lua *lua, const struct lm_game *game, struct lm_page *page);

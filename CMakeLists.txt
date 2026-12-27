@@ -219,7 +219,7 @@ else()
 endif()
 
 set(CORE_SOURCES src/core/lm_app.c src/core/lm_config.c src/core/lm_db.c src/core/lm_disc.c src/core/lm_editor.c
-	src/core/lm_cd.c src/core/lm_clock.c src/core/lm_decoder.c src/core/lm_exif.c src/core/lm_ftp.c src/core/lm_photos.c src/core/lm_tags.c src/core/lm_dev.c src/core/lm_gameshare.c src/core/lm_music.c
+	src/core/lm_cd.c src/core/lm_clock.c src/core/lm_decoder.c src/core/lm_dialog.c src/core/lm_package.c src/core/lm_exif.c src/core/lm_ftp.c src/core/lm_photos.c src/core/lm_tags.c src/core/lm_dev.c src/core/lm_gameshare.c src/core/lm_music.c
 	src/core/lm_native.c src/core/lm_player.c src/core/lm_visual.c src/core/lm_fileops.c src/core/lm_files.c
 	src/core/lm_folders.c src/core/lm_games.c src/core/lm_http.c src/core/lm_library.c src/core/lm_lua.c
 	src/core/lm_netgames.c src/core/lm_plugins.c src/core/lm_resolve.c src/core/lm_settings.c src/core/lm_stfs.c
@@ -232,8 +232,16 @@ if(NXDK)
 	list(REMOVE_ITEM CORE_SOURCES src/core/lm_dev.c src/core/lm_cd.c)
 	list(APPEND CORE_SOURCES port/nxdk/mbedtls_entropy.c)
 	# The files that include curl's or Mbed TLS's headers see them as the libraries do, as POSIX (not Winsock and sal.h).
-	set_source_files_properties(src/core/lm_http.c port/nxdk/mbedtls_entropy.c PROPERTIES COMPILE_OPTIONS "-U_MSC_VER;-U_WIN32")
+	set_source_files_properties(src/core/lm_http.c src/core/lm_package.c port/nxdk/mbedtls_entropy.c PROPERTIES COMPILE_OPTIONS "-U_MSC_VER;-U_WIN32")
 endif()
+# Downloads' checksums, signatures and zips (src/core/lm_package.c): Mbed TLS, and miniz for reading zips alone.
+add_library(miniz STATIC third_party/miniz/miniz.c)
+target_include_directories(miniz SYSTEM PUBLIC third_party/miniz)
+target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_ARCHIVE_WRITING_APIS
+	MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+target_compile_options(miniz PRIVATE -w)
+set_property(SOURCE src/core/lm_package.c APPEND PROPERTY INCLUDE_DIRECTORIES
+	"${CMAKE_SOURCE_DIR}/third_party/mbedtls/include")
 # The CD's disc ID (src/core/lm_cd.c) is SHA-1 through Mbed TLS.
 if(NOT NXDK)
 set_source_files_properties(src/core/lm_cd.c PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/mbedtls/include")
@@ -252,7 +260,7 @@ endif()
 if(XSDK)
 	add_executable(lumen ${CORE_SOURCES} src/xbox/main.cpp src/xbox/render_xsdk.cpp src/xbox/platform.c src/xbox/syscalls.c)
 	target_include_directories(lumen PRIVATE src/core src/xbox)
-	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto)
+	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz mbedcrypto)
 	set_target_properties(lumen PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen PRIVATE ${WARNINGS})
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -288,7 +296,7 @@ elseif(NXDK)
 	add_executable(lumen ${CORE_SOURCES} src/ogxbox/main.cpp src/ogxbox/osk.cpp src/ogxbox/render_pbkit.cpp src/ogxbox/platform.c src/ogxbox/audio.c
 		src/ogxbox/net_stubs.c port/nxdk/posix.c port/nxdk/printf_shims.c port/nxdk/libc_shims.cpp)
 	target_include_directories(lumen PRIVATE src/core src/ogxbox ${CMAKE_BINARY_DIR}/shaders ${NXDK_DIR}/lib/sdl/SDL2/include)
-	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto printf
+	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz mbedcrypto printf
 		${NXDK_DIR}/lib/nxdk_net.lib ${NXDK_DIR}/lib/SDL2.lib ${NXDK_DIR}/lib/pbkit.lib ${NXDK_DIR}/lib/nxdk_automount_d.lib ${NXDK_DIR}/lib/nxdk_usb.lib)
 	# The first definition wins: port/nxdk's printf, strtod and sscanf over pdclib's unfinished ones.
 	# -include:_automount_d_drive pulls in nxdk's D: automount, which nxdk's Makefile adds the same way: D: is the folder the XBE runs from.
@@ -329,7 +337,7 @@ else()
 	# and the tests draw hundreds.
 	set_source_files_properties(src/host/render_soft.cpp PROPERTIES COMPILE_OPTIONS -O2)
 	target_include_directories(lumen_host PRIVATE src/core src/host)
-	target_link_libraries(lumen_host PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto m ${CMAKE_DL_LIBS})
+	target_link_libraries(lumen_host PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz mbedcrypto m ${CMAKE_DL_LIBS})
 	set_target_properties(lumen_host PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen_host PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -342,7 +350,7 @@ else()
 	if(SDL3_FOUND)
 		add_executable(lumen_sdl ${CORE_SOURCES} src/host/platform.c src/host/sdl_main.cpp src/host/render_sdl.cpp)
 		target_include_directories(lumen_sdl PRIVATE src/core src/host)
-		target_link_libraries(lumen_sdl PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl mbedcrypto SDL3::SDL3 m ${CMAKE_DL_LIBS})
+		target_link_libraries(lumen_sdl PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz mbedcrypto SDL3::SDL3 m ${CMAKE_DL_LIBS})
 		set_target_properties(lumen_sdl PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 		target_compile_options(lumen_sdl PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	else()
@@ -434,6 +442,9 @@ if(NOT XSDK AND NOT NXDK)
 	add_test(NAME gameshare_rescan COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/rescan.sh $<TARGET_FILE:lgsd>)
 	add_test(NAME gameshare_queue COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/queue.sh $<TARGET_FILE:lgsd>)
 	set_tests_properties(gameshare_queue PROPERTIES SKIP_RETURN_CODE 77)
+	# Dialogs, packages and the homebrew plugin, against a catalogue made and signed there.
+	add_test(NAME homebrew COMMAND bash ${CMAKE_SOURCE_DIR}/tests/homebrew/run.sh $<TARGET_FILE:lumen_host> ${DIST})
+	set_tests_properties(homebrew PROPERTIES SKIP_RETURN_CODE 77)
 	# In parts that run side by side (ctest -j), those waiting on real time apart from the rest.
 	foreach(part main discs network music ftp clock)
 		add_test(NAME host_${part} COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST}

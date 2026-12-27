@@ -2,6 +2,7 @@
 #define LM_HTTP_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* HTTP and HTTPS for plugins (lumen.http), on libcurl's multi interface on a thread of its own, so neither a request
  * nor a TLS handshake ever holds up a frame. Certificates are checked against cacert.pem in Lumen's
@@ -55,6 +56,8 @@ int lm_http_start(lm_http *http, const char *url, const lm_http_options *options
 /* 1 when the request is done, with result filled until lm_http_forget; 0 while it runs; -1 for an id it doesn't
  * know. */
 int lm_http_poll(lm_http *http, int id, lm_http_result *result);
+/* How much of the body has come, and its whole size, 0 while that isn't known. */
+void lm_http_progress(lm_http *http, int id, uint64_t *got, uint64_t *total);
 /* Ends the request, if it's running, and frees it. */
 void lm_http_forget(lm_http *http, int id);
 

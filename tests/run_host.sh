@@ -366,6 +366,16 @@ check "without one, the title's icon from lumen.db" has "ui: added: lumen:icon/4
 check "and the icon is drawn on the card" has "pixel 640,274 = FFFF00FF"
 check "a title without an icon gets a plain card" has "ui: locked: no cover"
 check "covers and icons load without RmlUi errors" bash -c "! grep -qE 'rml: (error|warning)' '$WORK/out' && grep -q 'left over: 0 geometries, 0 textures' '$WORK/out'"
+# The covers that come with Lumen for homebrew, after any of the user's own.
+HB="$WORK/homebrew"
+mkdir -p "$HB/games/GOD Unlocker" "$HB/games/GamePad 36ster" "$HB/covers"
+touch "$HB/games/GOD Unlocker/default.xex" "$HB/games/GamePad 36ster/default.xex"
+cp -r "$DIST/lib" "$DIST/ui" "$HB/"
+cp "$(dirname "$0")/cover.png" "$HB/covers/GamePad 36ster.png"
+printf 'games_view = covers\n' >"$HB/lumen.ini"
+HOST_BASE="$HB" runlib_base real:800 pixel:640,326
+check "homebrew has the cover that comes with Lumen" has "ui: GOD Unlocker: making covers/god-unlocker.png"
+check "unless there's one of the user's own" has "ui: GamePad 36ster: making ../covers/GamePad 36ster.png"
 
 # Games on Demand, arcade and original Xbox packages, by tests/make_stfs.py: <title ID>\<type>\<file> in a root, or
 # in a folder in it, beside a .xex game; packages that aren't games are left out.

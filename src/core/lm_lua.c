@@ -16,6 +16,7 @@
 #include "lm_db.h"
 #include "lm_http.h"
 #include "lm_native.h"
+#include "lm_package.h"
 #include "lm_platform.h"
 #include "lm_resolve.h"
 #include "lm_exif.h"
@@ -909,12 +910,217 @@ static int c_http_result(lua_State *L)
 	return 2;
 }
 
+/* http_progress(id): the bytes of the body come so far, and all of them, 0 while not known. */
+static int c_http_progress(lua_State *L)
+{
+	lm_http *http = lua_of(L)->http;
+	uint64_t got = 0, total = 0;
+	if (http)
+		lm_http_progress(http, (int)luaL_checkinteger(L, 1), &got, &total);
+	lua_pushinteger(L, (lua_Integer)got);
+	lua_pushinteger(L, (lua_Integer)total);
+	return 2;
+}
+
 /* http_cancel(id): ends a request nobody is waiting for. */
 static int c_http_cancel(lua_State *L)
 {
 	lm_http *http = lua_of(L)->http;
 	if (http)
 		lm_http_forget(http, (int)luaL_checkinteger(L, 1));
+	return 0;
+}
+
+/* Package jobs (lm_package.h), each a userdata that stops and frees its job when it's collected. */
+
+#define JOB_TYPE "lumen.job"
+
+static int push_job(lua_State *L, lm_package_job **slot, const char *error)
+{
+	if (*slot == NULL) {
+		lua_pushnil(L);
+		lua_pushstring(L, error);
+		return 2;
+	}
+	return 1;
+}
+
+/* The userdata made before its job, so a job never outlives a failed allocation. */
+static lm_package_job **new_job(lua_State *L)
+{
+	lm_package_job **slot = lua_newuserdatauv(L, sizeof *slot, 0);
+	*slot = NULL;
+	luaL_setmetatable(L, JOB_TYPE);
+	return slot;
+}
+
+static lm_package_job *check_job(lua_State *L)
+{
+	lm_package_job **slot = luaL_checkudata(L, 1, JOB_TYPE);
+	luaL_argcheck(L, *slot != NULL, 1, "the job is over");
+	return *slot;
+}
+
+static int c_job_free(lua_State *L)
+{
+	lm_package_job **slot = luaL_checkudata(L, 1, JOB_TYPE);
+	lm_package_free(*slot);
+	*slot = NULL;
+	return 0;
+}
+
+/* job_verify(data, signature, key): a job, or nil and why; so with the others. */
+static int c_job_verify(lua_State *L)
+{
+	size_t bytes, signature_bytes;
+	const char *data = luaL_checklstring(L, 1, &bytes);
+	const char *signature = luaL_checklstring(L, 2, &signature_bytes);
+	const char *key = luaL_checkstring(L, 3);
+	char error[256] = "";
+	lm_package_job **slot = new_job(L);
+	*slot = lm_package_verify(data, bytes, signature, signature_bytes, key, error, sizeof error);
+	return push_job(L, slot, error);
+}
+
+static int c_job_sha256(lua_State *L)
+{
+	const char *path = luaL_checkstring(L, 1);
+	char error[256] = "";
+	lm_package_job **slot = new_job(L);
+	*slot = lm_package_sha256(path, error, sizeof error);
+	return push_job(L, slot, error);
+}
+
+/* job_unzip(zip, folder, { { path =, size =, sha256 = }, ... }) */
+static int c_job_unzip(lua_State *L)
+{
+	const char *zip = luaL_checkstring(L, 1), *folder = luaL_checkstring(L, 2);
+	luaL_checktype(L, 3, LUA_TTABLE);
+	const lua_Integer count = luaL_len(L, 3);
+	luaL_argcheck(L, count > 0 && count <= 65536, 3, "no files, or too many");
+	/* Lua's memory, so an error raised below leaves nothing behind; the strings are the table's. */
+	lm_package_file *files = lua_newuserdatauv(L, (size_t)count * sizeof *files, 0);
+	for (lua_Integer i = 0; i < count; i++) {
+		lua_rawgeti(L, 3, i + 1);
+		luaL_argcheck(L, lua_istable(L, -1), 3, "a file isn't { path =, size =, sha256 = }");
+		lua_getfield(L, -1, "path");
+		lua_getfield(L, -2, "size");
+		lua_getfield(L, -3, "sha256");
+		int whole = 0;
+		const lua_Integer size = lua_tointegerx(L, -2, &whole);
+		luaL_argcheck(L, lua_type(L, -3) == LUA_TSTRING && lua_type(L, -1) == LUA_TSTRING && whole && size >= 0, 3,
+			"a file isn't { path =, size =, sha256 = }");
+		files[i] = (lm_package_file){ lua_tostring(L, -3), (uint64_t)size, lua_tostring(L, -1) };
+		lua_pop(L, 4);
+	}
+	char error[256] = "";
+	lm_package_job **slot = new_job(L);
+	*slot = lm_package_unzip(zip, folder, files, (size_t)count, error, sizeof error);
+	return push_job(L, slot, error);
+}
+
+/* job_result(job): false while it runs; then true and what it made (a checksum, or true), or true, nil and why. */
+static int c_job_result(lua_State *L)
+{
+	lm_package_job *job = check_job(L);
+	const char *error;
+	const int state = lm_package_poll(job, &error);
+	lua_pushboolean(L, state != 0);
+	if (state == 0)
+		return 1;
+	if (state < 0) {
+		lua_pushnil(L);
+		lua_pushstring(L, error);
+		return 3;
+	}
+	if (lm_package_digest(job)[0])
+		lua_pushstring(L, lm_package_digest(job));
+	else
+		lua_pushboolean(L, 1);
+	return 2;
+}
+
+static int c_job_progress(lua_State *L)
+{
+	uint64_t done, total;
+	lm_package_progress(check_job(L), &done, &total);
+	lua_pushinteger(L, (lua_Integer)done);
+	lua_pushinteger(L, (lua_Integer)total);
+	return 2;
+}
+
+static int c_job_cancel(lua_State *L)
+{
+	lm_package_cancel(check_job(L));
+	return 0;
+}
+
+/* The dialog (lm_dialog.h). */
+
+/* dialog_open(): its id, or nil when one is open. */
+static int c_dialog_open(lua_State *L)
+{
+	const int id = lm_dialog_open(lua_of(L)->app);
+	if (id == 0)
+		return 0;
+	lua_pushinteger(L, id);
+	return 1;
+}
+
+/* dialog_set(id, { title =, text =, image =, progress =, status =, buttons =, selected = }): what's given is changed;
+ * image and progress go with false. */
+static int c_dialog_set(lua_State *L)
+{
+	lm_dialog *dialog = lm_dialog_find(lua_of(L)->app, (int)luaL_checkinteger(L, 1));
+	luaL_checktype(L, 2, LUA_TTABLE);
+	if (dialog == NULL)
+		return 0;
+	lua_settop(L, 2);
+	const struct {
+		const char *key;
+		char *to;
+		size_t bytes;
+	} texts[] = {
+		{ "title", dialog->title, sizeof dialog->title },
+		{ "text", dialog->text, sizeof dialog->text },
+		{ "image", dialog->picture, sizeof dialog->picture },
+		{ "status", dialog->status, sizeof dialog->status },
+	};
+	for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
+		if (lua_getfield(L, 2, texts[i].key) != LUA_TNIL)
+			snprintf(texts[i].to, texts[i].bytes, "%s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "");
+		lua_pop(L, 1);
+	}
+	if (lua_getfield(L, 2, "progress") != LUA_TNIL) {
+		const lua_Number part = lua_tonumber(L, -1);
+		dialog->progress = !lua_isnumber(L, -1) ? -1 : part >= 1 ? LM_DIALOG_FULL : part > 0 ? (int)(part * LM_DIALOG_FULL) : 0;
+	}
+	lua_pop(L, 1);
+	if (lua_getfield(L, 2, "buttons") == LUA_TTABLE) {
+		int count = 0;
+		while (count < LM_DIALOG_BUTTONS && lua_rawgeti(L, 3, count + 1) == LUA_TSTRING) {
+			snprintf(dialog->buttons[count++], sizeof dialog->buttons[0], "%s", lua_tostring(L, -1));
+			lua_pop(L, 1);
+		}
+		lua_settop(L, 3);
+		/* Never none, or nothing could answer it but B. */
+		if (count > 0)
+			dialog->button_count = count;
+	}
+	lua_pop(L, 1);
+	if (lua_getfield(L, 2, "selected") != LUA_TNIL)
+		dialog->selected = (int)lua_tointeger(L, -1) - 1;
+	if (dialog->selected >= dialog->button_count)
+		dialog->selected = dialog->button_count - 1;
+	if (dialog->selected < 0)
+		dialog->selected = 0;
+	dialog->version++;
+	return 0;
+}
+
+static int c_dialog_close(lua_State *L)
+{
+	lm_dialog_close(lua_of(L)->app, (int)luaL_checkinteger(L, 1));
 	return 0;
 }
 
@@ -1162,7 +1368,18 @@ static const luaL_Reg primitives[] = {
 	{ "page_picture", c_page_picture },
 	{ "http_start", c_http_start },
 	{ "http_result", c_http_result },
+	{ "http_progress", c_http_progress },
 	{ "http_cancel", c_http_cancel },
+	{ "job_verify", c_job_verify },
+	{ "job_sha256", c_job_sha256 },
+	{ "job_unzip", c_job_unzip },
+	{ "job_result", c_job_result },
+	{ "job_progress", c_job_progress },
+	{ "job_cancel", c_job_cancel },
+	{ "job_free", c_job_free },
+	{ "dialog_open", c_dialog_open },
+	{ "dialog_set", c_dialog_set },
+	{ "dialog_close", c_dialog_close },
 	{ "native_load", c_native_load },
 	{ "resolve_start", c_resolve_start },
 	{ "resolve_result", c_resolve_result },
@@ -1263,6 +1480,10 @@ struct lm_lua *lm_lua_open(lm_app *app)
 		lm_lua_close(lua);
 		return NULL;
 	}
+	luaL_newmetatable(L, JOB_TYPE);
+	lua_pushcfunction(L, c_job_free);
+	lua_setfield(L, -2, "__gc");
+	lua_pop(L, 1);
 	luaL_newlib(L, primitives);
 	lua_pushstring(L, LM_VERSION);
 	lua_setfield(L, -2, "version");
@@ -1291,6 +1512,8 @@ void lm_lua_close(struct lm_lua *lua)
 {
 	if (lua == NULL)
 		return;
+	/* The dialog is a plugin's: nothing would be left to answer. */
+	lm_dialog_close(lua->app, lua->app->dialog.id);
 	if (lua->L)
 		lua_close(lua->L);
 	free(lua->answer);
@@ -1362,6 +1585,13 @@ void lm_lua_event(struct lm_lua *lua, const char *name)
 {
 	lua_pushstring(lua->L, name);
 	call_lumen(lua, "_event", 1, 0);
+}
+
+void lm_lua_dialog(struct lm_lua *lua, int id, int answer)
+{
+	lua_pushinteger(lua->L, id);
+	lua_pushinteger(lua->L, answer);
+	call_lumen(lua, "_dialog", 2, 0);
 }
 
 void lm_lua_tick(struct lm_lua *lua)

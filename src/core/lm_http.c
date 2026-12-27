@@ -19,6 +19,8 @@ enum {
 	/* How long the thread waits on its sockets before looking for new requests: curl for xsdk has no socket pair, so
 	 * curl_multi_wakeup isn't there to cut a wait short. */
 	POLL_MS = 20,
+	/* A download to a file may take long, so it ends by going quiet: this many seconds without a byte. */
+	STALL_SECONDS = 30,
 };
 
 typedef struct buffer {
@@ -55,6 +57,9 @@ typedef struct request {
 	buffer body;
 	buffer head;
 	int too_big;
+	/* How far the body is, and the whole of it when the server said: under the lock, as the caller reads them. */
+	uint64_t got, total;
+	pthread_mutex_t *lock;
 	/* A body going to a file: to, written as part until it's all there. Opened at the start, so a file that can't be
 	 * written fails then. */
 	FILE *file;
@@ -103,6 +108,12 @@ static size_t on_body(char *data, size_t size, size_t count, void *user)
 {
 	request *r = user;
 	const size_t bytes = size * count;
+	curl_off_t total = -1;
+	curl_easy_getinfo(r->easy, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &total);
+	pthread_mutex_lock(r->lock);
+	r->got += bytes;
+	r->total = total > 0 ? (uint64_t)total : 0;
+	pthread_mutex_unlock(r->lock);
 	if (r->file)
 		return fwrite(data, 1, bytes, r->file);
 	if (r->body.bytes + bytes > r->max_bytes) {
@@ -173,6 +184,10 @@ static int make_handle(lm_http *http, request *r)
 	curl_easy_setopt(easy, CURLOPT_MAXREDIRS, (long)MAX_REDIRECTS);
 	if (r->header_list)
 		curl_easy_setopt(easy, CURLOPT_HTTPHEADER, r->header_list);
+	if (r->file) {
+		curl_easy_setopt(easy, CURLOPT_LOW_SPEED_LIMIT, 1L);
+		curl_easy_setopt(easy, CURLOPT_LOW_SPEED_TIME, (long)STALL_SECONDS);
+	}
 	const char *method = r->method ? r->method : "GET";
 	if (strcmp(method, "HEAD") == 0)
 		curl_easy_setopt(easy, CURLOPT_NOBODY, 1L);
@@ -352,6 +367,7 @@ int lm_http_start(lm_http *http, const char *url, const lm_http_options *options
 	r->max_bytes = options->max_bytes ? options->max_bytes : DEFAULT_MAX_BYTES;
 	r->timeout_ms = options->timeout_ms;
 	r->follow = options->follow;
+	r->lock = &http->lock;
 	if ((r->url = strdup(url)) == NULL || (options->method && (r->method = strdup(options->method)) == NULL))
 		goto out_of_memory;
 	if (options->header_count) {
@@ -424,6 +440,16 @@ int lm_http_poll(lm_http *http, int id, lm_http_result *result)
 	}
 	pthread_mutex_unlock(&http->lock);
 	return state;
+}
+
+void lm_http_progress(lm_http *http, int id, uint64_t *got, uint64_t *total)
+{
+	*got = *total = 0;
+	pthread_mutex_lock(&http->lock);
+	for (request *r = http->requests; r; r = r->next)
+		if (r->id == id)
+			*got = r->got, *total = r->total;
+	pthread_mutex_unlock(&http->lock);
 }
 
 void lm_http_forget(lm_http *http, int id)

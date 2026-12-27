@@ -18,6 +18,14 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
 - Original Xbox: covers scroll more smoothly, as the graphics chip reads them compressed instead of the processor unpacking
   them first; each takes 64 KB of memory instead of 352. New covers are made only while nothing else needs the processor.
 - At 480p the footer's hints fit on their line, and on the original Xbox they say White and Black, not LB and RB.
+- A homebrew plugin, Menu > Games > Get homebrew (Xbox 360): finds, installs, updates and removes apps from xenosworks'
+  signed catalogue, every file checked before any is put in place (docs/HOMEBREW.md).
+- Dialogs: a box over the page with words, a picture, a progress bar and buttons, for plugins (`lumen.dialog`).
+- For plugins: `lumen.sha256`, `lumen.verify` and `lumen.unzip`, and `progress` for `lumen.http`.
+- Apps installed by that plugin, or by xenosworks' Homebrew App Store, show among the games though their `.xex` isn't
+  named `default.xex`.
+- Covers for nine homebrew apps come with Lumen: the six in the catalogue, GOD Unlocker, GamePad 36ster and HDD
+  Compatibility Fixer.
 - docs/UI.md: how to put covers on a console that's never online.
 
 ## 0.5.0: the original Xbox

@@ -46,6 +46,22 @@
 		<div id="photo-caption"></div>
 	</div>
 
+	<!-- The dialog (src/ui/shell.cpp's ShowDialog, ui/dialog.rcss): a plugin's question, or how far something is. -->
+	<div id="dialog">
+		<div id="dialog-box">
+			<div id="dialog-title"></div>
+			<div id="dialog-body">
+				<div id="dialog-picture"></div>
+				<div id="dialog-text"></div>
+			</div>
+			<div id="dialog-progress">
+				<div id="dialog-track"><div id="dialog-fill"></div></div>
+				<div id="dialog-status"></div>
+			</div>
+			<div id="dialog-buttons"></div>
+		</div>
+	</div>
+
 	<div id="toasts"></div>
 </body>
 </rml>

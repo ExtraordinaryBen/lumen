@@ -253,6 +253,28 @@ static void scan_title(scan *sc, const char *title_dir, const char *dir, const c
 	}
 }
 
+/* The .xex an installed app starts with, when that isn't its default.xex: what the homebrew plugin or xenosworks'
+ * Homebrew App Store installed has an app.json, and the one .xex beside it. 0 with its path. */
+static int find_app(const char *dir, char *path, size_t path_bytes)
+{
+	struct stat info;
+	if (lm_path_join(path, path_bytes, dir, "app.json") != 0 || stat(path, &info) != 0)
+		return -1;
+	DIR *files = opendir(dir);
+	if (files == NULL)
+		return -1;
+	int found = 0;
+	struct dirent *entry;
+	while ((entry = readdir(files)) != NULL) {
+		const size_t length = strlen(entry->d_name);
+		if (length > 4 && strcasecmp(entry->d_name + length - 4, ".xex") == 0 &&
+			lm_path_join(path, path_bytes, dir, entry->d_name) == 0)
+			found++;
+	}
+	closedir(files);
+	return found == 1 ? 0 : -1;
+}
+
 static void scan_root(scan *sc, const char *root)
 {
 	DIR *dir = opendir(root);
@@ -269,6 +291,10 @@ static void scan_root(scan *sc, const char *root)
 			continue;
 		struct stat info;
 		if (stat(path, &info) == 0 && S_ISREG(info.st_mode)) {
+			add_game(sc, game_dir, entry->d_name, path, 0);
+			continue;
+		}
+		if (find_app(game_dir, path, sizeof path) == 0) {
 			add_game(sc, game_dir, entry->d_name, path, 0);
 			continue;
 		}

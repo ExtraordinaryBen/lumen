@@ -228,6 +228,9 @@ struct Shell::State {
 	Rml::String picture;
 	Rml::String picture_src;
 	Rml::String toasts;
+	// The dialog as last shown.
+	uint32_t dialog_version = 0;
+	Rml::String dialog_buttons, dialog_picture;
 	time_t minute = 0;
 	bool clock_12h = false;
 	uint32_t clock_version = 0;
@@ -312,6 +315,14 @@ struct Shell::State {
 		};
 		const bool on_download = page.kind == LM_PAGE_GAMES && page.selected < page.count &&
 			(page.items[page.selected].action == LM_ACT_DOWNLOAD || page.items[page.selected].action == LM_ACT_NETGAME);
+		if (app->dialog.id) {
+			hint("a", "A", "choose");
+			if (app->dialog.button_count > 1)
+				hint("bumper", "Left Right", "change");
+			hint("b", "B", "cancel");
+			SetText("hints", rml);
+			return;
+		}
 		if (on_download) {
 			hint("a", "A", "details");
 		} else if (page.kind == LM_PAGE_GAMES && page.count > 0) {
@@ -485,6 +496,26 @@ struct Shell::State {
 		return file;
 	}
 
+	// Where a cover that comes with Lumen for title would be: its letters and digits, small, with "-" for what's between
+	// them ("GOD Unlocker" is covers/god-unlocker.png); empty when it has none.
+	static Rml::String BundledCover(const char* title)
+	{
+		Rml::String name;
+		bool gap = false;
+		for (const char* c = title; *c; c++) {
+			const char lower = *c >= 'A' && *c <= 'Z' ? (char)(*c - 'A' + 'a') : *c;
+			if ((lower >= 'a' && lower <= 'z') || (lower >= '0' && lower <= '9')) {
+				if (gap && !name.empty())
+					name += '-';
+				name += lower;
+				gap = false;
+			} else {
+				gap = true;
+			}
+		}
+		return name.empty() ? name : "covers/" + name + ".png";
+	}
+
 	// Where a cell's cover may be, relative to the page, ui/shell.rml, in the order they're tried; and the title whose
 	// icon stands in without one, and the name the log gives it by (nullptr not to log it).
 	std::vector<Rml::String> CoverFiles(size_t index, uint32_t& title_id, const char*& name)
@@ -528,6 +559,13 @@ struct Shell::State {
 		}
 		files.push_back(Rml::String("../covers/") + game.folder + ".jpg");
 		files.push_back(Rml::String("../covers/") + game.folder + ".png");
+		// Last, the covers that come with Lumen (ui/covers/), for homebrew nothing else has one for: by folder, then by the
+		// name it's shown by.
+		for (const char* title : { game.folder, game.name }) {
+			const Rml::String bundled = BundledCover(title);
+			if (!bundled.empty() && bundled != files.back())
+				files.push_back(bundled);
+		}
 		title_id = game.title_id;
 		return files;
 	}
@@ -793,6 +831,71 @@ struct Shell::State {
 		} else if (!remade) {
 			element->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest,
 				Rml::ScrollBehavior::Smooth, Rml::ScrollParentage::Closest));
+		}
+	}
+
+	// Text as its lines, each an element, as RmlUi draws no empty line.
+	static Rml::String LinesRml(const char* text)
+	{
+		Rml::String rml;
+		for (const char* line = text; *line;) {
+			const size_t length = strcspn(line, "\n");
+			rml += length ? "<div>" + escape(Rml::String(line, length).c_str()) + "</div>" : Rml::String("<div class=\"gap\"></div>");
+			line += length + (line[length] == '\n');
+		}
+		return rml;
+	}
+
+	// The dialog, when it has changed: its words and buttons, and its bar's length.
+	void ShowDialog(const lm_page& page)
+	{
+		const lm_dialog& dialog = app->dialog;
+		Rml::Element* element = Get("dialog");
+		if (!element)
+			return;
+		if (dialog.version != dialog_version) {
+			dialog_version = dialog.version;
+			element->SetClass("shown", dialog.id != 0);
+			if (Rml::Element* footer = Get("footer"))
+				footer->SetClass("dialog", dialog.id != 0);
+			ShowHints(page);
+			if (dialog.id) {
+				SetText("dialog-title", escape(dialog.title));
+				SetText("dialog-text", LinesRml(dialog.text));
+				element->SetClass("progress", dialog.progress >= 0);
+				if (Rml::Element* fill = Get("dialog-fill"))
+					fill->SetProperty("width", std::to_string((float)std::max(dialog.progress, 0) * 100.0f / (float)LM_DIALOG_FULL) + "%");
+				SetText("dialog-status", escape(dialog.status));
+				Rml::String rml;
+				for (int i = 0; i < dialog.button_count; i++)
+					rml += Rml::String("<div class=\"dialog-button") + (i == dialog.selected ? " selected" : "") + "\">" +
+						escape(dialog.buttons[i]) + "</div>";
+				if (rml != dialog_buttons) {
+					dialog_buttons = rml;
+					SetText("dialog-buttons", rml);
+				}
+			}
+		}
+		// Its picture, once the picture cache has made it: the room is kept meanwhile, so the words don't move.
+		const Rml::String want = dialog.id ? dialog.picture : "";
+		Rml::String src;
+		bool shown = !want.empty();
+		if (shown && pictures) {
+			std::string texture, file;
+			const CoverCache::State state = pictures->Find({ want }, texture, file);
+			if (state == CoverCache::State::Ready)
+				src = texture;
+			shown = state != CoverCache::State::Failed;
+		}
+		element->SetClass("pictured", shown);
+		if (src != dialog_picture) {
+			dialog_picture = src;
+			if (Rml::Element* picture = Get("dialog-picture")) {
+				if (src.empty())
+					picture->RemoveProperty("decorator");
+				else
+					picture->SetProperty("decorator", "image(\"" + src + "\" contain center top)");
+			}
 		}
 	}
 
@@ -1173,6 +1276,7 @@ struct Shell::State {
 			SetPhotoMode(want_photo);
 		if (want_photo) {
 			ShowPhoto();
+			ShowDialog(page);
 			ShowToasts();
 			return;
 		}
@@ -1229,6 +1333,7 @@ struct Shell::State {
 		ShowPicture(page);
 		ReleaseRetired();
 		ShowPath();
+		ShowDialog(page);
 		ShowToasts();
 		ShowClock();
 		ShowDownload(page);
@@ -1363,6 +1468,20 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 	if (!s.document) {
 		lm_log("ui: ui/shell.rml didn't load");
 		return false;
+	}
+	// The dialog's rules under the page's own, and its elements when a page made before dialogs hasn't them.
+	const auto dialog_sheet = Rml::Factory::InstanceStyleSheetFile("ui/dialog.rcss");
+	if (dialog_sheet && s.document->GetStyleSheetContainer())
+		s.document->SetStyleSheetContainer(dialog_sheet->CombineStyleSheetContainer(*s.document->GetStyleSheetContainer()));
+	else
+		lm_log("ui: ui/dialog.rcss didn't load, so dialogs have no look of their own");
+	if (!s.document->GetElementById("dialog")) {
+		Rml::ElementPtr dialog = s.document->CreateElement("div");
+		dialog->SetId("dialog");
+		dialog->SetInnerRML("<div id=\"dialog-box\"><div id=\"dialog-title\"/><div id=\"dialog-body\"><div id=\"dialog-picture\"/>"
+							"<div id=\"dialog-text\"/></div><div id=\"dialog-progress\"><div id=\"dialog-track\">"
+							"<div id=\"dialog-fill\"/></div><div id=\"dialog-status\"/></div><div id=\"dialog-buttons\"/></div>");
+		s.document->AppendChild(std::move(dialog));
 	}
 	if (small) {
 		const auto sheet = Rml::Factory::InstanceStyleSheetFile("ui/480p.rcss");

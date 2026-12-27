@@ -359,6 +359,30 @@ lumen.spawn(function()
 end)
 ```
 
+### Dialogs
+
+A dialog is a box over the page: a title, words, perhaps a picture and a progress bar, and one to four buttons. While
+it's open the controller is its own: left and right choose a button, A presses it, B closes it with no answer.
+
+| Call | |
+| --- | --- |
+| `lumen.dialog{ title =, text =, image =, progress =, status =, buttons =, selected = }` | inside a task, opens one and returns it, or nil and why when one is open already (there's one at a time, across all plugins). All are optional: `text` may have several lines; `image` is a file, in the plugin's folder unless the path says otherwise; `progress` is the bar, 0 to 1, with `status` under it; `buttons` are the labels, `{ "OK" }` by default; `selected` is the button chosen at first, 1 by default, so put the safe one there |
+| `dialog:wait()` | waits until it's closed; returns the button's place and label, or nil for B |
+| `dialog:update{ ... }` | changes what's given, as `lumen.dialog` takes it; `image = false` and `progress = false` take those away |
+| `dialog:is_open()`, `dialog:answer()` | whether it's still open, and the answer so far, for a task that's busy meanwhile |
+| `dialog:close()` | closes it without an answer |
+
+It goes by itself when the task that opened it ends, so a plugin that fails doesn't leave the player stuck behind it.
+
+```lua
+lumen.spawn(function()
+	local dialog = lumen.dialog({ title = "Delete the list?", text = "It can't be brought back.", buttons = { "Keep", "Delete" } })
+	if dialog and dialog:wait() == 2 then
+		lumen.store.remove("list")
+	end
+end)
+```
+
 ### The menu
 
 | Call | |
@@ -547,6 +571,29 @@ The response: `status`, `body` (missing with `to`), `headers` (names in lower ca
 - Requests, TLS handshakes included, run on a thread of Lumen's own, so none holds up a frame.
 - Requests send `User-Agent: Lumen/<version>`.
 
+To follow a download, give `progress` in `options`: a function called each frame with the bytes so far and all of them (0
+while the server hasn't said); returning false stops the request, which then gives nil and `"cancelled"`. A download to a
+file (`to`) also ends when nothing comes for 30 s, so its `timeout_ms` can be long.
+
+### Checking and unpacking downloads
+
+Each works inside a task, on a thread of its own, so the dashboard doesn't wait. `progress`, where taken, is called each
+frame with the bytes done and all of them; returning false stops it.
+
+| Call | |
+| --- | --- |
+| `lumen.sha256(path, progress)` | a file's SHA-256 as 64 hex digits, or nil and why |
+| `lumen.verify(data, signature, key)` | true when `signature` (DER, ECDSA over SHA-256, as `openssl dgst -sha256 -sign` writes) is `data`'s under `key`, a public key in PEM; else nil and why |
+| `lumen.unzip(zip, folder, files, progress)` | unpacks `files`, a list of `{ path =, size =, sha256 = }`, from a zip into `folder`, and nothing else in it. Every file must have its size and SHA-256 before any is put in place, so a bad or stopped one leaves what was there as it was. Paths use `/`, stay in the folder, and have names of up to 37 characters, as a FATX disk needs. True, or nil and why |
+
+```lua
+local dialog = lumen.dialog({ title = "Downloading", progress = 0, buttons = { "Cancel" } })
+local got, err = lumen.http(url, { to = path, timeout_ms = 3600000, progress = function(done, all)
+	dialog:update({ progress = done / math.max(all, 1) })
+	return dialog:is_open()
+end })
+```
+
 ### Name lookups
 
 `lumen.resolve(name, timeout_ms)`, inside a task, looks a name up through the console's DNS on a thread of its own,
@@ -648,6 +695,7 @@ Each is a working example of part of the API, worth reading when writing somethi
 | **netcheck** | Menu > System > Network check: tests sockets, DNS and HTTPS on the console, `PASS`/`FAIL` for each | sockets in tasks, `lumen.wait_socket`, a page filling in as work goes on |
 | **clock** | Menu > System > Clock: the console's time from an NTP server, at start or when asked, or typed; its time zone from a list | `lumen.set_time`, `lumen.set_time_zone`, UDP with `lumen.wait_socket`, a page kept up to date, `lumen.settings` |
 | **covers** | a cover for each game without one, and a name for each title nothing else names, from the archive.org copy of XboxUnity's covers, then a cover pack on GitHub (docs/UI.md, "Covers"); "Fetch covers" in Menu > Games shows each title as it goes | `lumen.http` downloads with `to`, `lumen.set_title`, `lumen.art_changed`, events, the `online` setting |
+| **homebrew** | Menu > Games > Get homebrew: finds, installs, updates, starts and removes Xbox 360 homebrew from xenosworks' signed catalogue (docs/HOMEBREW.md) | `lumen.dialog` for questions and progress, `lumen.http` with `progress`, `lumen.verify`, `lumen.sha256`, `lumen.unzip` |
 | **cdinfo** | a music CD's album, artist, year and track titles from MusicBrainz as it goes in, and its cover from the Cover Art Archive (docs/MUSIC.md) | `lumen.disc`, `lumen.set_disc_info`, JSON APIs |
 | **gameshare** | Game Share's pages (docs/GAMESHARE.md): the games other consoles share, downloading one with its progress, the consoles found, this console's shared games | driving a local HTTP API, a live progress page, `format` |
 

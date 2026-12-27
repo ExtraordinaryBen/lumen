@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# Dialogs (lumen.dialog), packages (lumen.verify, lumen.sha256, lumen.unzip) and the bundled homebrew plugin, against a
+# catalogue made and signed here (catalogue.py).
+#   run.sh <lumen_host> <dist folder>
+set -u
+command -v openssl >/dev/null || { echo "SKIP: needs openssl"; exit 77; }
+HOST=$1
+DIST=$2
+HERE=$(cd "$(dirname "$0")" && pwd)
+WORK=$(mktemp -d)
+SERVER_PID=
+trap 'kill $SERVER_PID 2>/dev/null; rm -rf "$WORK"' EXIT
+FAILED=0
+check() { # name, then a command that must succeed
+	local name=$1
+	shift
+	if "$@"; then
+		echo "ok: $name"
+	else
+		echo "FAIL: $name"
+		tail -40 "$WORK/out" | sed 's/^/    /'
+		FAILED=1
+	fi
+}
+has() { grep -qF -- "$1" "$WORK/out"; }
+lacks() { ! grep -qF -- "$1" "$WORK/out"; }
+run() {
+	"$HOST" --base "$BASE" "$@" >"$WORK/out" 2>&1
+	if grep -qE "runtime error:|AddressSanitizer|LeakSanitizer" "$WORK/out"; then
+		echo "FAIL: sanitizer report for: $*"
+		cat "$WORK/out"
+		FAILED=1
+	fi
+}
+
+# Dialogs
+BASE="$WORK/dialogs"
+mkdir -p "$BASE/plugins/d"
+cp -r "$DIST/lib" "$DIST/ui" "$BASE/"
+cp "$HERE/../cover.png" "$BASE/plugins/d/"
+cat >"$BASE/plugins/d/main.lua" <<'LUA'
+local function ask(name, def)
+	lumen.menu(name, function()
+		lumen.spawn(function()
+			local d = lumen.dialog(def)
+			lumen.log("second", lumen.dialog({ title = "Another" }))
+			lumen.log("answer", d:wait())
+			lumen.log("open", d:is_open())
+		end)
+	end)
+end
+ask("Three", { title = "A <title>", text = "One\n\nTwo", image = "cover.png", buttons = { "Yes", "No", "Maybe" }, selected = 2 })
+ask("Plain", { title = "Plain" })
+lumen.menu("Bar", function()
+	lumen.spawn(function()
+		local d = lumen.dialog({ title = "Bar", progress = 0.5, status = "half", buttons = { "Stop" } })
+		lumen.sleep(300)
+		d:update({ progress = 2, status = "all" })
+		lumen.sleep(300)
+		d:close()
+		lumen.log("closed answer", d:answer(), d:is_open())
+	end)
+end)
+lumen.menu("Breaks", function()
+	lumen.spawn(function()
+		lumen.dialog({ title = "Left open" })
+		lumen.sleep(200)
+		error("broken")
+	end)
+end)
+lumen.menu("Wrong", function()
+	lumen.log("outside", pcall(lumen.dialog, { title = "x" }))
+	lumen.spawn(function() lumen.log("many", pcall(lumen.dialog, { buttons = { "1", "2", "3", "4", "5" } })) end)
+end)
+LUA
+P="start pick:Plugins"
+run $P pick:Three screen right right right a screen
+check "a dialog shows its words and buttons, the one asked for selected" bash -c "grep -qF '|[ A <title>' '$WORK/out' && grep -qF '|[ Yes >No Maybe' '$WORK/out'"
+check "right stops at the last button, and A answers with it" has "lua: [d] answer 3 Maybe"
+check "then it's closed, the page under it as it was" bash -c "grep -qF '[d] open false' '$WORK/out' && tail -20 '$WORK/out' | grep -qE '^\|> Three'"
+check "a second dialog isn't opened over it" has "[d] second nil another dialog is open"
+run $P pick:Three down down left b screen
+check "B answers with nothing" bash -c "grep -qE '\[d\] answer *$' '$WORK/out'"
+check "and the page under it doesn't move" bash -c "grep -qE '^\|> Three' '$WORK/out'"
+run $P pick:Plain screen a
+check "a dialog has an OK button unless told otherwise" bash -c "grep -qF '|[ >OK' '$WORK/out' && grep -qF '[d] answer 1 OK' '$WORK/out'"
+run $P pick:Bar screen wait:350 screen wait:350 screen
+check "a bar and its words change while it's open" bash -c "grep -qF '|[ 50% half' '$WORK/out' && grep -qF '|[ 100% all' '$WORK/out'"
+check "a plugin can close its own" has "[d] closed answer nil false"
+run $P pick:Breaks screen wait:400 screen down screen
+check "a dialog goes when its task fails, rather than hold the buttons" bash -c "grep -qF '|[ Left open' '$WORK/out' && tail -20 '$WORK/out' | grep -qE '^\|> Wrong'"
+run $P pick:Wrong wait:100
+check "a dialog needs a task" bash -c "grep -F 'outside false' '$WORK/out' | grep -q 'only inside lumen.spawn'"
+check "and one to four buttons" bash -c "grep -F 'many false' '$WORK/out' | grep -q 'one to four'"
+run $P pixel:300,400 pick:Three real:300 pixel:300,400 pixel:640,250 b pixel:300,400
+mapfile -t PIXELS < <(grep '^pixel' "$WORK/out" | sed 's/.*= //')
+check "a dialog is drawn over the page, and put away" test "${PIXELS[0]}" != "${PIXELS[1]}" -a "${PIXELS[0]}" = "${PIXELS[3]}"
+check "without RmlUi errors" bash -c "! grep -E 'rml: (error|warning)' '$WORK/out'"
+# A page and stylesheet from before there were dialogs, as a theme may bring.
+python3 -c "
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+open(p, 'w').write(re.sub(r'\t<div id=\"dialog\">.*?\n\t</div>\n', '', s, flags=re.S))" "$BASE/ui/shell.rml"
+check "(the page has no dialog now)" bash -c "! grep -q 'id=\"dialog' '$BASE/ui/shell.rml'"
+run --size 640x480 $P pixel:150,240 pick:Three real:300 pixel:150,240 b
+check "a page made before dialogs shows them too, at 480p" bash -c "[ \$(grep '^pixel' '$WORK/out' | sed 's/.*= //' | sort -u | wc -l) = 2 ] && ! grep -E 'rml: (error|warning)' '$WORK/out'"
+
+# Packages
+WWW="$WORK/www"
+mkdir -p "$WWW"
+openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/key.pem" 2>/dev/null
+openssl ec -in "$WORK/key.pem" -pubout -out "$WORK/pub.pem" 2>/dev/null
+openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/other.pem" 2>/dev/null
+python3 "$HERE/catalogue.py" serve "$WWW" "$WORK/port" &
+SERVER_PID=$!
+for _ in $(seq 50); do [ -s "$WORK/port" ] && break; sleep 0.1; done
+URL="http://127.0.0.1:$(cat "$WORK/port")"
+make() { python3 "$HERE/catalogue.py" make "$WWW" "$URL" "$@"; }
+make 5 "$WORK/key.pem"
+
+BASE="$WORK/packages"
+mkdir -p "$BASE"
+cp -r "$DIST/lib" "$BASE/"
+SHA=$(sha256sum "$WWW/beta.zip" | cut -d' ' -f1)
+BETA=$(printf beta | sha256sum | cut -d' ' -f1)
+run --lua "local W, K, B, BETA = '$WWW', '$WORK', '$BASE', '$BETA'"'
+local function read(p) local f = io.open(p, "rb") if not f then return nil end local d = f:read("a") f:close() return d end
+local function files(path, size, sha) return { { path = path, size = size, sha256 = sha } } end
+lumen.spawn(function()
+	local data, sig, key = read(W .. "/catalogue.json"), read(W .. "/catalogue.json.sig"), read(K .. "/pub.pem")
+	lumen.log("verify", lumen.verify(data, sig, key))
+	lumen.log("changed", lumen.verify(data .. " ", sig, key))
+	lumen.log("cut", lumen.verify(data, sig:sub(1, 20), key))
+	lumen.log("nokey", lumen.verify(data, sig, "not a key"))
+	lumen.log("sha", lumen.sha256(W .. "/beta.zip"))
+	lumen.log("nofile", lumen.sha256(W .. "/none"))
+	local z = W .. "/beta.zip"
+	lumen.log("unzip", lumen.unzip(z, B .. "/out", files("default.xex", 4, BETA)), read(B .. "/out/default.xex"))
+	lumen.log("size", lumen.unzip(z, B .. "/no", files("default.xex", 5, BETA)))
+	lumen.log("sum", lumen.unzip(z, B .. "/no", files("default.xex", 4, ("0"):rep(64))))
+	lumen.log("absent", lumen.unzip(z, B .. "/no", files("other", 4, BETA)))
+	lumen.log("notzip", lumen.unzip(K .. "/pub.pem", B .. "/no", files("default.xex", 4, BETA)))
+	for _, path in ipairs({ "../x", "/x", "a//b", "a/../x", "a\\x", "c:x", "x.", "", ("n"):rep(38) }) do
+		lumen.log("path", path, (lumen.unzip(z, B .. "/no", files(path, 4, BETA))))
+	end
+	lumen.notify("packages done")
+end)' until:"packages done"
+check "a signature is checked" has "lua: verify true"
+check "changed data, a cut signature and a bad key are refused" bash -c "grep -qF \"changed nil the signature isn't the key's\" '$WORK/out' && grep -qF 'cut nil' '$WORK/out' && grep -qF \"nokey nil the key isn't\" '$WORK/out'"
+check "a file's SHA-256 is worked out, or why not" bash -c "grep -qF 'sha $SHA' '$WORK/out' && grep -qF 'nofile nil can' '$WORK/out'"
+check "a zip is unpacked" has "lua: unzip true beta"
+check "a file of another size or checksum, one that isn't there, and no zip are refused" bash -c "for w in size sum absent notzip; do grep -qF \"lua: \$w nil\" '$WORK/out' || exit 1; done"
+check "and leave nothing behind" test ! -e "$BASE/no"
+check "paths leading out of the folder, or that FATX can't hold, are refused" bash -c "[ \$(grep -c 'lua: path .*nil$' '$WORK/out') = 9 ] && test ! -e '$BASE/x'"
+
+# The homebrew plugin
+BASE="$WORK/homebrew"
+G="$BASE/games"
+mkdir -p "$BASE/plugins" "$G"
+cp -r "$DIST/lib" "$DIST/ui" "$BASE/"
+cp -r "$DIST/plugins/homebrew" "$BASE/plugins/"
+cp "$WORK/pub.pem" "$BASE/plugins/homebrew/key.pem"
+echo "$URL/catalogue.json" >"$BASE/plugins/homebrew/source.txt"
+OPEN="start pick:Games pick:Get"
+run $OPEN until:"Tools ·" screen real:1000 pick:Alpha screen b b b screen
+check "the catalogue is listed" bash -c "grep -qE '^\|> Alpha +Tools · ' '$WORK/out' && grep -qE '^\|  Beta' '$WORK/out'"
+check "an app whose files would leave its folder is left out" bash -c "grep -qF 'left out: escape' '$WORK/out' && ! grep -qE '^\|.*Escape' '$WORK/out'"
+check "its screenshots are fetched" bash -c "ls '$BASE/homebrew/shots/' | grep -qE '^[0-9a-f]{16}\.png$'"
+check "an app's dialog says what it is and needs" bash -c "grep -qF 'What it is.' '$WORK/out' && grep -qF 'Needs: A thing' '$WORK/out' && grep -qF '|[ >Install Close' '$WORK/out'"
+run $OPEN until:"Tools ·" pick:Alpha a until:"is installed" screen b b b b screen
+check "Install downloads, checks and unpacks it" bash -c "grep -qF 'alpha 0.1 installed' '$WORK/out' && test -s '$G/alpha/alpha.xex' && test -s '$G/alpha/data/deep/a.bin' && test -s '$G/alpha/old/gone.bin'"
+check "with a receipt, nothing half-written, and the zip gone" bash -c "grep -q '\"version_number\": *1' '$G/alpha/app.json' && [ -z \"\$(find '$BASE' -name '*.part' -o -name '*.zip')\" ]"
+check "it's among the games, though it has no default.xex" bash -c "grep -qE '^\|> alpha' '$WORK/out' && ! grep -qF \"isn't one of the game folders\" '$WORK/out'"
+run $OPEN until:"Tools ·" pick:Beta a until:"is by someone" screen a screen
+check "someone else's app is asked about, Cancel first" bash -c "grep -qF '|[ >Cancel Install' '$WORK/out' && test ! -e '$G/beta'"
+run $OPEN until:"Tools ·" pick:Beta a until:"is by someone" right a until:"is installed" right a
+check "then installed, and started from there" bash -c "test -s '$G/beta/default.xex' && grep -qE 'launch.*beta/default.xex' '$WORK/out'"
+run $OPEN until:"Tools ·" pick:Slow a until:"KB of" real:400 screen a real:500 screen
+check "a download shows how far it is, and Cancel stops it" bash -c "grep -qE '^\|\[ [0-9]+% [0-9.]+ KB of' '$WORK/out' && grep -qF 'slow 0.1 not installed cancelled' '$WORK/out' && test ! -e '$G/slow' && [ -z \"\$(ls '$BASE/homebrew' | grep slow)\" ]"
+
+echo mine >"$G/alpha/data/save.dat"
+make 6 "$WORK/key.pem" --v2 --spoil package
+run $OPEN until:"Update to 0.2" pick:Alpha screen a until:"Can't install" screen
+check "an update is offered" has "|[ >Update Start Remove Close"
+check "a package that isn't the one signed is refused, the app left as it was" bash -c "grep -qF 'its checksum differs' '$WORK/out' && tail -c1 '$G/alpha/alpha.xex' | grep -q 1 && test -s '$G/alpha/old/gone.bin'"
+make 7 "$WORK/key.pem" --v2 --spoil file
+run $OPEN until:"Update to 0.2" pick:Alpha a until:"Can't install" screen
+check "so is a file in it" bash -c "grep -qF \"alpha.xex isn't the file it should be\" '$WORK/out' && tail -c1 '$G/alpha/alpha.xex' | grep -q 1 && [ -z \"\$(find '$G' -name '*.part')\" ]"
+make 8 "$WORK/key.pem" --v2
+run $OPEN until:"Update to 0.2" pick:Alpha a until:"is updated"
+check "an update puts the new files in and takes the old one's away" bash -c "tail -c1 '$G/alpha/alpha.xex' | grep -q 2 && test -s '$G/alpha/data/new.bin' && test ! -e '$G/alpha/old' && grep -q mine '$G/alpha/data/save.dat'"
+
+make 9 "$WORK/other.pem"
+run $OPEN until:"Tools ·" screen
+check "a catalogue signed with another key isn't used, the last good one is" bash -c "grep -qF \"the signature isn't the key's\" '$WORK/out' && grep -qE '^\|. Alpha +Installed' '$WORK/out'"
+make 9 "$WORK/key.pem" --spoil signature
+run $OPEN until:"Tools ·"
+check "nor one changed since it was signed" has "the signature isn't the key's"
+make 3 "$WORK/key.pem"
+run $OPEN until:"Tools ·"
+check "nor an older one" has "older than the one kept"
+mv "$BASE/homebrew/catalogue.json" "$WORK/kept.json"
+make 9 "$WORK/other.pem"
+run $OPEN until:"Can't get" screen
+check "with none kept, the page says why there's nothing" bash -c "grep -qE \"^\|.*the signature isn't\" '$WORK/out'"
+make 8 "$WORK/key.pem" --v2
+
+run $OPEN until:"Tools ·" pick:Alpha right a until:"Remove Alpha?" screen right a real:300 screen
+check "Remove asks, then takes away what came with it" bash -c "grep -qF '|[ >Cancel Remove' '$WORK/out' && test ! -e '$G/alpha/alpha.xex' && test ! -e '$G/alpha/app.json' && test ! -e '$G/alpha/data/deep'"
+check "but not what was added" bash -c "grep -q mine '$G/alpha/data/save.dat' && grep -qF 'your files are still in' '$WORK/out'"
+run $OPEN until:"Tools ·" pick:Beta right a until:"Remove Beta?" right a real:300
+check "the folder goes when nothing is left in it" test ! -e "$G/beta"
+exit $FAILED

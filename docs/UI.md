@@ -23,6 +23,7 @@ RmlUi at all.
 | --- | --- |
 | The page and its look | `ui/shell.rml`, `ui/shell.rcss`, `ui/fonts/`, `ui/images/` |
 | The page at 480 lines (the original Xbox) | `ui/480p.rcss`, added after `shell.rcss` on a screen under 640 lines |
+| Dialogs | `ui/dialog.rcss`, under `shell.rcss`: rules for them there win |
 | The shell: the core's pages on the page | `src/ui/shell.cpp` |
 | Font engine on stb_truetype (instead of FreeType) | `src/ui/ui_font.cpp` |
 | Files from Lumen's folder, RmlUi's log, image decoding (stb_image) | `src/ui/ui_system.cpp` |
@@ -51,6 +52,7 @@ docs/THEMES.md has the classes the shell sets, the palette, and changing the loo
 | `hints` | `span.button.<a|b|x|y|bumper|start>` and what each does on this page; the first also has `first` |
 | `version` | "Lumen 0.5.0" (not shown at 480 lines) |
 | `toasts` | a `div.toast` per notification showing, oldest first |
+| `dialog` | the dialog over the page (`shown` while there's one, `pictured` with a picture, `progress` with a bar), and in it `dialog-title`, `dialog-text` (a `div` a line, `.gap` for an empty one), `dialog-picture`, `dialog-fill` (the bar, its width), `dialog-status` and `dialog-buttons` (`.dialog-button`, the chosen one `.selected`); `footer` has the class `dialog` meanwhile. A page without a `dialog` gets one added |
 
 The cover row's overflow must stay hidden: the shell scrolls it itself, easing the selected cover to the middle.
 
@@ -177,7 +179,9 @@ place under the row. A game's cover is the first of these that exists:
 1. `cover.jpg` or `cover.png` in the game's folder (for a package, the title ID's folder, or the folder that holds
    it);
 2. `covers/<title ID>.jpg` or `.png` in Lumen's folder, the ID as eight hex digits (`covers/4D5307E6.png`);
-3. `covers/<folder name>.jpg` or `.png` in Lumen's folder.
+3. `covers/<folder name>.jpg` or `.png` in Lumen's folder;
+4. `ui/covers/`, by folder name and then by name, in small letters with `-` between words (`god-unlocker.png`): those
+   that come with Lumen, for homebrew, which the sources below have none for (`tools/make_homebrew_covers.py` draws them).
 
 Not by the name a game is shown by: it can change (a plugin can rename a title) and can hold characters a file's
 name can't. A game without a cover gets a card with its name, and with its title's icon from `lumen.db` when there's

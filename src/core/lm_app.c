@@ -284,7 +284,7 @@ static void trigger_scroll(lm_app *app, uint64_t now_ms)
 	const int depth = app->trigger[dir == 1 ? 1 : 0];
 	const int limit = app->scroll_dir == dir ? TRIGGER_RELEASE : TRIGGER_PRESS;
 	lm_page *page = lm_app_top(app);
-	if (depth < limit || page == NULL) {
+	if (depth < limit || page == NULL || app->dialog.id) {
 		app->scroll_dir = 0;
 		return;
 	}
@@ -317,6 +317,10 @@ void lm_app_set_triggers(lm_app *app, int left, int right)
 
 static void handle(lm_app *app, uint32_t pressed)
 {
+	if (app->dialog.id) {
+		lm_dialog_press(app, pressed);
+		return;
+	}
 	lm_page *page = lm_app_top(app);
 	if (page == NULL)
 		return;

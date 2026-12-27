@@ -129,6 +129,52 @@ body {
 	line-height: 23px;
 }
 
+/* The dialog. */
+#dialog {
+	padding: 20px 40px;
+}
+
+#dialog-box {
+	width: 540px;
+	padding: 18px 20px;
+}
+
+#dialog-title {
+	font-size: 22px;
+}
+
+#dialog-body {
+	margin-top: 10px;
+}
+
+#dialog-picture {
+	flex: 0 0 200px;
+	height: 113px;
+	margin-right: 16px;
+}
+
+#dialog-text {
+	font-size: 16px;
+	line-height: 21px;
+}
+
+#dialog-status {
+	font-size: 15px;
+}
+
+#dialog-buttons {
+	margin-top: 14px;
+}
+
+.dialog-button {
+	min-width: 80px;
+	height: 34px;
+	margin-left: 8px;
+	padding: 0 12px;
+	font-size: 16px;
+	line-height: 34px;
+}
+
 /* The photo viewer's words. */
 #photo-message {
 	font-size: 21px;
