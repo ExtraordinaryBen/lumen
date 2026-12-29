@@ -41,3 +41,13 @@
 #cover-title {
 	font-size: 28px;
 }
+
+/* The games' hints nearly fill the line, so the pill's ends go past the page's margins, not the words. */
+#footer {
+	margin-left: -20px;
+	margin-right: -20px;
+}
+
+#hints {
+	padding: 4px 14px;
+}
