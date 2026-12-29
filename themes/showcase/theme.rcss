@@ -1,0 +1,162 @@
+/* Showcase: the covers as a shelf, the selected case in front and its neighbours receding behind it, and lists as a
+   column of cards. Rules over Lumen's own stylesheet (docs/THEMES.md); every colour is the palette's, so it suits any
+   color scheme. */
+
+/* A glow behind the page, in the accent: an image, as not every renderer draws a radial gradient. Its path
+   is from ui/, not from here, as the decorator has a var() in it (docs/THEMES.md). */
+body {
+	decorator: image(../themes/showcase/glow.png fill), linear-gradient(180deg, var(--background), var(--background-end));
+	image-color: var(--accent);
+}
+
+/* The header: where you are, large, without the name. */
+#name {
+	display: none;
+}
+
+#path {
+	margin-left: 6dp;
+	font-size: 30dp;
+}
+
+/* Lists: a column in the middle, each row a card. Not Now Playing's, which is over the visualizer. */
+#list {
+	margin: 0 130dp;
+}
+
+#content.pictured #list {
+	margin-left: 0;
+}
+
+.row {
+	height: 48dp;
+	line-height: 48dp;
+	margin-bottom: 7dp;
+	padding: 0 22dp;
+	border-radius: 12dp;
+	background-color: var(--surface);
+}
+
+.row.selected {
+	background-color: var(--accent);
+}
+
+.swatch {
+	margin-top: 11dp;
+}
+
+#empty {
+	margin: 0 130dp;
+}
+
+#content.player #list {
+	margin: 0;
+}
+
+#content.player .row {
+	margin-bottom: 0;
+}
+
+/* The shelf, to the screen's edges. Every case stands on the same floor, so all are scaled from the bottom. */
+#covers {
+	padding-top: 0;
+}
+
+#cover-row {
+	align-items: flex-end;
+	height: 372dp;
+	margin: 0 -64dp;
+	padding: 0 535dp 12dp;
+}
+
+/* Cells overlap. The nearer a case is the higher it's stacked, and each has the background behind its cover, so a dimmed
+   one darkens instead of showing the case behind it. */
+.cell {
+	width: 210dp;
+	height: 294dp;
+	margin: 0 -35dp;
+	border-radius: 6dp;
+	background-color: var(--background);
+	transform-origin: center bottom;
+	transition: transform 0.18s cubic-out;
+}
+
+.cell.far {
+	z-index: 1;
+	transform: translateX(-14dp) scale(0.56);
+}
+
+.cell.far.before {
+	transform: translateX(14dp) scale(0.56);
+}
+
+.cell.mid {
+	z-index: 2;
+	transform: translateX(0dp) scale(0.68);
+}
+
+.cell.near {
+	z-index: 3;
+	transform: translateX(14dp) scale(0.82);
+}
+
+.cell.near.before {
+	transform: translateX(-14dp) scale(0.82);
+}
+
+.cell.selected {
+	z-index: 4;
+	transform: translateX(0dp) scale(1.18);
+}
+
+.cell .cover {
+	opacity: 0.3;
+	transition: opacity border-color 0.18s cubic-out;
+}
+
+.cell.mid .cover {
+	opacity: 0.5;
+}
+
+.cell.near .cover {
+	opacity: 0.75;
+}
+
+.cell.selected .cover {
+	opacity: 1;
+	transform: none;
+}
+
+.cell.away .cover,
+.cell.away.selected .cover {
+	opacity: 0.2;
+}
+
+#caption {
+	margin-top: 18dp;
+}
+
+#cover-title {
+	font-size: 42dp;
+}
+
+#cover-count {
+	font-size: 20dp;
+}
+
+/* The footer: the hints in the middle, on a pill. */
+#hints {
+	flex: 0 1 auto;
+	margin: 0 auto;
+	padding: 5dp 20dp;
+	border-radius: 18dp;
+	background-color: var(--surface);
+}
+
+#footer {
+	margin-top: 14dp;
+}
+
+#version {
+	display: none;
+}

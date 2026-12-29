@@ -116,7 +116,10 @@ typedef enum lm_action {
 	/* The Photos page (lm_photos.c), from the Menu; a picture on it, arg its index in the list, opened in the viewer. */
 	LM_ACT_PHOTOS,
 	LM_ACT_PHOTO,
-	/* The theme editor (lm_theme.c): its page; the presets' page; a preset applied, arg its index; a colour's picker,
+	/* The Theme page (lm_theme.c), and a theme on it, arg its index among those found, -1 for Lumen's own look. */
+	LM_ACT_LAYOUTS,
+	LM_ACT_LAYOUT,
+	/* The Color scheme page (lm_theme.c); the presets' page; a preset applied, arg its index; a colour's picker,
 	 * arg its index; the picker's hue, saturation or lightness (left and right change it); typing a colour's code;
 	 * the colour's default; a swatch, arg its index. */
 	LM_ACT_THEME,
@@ -283,7 +286,7 @@ typedef struct lm_app {
 	int scan_set;
 	/* Each setting's value, an index into its choices (lm_settings.c). */
 	int settings[LM_SETTING_COUNT];
-	/* The theme's colours, as changed on screen (lm_theme.c). */
+	/* The theme chosen and the color scheme (lm_theme.c). */
 	lm_theme theme;
 	/* The folder browser's state while it's open (lm_folders.c). */
 	struct lm_browse *browse;

@@ -1,5 +1,5 @@
-/* The page on a small screen: 480 lines, the original Xbox's usual picture. The shell adds this after shell.rcss when the
-   screen is under 640 lines (src/ui/shell.cpp), so a theme that replaces shell.rcss keeps it. shell.rcss is laid out for
+/* The page on a small screen: 480 lines, the original Xbox's usual picture. The shell adds this after shell.rcss and the
+   theme's rules when the screen is under 640 lines (src/ui/shell.cpp); a theme's own 480p.rcss goes after it. shell.rcss is laid out for
    1280x720 and scaled down here through dp (1dp is 0.75 of a pixel at 480 lines); text at that scale is small and falls
    between sizes, so what's read has whole-pixel sizes of its own below, larger than the scale would make it. */
 

@@ -1,9 +1,11 @@
 #include "lm_theme.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "lm_app.h"
 #include "lm_config.h"
@@ -80,9 +82,12 @@ enum { SWATCH_COUNT = sizeof SWATCHES / sizeof SWATCHES[0] };
 /* The picker's rows before its swatches. */
 enum { ROW_HUE, ROW_SATURATION, ROW_LIGHTNESS, ROW_TYPE, ROW_DEFAULT, ROW_SWATCHES };
 
-static const char THEME_TITLE[] = "Theme";
-static const char PRESETS_TITLE[] = "Theme presets";
-static const char COMMENT[] = "The theme: a colour changed from the look's, as \"theme = <variable> #rrggbbaa\" (Settings > Theme).";
+static const char LAYOUTS_TITLE[] = "Theme";
+static const char SCHEME_TITLE[] = "Color scheme";
+static const char PRESETS_TITLE[] = "Color presets";
+static const char LAYOUT_COMMENT[] = "The theme: a folder's name in themes, or nothing for Lumen's own look (Settings > Theme).";
+static const char COMMENT[] =
+	"The color scheme: a colour changed from the theme's, as \"color = <variable> #rrggbbaa\" (Settings > Color scheme).";
 
 void lm_theme_init(lm_theme *theme)
 {
@@ -269,18 +274,88 @@ const char *lm_theme_preset_name(const lm_theme *theme)
 	return "Custom";
 }
 
+/* Themes */
+
+/* A folder's name themes/ can have: letters, digits, '-' and '_', so it's safe in a path and an RCSS file's. */
+static int layout_ok(const char *name)
+{
+	const size_t length = strlen(name);
+	if (length == 0 || length >= LM_THEME_NAME)
+		return 0;
+	for (const char *p = name; *p; p++)
+		if (!isalnum((unsigned char)*p) && *p != '-' && *p != '_')
+			return 0;
+	return 1;
+}
+
+/* "night-shelf" as "Night shelf". */
+static void layout_label(const char *name, char *out, size_t out_bytes)
+{
+	snprintf(out, out_bytes, "%s", *name ? name : "Lumen");
+	for (char *p = out; *p; p++)
+		if (*p == '-' || *p == '_')
+			*p = ' ';
+	out[0] = (char)toupper((unsigned char)out[0]);
+}
+
+void lm_theme_layout_label(const lm_theme *theme, char *out, size_t out_bytes)
+{
+	layout_label(theme->layout, out, out_bytes);
+}
+
+static int by_name(const void *a, const void *b)
+{
+	return strcmp(a, b);
+}
+
+/* The folders in themes/ with a theme.rcss, by name. */
+static void find_layouts(lm_app *app)
+{
+	lm_theme *theme = &app->theme;
+	theme->found_count = 0;
+	char root[LM_PATH_BYTES];
+	if (lm_path_join(root, sizeof root, app->base, "themes") != 0)
+		return;
+	DIR *dir = opendir(root);
+	if (dir == NULL)
+		return;
+	struct dirent *entry;
+	while ((entry = readdir(dir)) != NULL && theme->found_count < LM_THEME_MAX) {
+		char folder[LM_PATH_BYTES], file[LM_PATH_BYTES];
+		struct stat info;
+		if (!layout_ok(entry->d_name) || lm_path_join(folder, sizeof folder, root, entry->d_name) != 0 ||
+			lm_path_join(file, sizeof file, folder, "theme.rcss") != 0 || stat(file, &info) != 0 || !S_ISREG(info.st_mode))
+			continue;
+		snprintf(theme->found[theme->found_count++], LM_THEME_NAME, "%s", entry->d_name);
+	}
+	closedir(dir);
+	qsort(theme->found, (size_t)theme->found_count, sizeof theme->found[0], by_name);
+}
+
 /* lumen.ini */
 
 int lm_theme_read(lm_theme *theme, const char *key, const char *value)
 {
-	if (strcmp(key, "theme") != 0)
+	const int is_theme = strcmp(key, "theme") == 0;
+	if (!is_theme && strcmp(key, "color") != 0)
 		return 0;
 	if (*value == '\0')
 		return 1;
 	char name[32];
 	size_t length = strcspn(value, " \t");
+	if (is_theme && value[length] == '\0') {
+		if (!layout_ok(value)) {
+			lm_log("config: theme = %s isn't a theme's name; using Lumen's", value);
+			return 1;
+		}
+		snprintf(theme->layout, sizeof theme->layout, "%s", value);
+		theme->layout_version++;
+		return 1;
+	}
+	if (is_theme)
+		theme->old_lines = 1;
 	if (length >= sizeof name) {
-		lm_log("config: theme = %s isn't a colour of the theme's", value);
+		lm_log("config: %s = %s isn't a colour of the theme's", key, value);
 		return 1;
 	}
 	memcpy(name, value, length);
@@ -291,7 +366,7 @@ int lm_theme_read(lm_theme *theme, const char *key, const char *value)
 		uint32_t color;
 		int has_alpha;
 		if (parse_color(value + length, &color, &has_alpha) != 0) {
-			lm_log("config: theme = %s: not a colour; using the look's", value);
+			lm_log("config: %s = %s: not a colour; using the theme's", key, value);
 			return 1;
 		}
 		theme->colors[i] = color;
@@ -299,11 +374,17 @@ int lm_theme_read(lm_theme *theme, const char *key, const char *value)
 		theme->version++;
 		return 1;
 	}
-	lm_log("config: theme = %s isn't a colour of the theme's", value);
+	lm_log("config: %s = %s isn't a colour of the theme's", key, value);
 	return 1;
 }
 
-/* Every changed colour written as theme lines. */
+static int save_layout(lm_app *app)
+{
+	const char *value = app->theme.layout;
+	return lm_config_write(app->base, "theme", &value, *value ? 1 : 0, LAYOUT_COMMENT);
+}
+
+/* Every changed colour written as color lines, and those that were theme lines taken out. */
 static void save(lm_app *app)
 {
 	lm_theme *theme = &app->theme;
@@ -317,8 +398,13 @@ static void save(lm_app *app)
 		values[count] = lines[count];
 		count++;
 	}
-	if (lm_config_write(app->base, "theme", values, count, COMMENT) == 0)
-		lm_log("config: theme: %u colour%s changed (%s)", (unsigned)count, count == 1 ? "" : "s", lm_theme_preset_name(theme));
+	int saved = lm_config_write(app->base, "color", values, count, COMMENT) == 0;
+	if (saved && theme->old_lines) {
+		saved = save_layout(app) == 0;
+		theme->old_lines = !saved;
+	}
+	if (saved)
+		lm_log("config: color: %u colour%s changed (%s)", (unsigned)count, count == 1 ? "" : "s", lm_theme_preset_name(theme));
 	else
 		lm_app_notify(app, "Couldn't save lumen.ini");
 }
@@ -355,6 +441,20 @@ static lm_page *find_page(lm_app *app, const char *title)
 		if (!app->stack[i]->lua && app->stack[i]->kind == LM_PAGE_LIST && strcmp(app->stack[i]->title, title) == 0)
 			return app->stack[i];
 	return NULL;
+}
+
+static void fill_layouts(lm_app *app, lm_page *page)
+{
+	const lm_theme *theme = &app->theme;
+	lm_page_clear(page);
+	lm_page_add(page, "Lumen", theme->layout[0] ? "" : "In use", LM_ACT_LAYOUT, -1);
+	for (int i = 0; i < theme->found_count; i++) {
+		char label[LM_THEME_NAME];
+		layout_label(theme->found[i], label, sizeof label);
+		lm_page_add(page, label, strcmp(theme->found[i], theme->layout) == 0 ? "In use" : "", LM_ACT_LAYOUT, i);
+	}
+	if (page->selected >= page->count)
+		page->selected = 0;
 }
 
 static void fill_theme(lm_app *app, lm_page *page)
@@ -399,7 +499,7 @@ static void fill_picker(lm_app *app, lm_page *page)
 	snprintf(text, sizeof text, "\xE2\x80\xB9 %d%% \xE2\x80\xBA", theme->lightness);
 	add_color(page, "Lightness", text, LM_ACT_THEME_HSL, ROW_LIGHTNESS, color);
 	format_color(color, text, sizeof text);
-	lm_page_add(page, "Type a colour code", text, LM_ACT_THEME_TYPE, 0);
+	lm_page_add(page, "Type a color code", text, LM_ACT_THEME_TYPE, 0);
 	format_color(theme->defaults[index], text, sizeof text);
 	add_color(page, theme->set[index] ? "Back to the default" : "The default", text, LM_ACT_THEME_DEFAULT, 0,
 		theme->defaults[index]);
@@ -413,8 +513,10 @@ static void fill_picker(lm_app *app, lm_page *page)
 /* After a change: the picker's rows and the pages under it showing it. */
 static void refresh(lm_app *app)
 {
-	lm_page *page = find_page(app, THEME_TITLE);
+	lm_page *page = find_page(app, LAYOUTS_TITLE);
 	if (page)
+		fill_layouts(app, page);
+	if ((page = find_page(app, SCHEME_TITLE)) != NULL)
 		fill_theme(app, page);
 	if ((page = find_page(app, PRESETS_TITLE)) != NULL)
 		fill_presets(app, page);
@@ -470,7 +572,7 @@ static void typed(lm_app *app, const char *text, int arg, const char *path)
 	int has_alpha;
 	if (parse_color(text, &color, &has_alpha) != 0) {
 		char message[LM_LABEL_BYTES];
-		snprintf(message, sizeof message, "Not a colour code: %s", text);
+		snprintf(message, sizeof message, "Not a color code: %s", text);
 		lm_app_notify(app, message);
 		return;
 	}
@@ -491,7 +593,29 @@ static void apply_preset(lm_app *app, int preset)
 	save(app);
 	refresh(app);
 	char message[LM_LABEL_BYTES];
-	snprintf(message, sizeof message, "Theme: %s", PRESETS[preset].name);
+	snprintf(message, sizeof message, "Color scheme: %s", PRESETS[preset].name);
+	lm_app_notify(app, message);
+}
+
+/* The theme chosen: its index in found, -1 for Lumen's own look. The shell shows it from the next frame. */
+static void apply_layout(lm_app *app, int index)
+{
+	lm_theme *theme = &app->theme;
+	if (index >= theme->found_count)
+		return;
+	/* A theme line is the theme's from here on, so colours kept as those are moved first. */
+	if (theme->old_lines)
+		save(app);
+	snprintf(theme->layout, sizeof theme->layout, "%s", index < 0 ? "" : theme->found[index]);
+	theme->layout_version++;
+	char label[LM_THEME_NAME], message[LM_LABEL_BYTES];
+	lm_theme_layout_label(theme, label, sizeof label);
+	snprintf(message, sizeof message, "Theme: %s", label);
+	if (save_layout(app) == 0)
+		lm_log("config: theme = %s", theme->layout);
+	else
+		snprintf(message, sizeof message, "Couldn't save lumen.ini");
+	refresh(app);
 	lm_app_notify(app, message);
 }
 
@@ -500,8 +624,19 @@ int lm_theme_activate(lm_app *app, lm_page *page, const lm_item *item)
 	(void)page;
 	lm_theme *theme = &app->theme;
 	switch (item->action) {
+	case LM_ACT_LAYOUTS: {
+		lm_page *opened = lm_app_push_page(app, LAYOUTS_TITLE, 0);
+		if (opened) {
+			find_layouts(app);
+			fill_layouts(app, opened);
+		}
+		return 1;
+	}
+	case LM_ACT_LAYOUT:
+		apply_layout(app, item->arg);
+		return 1;
 	case LM_ACT_THEME: {
-		lm_page *opened = lm_app_push_page(app, THEME_TITLE, 0);
+		lm_page *opened = lm_app_push_page(app, SCHEME_TITLE, 0);
 		if (opened)
 			fill_theme(app, opened);
 		return 1;
@@ -523,7 +658,7 @@ int lm_theme_activate(lm_app *app, lm_page *page, const lm_item *item)
 	case LM_ACT_THEME_TYPE: {
 		char hex[16];
 		format_color(lm_theme_color(theme, theme->editing), hex, sizeof hex);
-		lm_app_ask_text(app, "Colour code, as #rrggbb", hex, 10, typed, theme->editing, NULL);
+		lm_app_ask_text(app, "Color code, as #rrggbb", hex, 10, typed, theme->editing, NULL);
 		return 1;
 	}
 	case LM_ACT_THEME_DEFAULT:

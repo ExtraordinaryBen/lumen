@@ -555,47 +555,78 @@ check "a new lumen.xex goes in beside the running one" bash -c "[ \"\$(cat '$DEV
 check "a reload loads the plugins again, one sent since included, without a restart" bash -c "grep -qx 'POST /reload 200' '$WORK/dev_ok' && grep -qF '[added] here after a reload' '$WORK/out' && [ \$(grep -n 'here after a reload' '$WORK/out' | cut -d: -f1) -lt \$(grep -n '^launched:' '$WORK/out' | cut -d: -f1) ]"
 check "and a restart starts it" bash -c "grep -qx 'POST /restart 200' '$WORK/dev_ok' && grep -qF 'launched: $DEV/lumen-update.xex' '$WORK/out'"
 
-# The theme editor: Menu > Settings > Theme. Its own folder, with the
+# The color scheme: Menu > Settings > Color scheme. Its own folder, with the
 # UI, so what's set can be seen drawn.
 TH="$WORK/theme"
 mkdir -p "$TH/games/alpha"
-cp -r "$DIST/lib" "$DIST/ui" "$TH/"
+cp -r "$DIST/lib" "$DIST/ui" "$DIST/themes" "$TH/"
 touch "$TH/games/alpha/default.xex"
 printf '# mine\nscan = %s/games\n' "$TH" >"$TH/lumen.ini"
 runth() { HOST_BASE="$TH" runlib_base "$@"; }
-printf 'theme = accent #ff7a45ff\n' >>"$TH/lumen.ini"
+printf 'color = accent #ff7a45ff\n' >>"$TH/lumen.ini"
 runth wait:300 pixel:70,64
 check "the logo follows the theme's accent" has "pixel 70,64 = FFFFBA9E"
-sed -i '/^theme = accent #ff7a45ff$/d' "$TH/lumen.ini"
-runth start pick:Settings screen pick:Theme screen
-check "Menu > Settings has Theme, its preset beside it" bash -c "grep -qE '^\|> Theme +Lumen' '$WORK/out'"
-check "Theme lists the presets and each colour, from the stylesheet" bash -c "grep -qF 'Settings > Theme' '$WORK/out' && grep -qE 'Presets +Lumen' '$WORK/out' && grep -qE 'Background, bottom +#0e1420' '$WORK/out' && grep -qE 'Accent +#4fc3b0' '$WORK/out' && grep -qE 'Notifications +#1b2638f0' '$WORK/out'"
+sed -i '/^color = accent #ff7a45ff$/d' "$TH/lumen.ini"
+runth start pick:Settings screen pick:Color screen
+check "Menu > Settings has the theme and the color scheme, each beside its name" bash -c "grep -qE '^\|> Theme +Lumen' '$WORK/out' && grep -qE '^\|  Color scheme +Lumen' '$WORK/out'"
+check "Color scheme lists the presets and each colour, from the stylesheet" bash -c "grep -qF 'Settings > Color scheme' '$WORK/out' && grep -qE 'Presets +Lumen' '$WORK/out' && grep -qE 'Background, bottom +#0e1420' '$WORK/out' && grep -qE 'Accent +#4fc3b0' '$WORK/out' && grep -qE 'Notifications +#1b2638f0' '$WORK/out'"
 # A gradient background: Background, bottom set apart from Background, the page fades from one to the other.
-printf 'theme = background-end #3a1a4aff\n' >>"$TH/lumen.ini"
+printf 'color = background-end #3a1a4aff\n' >>"$TH/lumen.ini"
 runth wait:300 pixel:5,5 pixel:5,360 pixel:5,714
 check "Background, bottom fades the background into it" bash -c "grep -qF 'pixel 5,5 = FF0E1420' '$WORK/out' && grep -qF 'pixel 5,360 = FF241735' '$WORK/out' && grep -qF 'pixel 5,714 = FF3A1A4A' '$WORK/out'"
-sed -i '/^theme = background-end /d' "$TH/lumen.ini"
-runth start pick:Settings pick:Theme down down down down down down down a right right screen b screen
-check "the picker's hue moves with left and right" bash -c "grep -qF 'Settings > Theme > Accent' '$WORK/out' && grep -qF '‹ 180° ›' '$WORK/out' && grep -qE 'Type a colour code +#50c3c3' '$WORK/out'"
-check "B saves the colour, the scrollbar following the accent" bash -c "grep -qx 'theme = accent #50c3c3ff' '$TH/lumen.ini' && grep -qx 'theme = accent-soft #50c3c3a0' '$TH/lumen.ini' && grep -qx '# mine' '$TH/lumen.ini'"
-check "and Theme shows it, as no preset's" bash -c "grep -qE '^\|> Accent +#50c3c3' '$WORK/out' && grep -qE 'Presets +Custom' '$WORK/out'"
-runth start pick:Settings pick:Theme down down down down down down down a down down down a type:nope a type:#c2562c b screen
-check "a code that isn't a colour is said so" has "notify: Not a colour code: nope"
-check "a typed code sets the colour" bash -c "grep -qE '^\|> Accent +#c2562c' '$WORK/out' && grep -qx 'theme = accent #c2562cff' '$TH/lumen.ini'"
-runth start pick:Settings pick:Theme down down down down down down down a down down down down a b screen
-check "the picker's default puts a colour back" bash -c "grep -qE '^\|> Accent +#4fc3b0' '$WORK/out' && ! grep -q '^theme = accent ' '$TH/lumen.ini'"
-runth start pick:Settings pick:Theme a down down down down down down down a screen
-check "a preset sets the whole palette" bash -c "grep -qE '^\|> Daylight +In use' '$WORK/out' && grep -qx 'theme = background #eef1f5ff' '$TH/lumen.ini' && grep -qF 'notify: Theme: Daylight'  '$WORK/out'"
+sed -i '/^color = background-end /d' "$TH/lumen.ini"
+runth start pick:Settings pick:Color down down down down down down down a right right screen b screen
+check "the picker's hue moves with left and right" bash -c "grep -qF 'Settings > Color scheme > Accent' '$WORK/out' && grep -qF '‹ 180° ›' '$WORK/out' && grep -qE 'Type a color code +#50c3c3' '$WORK/out'"
+check "B saves the colour, the scrollbar following the accent" bash -c "grep -qx 'color = accent #50c3c3ff' '$TH/lumen.ini' && grep -qx 'color = accent-soft #50c3c3a0' '$TH/lumen.ini' && grep -qx '# mine' '$TH/lumen.ini'"
+check "and Color scheme shows it, as no preset's" bash -c "grep -qE '^\|> Accent +#50c3c3' '$WORK/out' && grep -qE 'Presets +Custom' '$WORK/out'"
+runth start pick:Settings pick:Color down down down down down down down a down down down a type:nope a type:#c2562c b screen
+check "a code that isn't a colour is said so" has "notify: Not a color code: nope"
+check "a typed code sets the colour" bash -c "grep -qE '^\|> Accent +#c2562c' '$WORK/out' && grep -qx 'color = accent #c2562cff' '$TH/lumen.ini'"
+runth start pick:Settings pick:Color down down down down down down down a down down down down a b screen
+check "the picker's default puts a colour back" bash -c "grep -qE '^\|> Accent +#4fc3b0' '$WORK/out' && ! grep -q '^color = accent ' '$TH/lumen.ini'"
+runth start pick:Settings pick:Color a down down down down down down down a screen
+check "a preset sets the whole palette" bash -c "grep -qE '^\|> Daylight +In use' '$WORK/out' && grep -qx 'color = background #eef1f5ff' '$TH/lumen.ini' && grep -qF 'notify: Color scheme: Daylight'  '$WORK/out'"
 runth start wait:100 pixel:600,140 pixel:5,5 pick:Settings screen
-check "the next start draws it" bash -c "grep -qF 'pixel 600,140 = FF2A7DE1' '$WORK/out' && grep -qF 'pixel 5,5 = FFEEF1F5' '$WORK/out' && grep -qE '^\|> Theme +Daylight' '$WORK/out'"
+check "the next start draws it" bash -c "grep -qF 'pixel 600,140 = FF2A7DE1' '$WORK/out' && grep -qF 'pixel 5,5 = FFEEF1F5' '$WORK/out' && grep -qE '^\|  Color scheme +Daylight' '$WORK/out'"
 check "a theme draws without RmlUi's warnings" bash -c "! grep -qF 'rml: warning' '$WORK/out' && ! grep -qF 'rml: error' '$WORK/out'"
-runth start pick:Settings pick:Theme a a
-check "Lumen's preset clears the theme lines" bash -c "grep -qx 'theme =' '$TH/lumen.ini' && [ \"\$(grep -c '^theme' '$TH/lumen.ini')\" = 1 ]"
+runth start pick:Settings pick:Color a a
+check "Lumen's preset clears the color lines" bash -c "grep -qx 'color =' '$TH/lumen.ini' && [ \"\$(grep -c '^color' '$TH/lumen.ini')\" = 1 ]"
 runth start wait:100 pixel:600,140
 check "and the look is the stylesheet's again" has "pixel 600,140 = FF4FC3B0"
-printf 'theme = nonsense #ffffff\ntheme = text purple\n' >>"$TH/lumen.ini"
-runth start pick:Settings pick:Theme screen
-check "theme lines it can't use are logged, and the look's colours kept" bash -c "grep -qF 'config: theme = nonsense #ffffff isn'\''t a colour' '$WORK/out' && grep -qF 'config: theme = text purple: not a colour' '$WORK/out' && grep -qE 'Text +#dfe6ee' '$WORK/out'"
+printf 'color = nonsense #ffffff\ncolor = text purple\n' >>"$TH/lumen.ini"
+runth start pick:Settings pick:Color screen
+check "color lines it can't use are logged, and the look's colours kept" bash -c "grep -qF 'config: color = nonsense #ffffff isn'\''t a colour' '$WORK/out' && grep -qF 'config: color = text purple: not a colour' '$WORK/out' && grep -qE 'Text +#dfe6ee' '$WORK/out'"
+# Colours from before there were themes to choose, as theme lines: read, and moved to color lines by the next change.
+printf '# mine\nscan = %s/games\ntheme = accent #ff7a45ff\n' "$TH" >"$TH/lumen.ini"
+runth wait:300 pixel:70,64 start pick:Settings pick:Color down down a down down down down a b
+check "colours kept as theme lines are still read" has "pixel 70,64 = FFFFBA9E"
+check "and a change moves them to color lines" bash -c "grep -qx 'color = accent #ff7a45ff' '$TH/lumen.ini' && ! grep -q '^theme = accent' '$TH/lumen.ini'"
+
+# Themes: Menu > Settings > Theme, those in themes/ with a theme.rcss, over Lumen's own look.
+printf '# mine\nscan = %s/games\n' "$TH" >"$TH/lumen.ini"
+mkdir -p "$TH/themes/no-sheet" "$TH/themes/red-bar"
+printf '.row.selected { background-color: #ff0000; decorator: none; }\nbody { --accent: #00ff00; }\n' >"$TH/themes/red-bar/theme.rcss"
+runth start pick:Settings pick:Theme screen pick:Red wait:100 screen pixel:600,240 b pick:Color screen
+check "Theme lists the themes there are, and Lumen's own look" bash -c "grep -qE '^\|> Lumen +In use' '$WORK/out' && grep -qE '^\|  Glass' '$WORK/out' && grep -qE '^\|  Showcase' '$WORK/out' && ! grep -qi 'no.sheet' '$WORK/out'"
+check "one chosen is in use, drawn at once and saved" bash -c "grep -qE '^\|> Red bar +In use' '$WORK/out' && grep -qF 'pixel 600,240 = FFFF0000' '$WORK/out' && grep -qx 'theme = red-bar' '$TH/lumen.ini'"
+check "its palette is the color scheme's defaults" grep -qE '^\|  Accent +#00ff00' "$WORK/out"
+printf 'color = accent #ff7a45ff\n' >>"$TH/lumen.ini"
+runth wait:300 pixel:600,140 pixel:70,64
+check "the next start has it, the color scheme over it" bash -c "grep -qF 'pixel 600,140 = FFFF0000' '$WORK/out' && grep -qF 'pixel 70,64 = FFFFBA9E' '$WORK/out'"
+runth start pick:Settings pick:Theme pick:Lumen wait:100 b b b wait:100 pixel:600,140
+check "Lumen's own look comes back, the color scheme kept" bash -c "grep -qx 'theme =' '$TH/lumen.ini' && grep -qx 'color = accent #ff7a45ff' '$TH/lumen.ini' && grep -qF 'pixel 600,140 = FFFF7A45' '$WORK/out'"
+for theme in glass showcase; do
+	for size in 1280x720 640x480; do
+		printf 'scan = %s/games\ntheme = %s\ngames_view = covers\n' "$TH" $theme >"$TH/lumen.ini"
+		runth --size $size wait:300 pixel:5,5 start wait:60 pixel:5,5 pick:Settings wait:60 pixel:5,5
+		check "$theme draws at $size without RmlUi's warnings" bash -c "grep -qF 'ui: theme $theme' '$WORK/out' && ! grep -qE 'rml: (warning|error)' '$WORK/out'"
+	done
+done
+for theme in gone ../ui; do
+	printf 'scan = %s/games\ntheme = %s\n' "$TH" $theme >"$TH/lumen.ini"
+	runth wait:300 pixel:600,140
+	check "without the theme named ($theme), it's Lumen's own look" bash -c "grep -qF 'pixel 600,140 = FF4FC3B0' '$WORK/out' && grep -qE \"no themes/gone/theme.rcss|isn't a theme's name\" '$WORK/out'"
+done
 
 # Files: the file manager and the text editor. Each group starts from a fresh folder. Menu > Files opens it, and
 # "down a" Lumen's folder, where games is selected and below it come stuff,

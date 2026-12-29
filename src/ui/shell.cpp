@@ -36,6 +36,8 @@ namespace {
 // are released, so only a screenful or two of images is ever in memory.
 constexpr size_t COVER_LOAD = 6;
 constexpr size_t COVER_KEEP = 10;
+// Covers this near the selected one either side have their distance as a class (MarkCovers): a screen's width of them.
+constexpr size_t COVER_MARK = 6;
 // Images loaded in a frame at most: each is read and uploaded as the page is laid out, so a screenful at once stalls
 // a frame. The others show their cards until a later frame.
 constexpr size_t LOADS_PER_FRAME = 3;
@@ -236,6 +238,11 @@ struct Shell::State {
 	uint32_t clock_version = 0;
 	// The app's theme version the palette was last set on the page at.
 	uint32_t theme_version = UINT32_MAX;
+	// The page's own stylesheet with the dialog's, which the theme's goes over, and the app's layout_version it did at.
+	Rml::SharedPtr<Rml::StyleSheetContainer> page_sheet;
+	uint32_t layout_version = 0;
+	// The cover the cells' classes say how far they are from.
+	size_t marked = SIZE_MAX;
 	// Game Share's download as last shown (the app's download_version), and its row's place in the list or the cover
 	// row, -1 without one.
 	uint32_t download_version = UINT32_MAX;
@@ -481,11 +488,12 @@ struct Shell::State {
 				download_index = (int)i;
 				download_title = page.items[i].label;
 			}
-			rml += Rml::String("<div class=\"cell") + (IsDisc(page, i) ? " disc" : "") + (download ? " download" : "") +
+			rml += Rml::String("<div class=\"cell far") + (IsDisc(page, i) ? " disc" : "") + (download ? " download" : "") +
 				(net ? " network" : "") + (net && net->gone_ms ? " away" : "") + "\" id=\"c" + std::to_string(i) +
 				"\"><div class=\"cover\" id=\"v" + std::to_string(i) + "\"></div></div>";
 		}
 		SetText("cover-row", rml);
+		marked = SIZE_MAX;
 	}
 
 	// The file an image source on the page names, as RmlUi's image element works it out.
@@ -746,9 +754,33 @@ struct Shell::State {
 		}
 	}
 
+	// How far each cover is from the selected one, as classes a theme can use: "near" beside it, "mid" the next, "far"
+	// the rest, as the row is made, and "before" those on its left. Only the cells about the old and the new one are
+	// looked at, as the others are off the screen, and by their place in the row, as finding one by its ID goes through
+	// the page: a library can have thousands.
+	void MarkCovers(size_t centre)
+	{
+		Rml::Element* row = Get("cover-row");
+		if (!row || (size_t)row->GetNumChildren() < cover_shown.size())
+			return;
+		const auto mark = [&](size_t i, size_t) {
+			Rml::Element* cell = row->GetChild((int)i);
+			const size_t distance = i > centre ? i - centre : centre - i;
+			cell->SetClass("near", distance == 1);
+			cell->SetClass("mid", distance == 2);
+			cell->SetClass("far", distance > 2);
+			cell->SetClass("before", i < centre);
+		};
+		if (marked < cover_shown.size() && marked != centre)
+			ByDistance(marked, COVER_MARK, mark);
+		ByDistance(centre, COVER_MARK, mark);
+		marked = centre;
+	}
+
 	// Covers near the selected game shown, the nearest first, far ones released.
 	void ShowCovers(size_t centre)
 	{
+		MarkCovers(centre);
 		ByDistance(centre, COVER_LOAD, [this](size_t i, size_t) {
 			if (!cover_shown[i])
 				ShowCover(i);
@@ -970,7 +1002,59 @@ struct Shell::State {
 		SetText("clock", text);
 	}
 
-	// The page brought up to date with the app's top page.
+	// A stylesheet file, or null without one; one that's there and doesn't load is logged.
+	Rml::SharedPtr<Rml::StyleSheetContainer> LoadSheet(const Rml::String& path)
+	{
+		const Rml::FileHandle file = files->Open(path);
+		if (!file)
+			return nullptr;
+		files->Close(file);
+		auto sheet = Rml::Factory::InstanceStyleSheetFile(path);
+		if (!sheet)
+			lm_log("ui: %s didn't load", path.c_str());
+		return sheet;
+	}
+
+	// The page's stylesheet with the theme's over it, then on a small screen ui/480p.rcss and the theme's own 480p.rcss.
+	// Without the theme's (its folder gone from themes/), Lumen's own look.
+	void ApplyLayout()
+	{
+		layout_version = app->theme.layout_version;
+		Rml::SharedPtr<Rml::StyleSheetContainer> sheet = page_sheet;
+		if (!sheet)
+			return;
+		const auto over = [&sheet](const Rml::SharedPtr<Rml::StyleSheetContainer>& top) {
+			if (top)
+				sheet = sheet->CombineStyleSheetContainer(*top);
+			return top != nullptr;
+		};
+		const Rml::String folder = app->theme.layout[0] ? Rml::String("themes/") + app->theme.layout + "/" : Rml::String();
+		const bool themed = !folder.empty() && over(LoadSheet(folder + "theme.rcss"));
+		if (themed) {
+			lm_log("ui: theme %s", app->theme.layout);
+		} else if (!folder.empty()) {
+			lm_log("ui: no %stheme.rcss that loads, so Lumen's own look", folder.c_str());
+			lm_app_notify(app, (Rml::String("Can't load the theme ") + app->theme.layout).c_str());
+		}
+		if (small) {
+			if (!over(LoadSheet("ui/480p.rcss")))
+				lm_log("ui: ui/480p.rcss didn't load, so the page is laid out for a larger screen");
+			if (themed)
+				over(LoadSheet(folder + "480p.rcss"));
+		}
+		document->SetStyleSheetContainer(sheet);
+		// Its palette is the defaults the color scheme is over: read without the scheme's, which ShowTheme sets again.
+		for (int i = 0; i < LM_THEME_COLORS; i++)
+			document->RemoveProperty(Rml::String("--") + lm_theme_variable(i));
+		theme_version = app->theme.version - 1;
+		document->UpdateDocument();
+		ReadPalette();
+		// The row and the list may have another size: what's selected is put in view again.
+		if (Rml::Element* list = Get("list"))
+			keep_scroll = list->GetScrollTop();
+		settle = true;
+	}
+
 	// The theme's colours read from the stylesheet, as the defaults the theme editor shows and goes back to.
 	void ReadPalette()
 	{
@@ -1264,8 +1348,11 @@ struct Shell::State {
 		}
 	}
 
+	// The page brought up to date with the app's top page.
 	void Sync()
 	{
+		if (app->theme.layout_version != layout_version)
+			ApplyLayout();
 		ShowTheme();
 		const lm_page* top = lm_app_top(app);
 		if (!top)
@@ -1483,16 +1570,10 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 							"<div id=\"dialog-fill\"/></div><div id=\"dialog-status\"/></div><div id=\"dialog-buttons\"/></div>");
 		s.document->AppendChild(std::move(dialog));
 	}
-	if (small) {
-		const auto sheet = Rml::Factory::InstanceStyleSheetFile("ui/480p.rcss");
-		const Rml::StyleSheetContainer* page = s.document->GetStyleSheetContainer();
-		if (sheet && page)
-			s.document->SetStyleSheetContainer(page->CombineStyleSheetContainer(*sheet));
-		else
-			lm_log("ui: ui/480p.rcss didn't load, so the page is laid out for a larger screen");
-	}
-	s.document->UpdateDocument();
-	s.ReadPalette();
+	// A copy, as the document lets go of its own when the theme's is set.
+	if (const Rml::StyleSheetContainer* page = s.document->GetStyleSheetContainer())
+		s.page_sheet = page->CombineStyleSheetContainer(Rml::StyleSheetContainer());
+	s.ApplyLayout();
 	s.SetText("version", "Lumen " LM_VERSION);
 	s.document->Show();
 	lm_log("ui: RmlUi %s, %dx%d", Rml::GetVersion().c_str(), width, height);
@@ -1538,6 +1619,7 @@ void Shell::Render()
 void Shell::Shutdown()
 {
 	State& s = *state;
+	s.page_sheet.reset();
 	if (s.initialised)
 		Rml::Shutdown();
 	// Its thread stopped.

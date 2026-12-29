@@ -257,11 +257,14 @@ static void fill_plugins(lm_app *app, lm_page *page)
 	lm_page_add(page, "Manage plugins", text, LM_ACT_PLUGINS, 0);
 }
 
-/* Settings: the look and the rest that isn't an area's: Theme, the clock, and the FTP server, with where to find it
+/* Settings: the look and the rest that isn't an area's: Theme, Color scheme, the clock, and the FTP server, with where to find it
  * and how to log in while it's on. */
 static void fill_look(lm_app *app, lm_page *page)
 {
-	lm_page_add(page, "Theme", lm_theme_preset_name(&app->theme), LM_ACT_THEME, 0);
+	char layout[LM_THEME_NAME];
+	lm_theme_layout_label(&app->theme, layout, sizeof layout);
+	lm_page_add(page, "Theme", layout, LM_ACT_LAYOUTS, 0);
+	lm_page_add(page, "Color scheme", lm_theme_preset_name(&app->theme), LM_ACT_THEME, 0);
 	add_setting(app, page, LM_SET_CLOCK);
 	add_setting(app, page, LM_SET_FTP);
 	if (app->settings[LM_SET_FTP] != 1)

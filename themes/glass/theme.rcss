@@ -1,0 +1,40 @@
+/* Glass: the header and the page as see-through panels, over Lumen's own stylesheet (docs/THEMES.md). */
+
+body {
+	/* Two soft lights behind the glass panels, over the background's own gradient: the accent from the top right, a
+	   cool blue from the bottom left. They fade out well before the screen's corners. */
+	decorator: radial-gradient(circle farthest-corner at 85% 0%, #4fc3b030, #4fc3b000 50%),
+		radial-gradient(circle farthest-corner at 0% 100%, #4a6fe226, #4a6fe200 38%),
+		linear-gradient(180deg, var(--background), var(--background-end));
+}
+
+/* The header and the page are glass: a see-through white panel, lit from above, with a bright top edge. They reach 14dp
+   past the margins so what's inside keeps its place. */
+#header {
+	margin: 0 -14dp;
+	padding: 0 14dp;
+	box-sizing: border-box;
+	border: 1dp #ffffff1a;
+	border-top-color: #ffffff3a;
+	border-radius: 16dp;
+	background-color: #ffffff0c;
+	decorator: linear-gradient(180deg, #ffffff1c, #ffffff05 45%, #00000014);
+}
+
+#content {
+	margin: 24dp -14dp 0;
+	padding: 8dp 14dp;
+	box-sizing: border-box;
+	border: 1dp #ffffff14;
+	border-top-color: #ffffff30;
+	border-radius: 18dp;
+	background-color: #ffffff08;
+	decorator: linear-gradient(180deg, #ffffff14, #ffffff00 30%, #00000010);
+}
+
+.toast {
+	border: 1dp #ffffff22;
+	border-left: 4dp var(--accent);
+	border-radius: 12dp;
+	decorator: linear-gradient(180deg, #ffffff1c, #ffffff00 55%, #00000018);
+}

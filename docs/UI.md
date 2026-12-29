@@ -145,7 +145,7 @@ Start on the games opens the Menu, an area a row, then Exit to the Xbox dashboar
 | Game Share | on or off; while it's on, the gameshare plugin's pages, this console's name and where it downloads to (docs/GAMESHARE.md) |
 | Files | the file manager (below) |
 | Plugins | the plugins' own entries (`lumen.menu`), then Manage plugins: each plugin, how it loaded, its settings, Reload plugins |
-| Settings | Theme, Clock and the FTP server (docs/FTP.md): on or off, and while it's on, its address, user and password; the look, and what isn't one of the areas' |
+| Settings | Theme, Color scheme, Clock and the FTP server (docs/FTP.md): on or off, and while it's on, its address, user and password; the look, and what isn't one of the areas' |
 | System | what the console is, has and has in its drive (below), and plugins' entries for it (netcheck's Network check) |
 
 Each setting is on one page, Games, Game Share or Settings. A on one moves it on to its next value, saved to
@@ -158,8 +158,8 @@ Each setting is on one page, Games, Game Share or Settings. A on one moves it on
 | Main screen shows | `main_screen = favorites`, `all`, `god`, `arcade`, `xbox` or `folder` | what the main screen starts on, and goes back to when it's changed: the favorites (every game while there are none), every game, or every game of one kind on this console (Games on Demand, Arcade, Original Xbox or Folder games; On the network is only ever reached with LB and RB); a kind the library hasn't shows every game. LB and RB still change it until the next start |
 | Scan for games at start | `scan_at_start = no` or `yes` | scan again at each start, in the background, the games showing from `lumen.db` meanwhile, rather than only when the game folders change |
 
-Theme, on Settings, is the theme editor: the presets and a colour picker for each of the look's colours, shown as
-they're picked (docs/THEMES.md). Game folders opens the page of that name. A value `lumen.ini` has that isn't one of a setting's is logged,
+Theme, on Settings, chooses a layout from `themes/`, and Color scheme the colours over it: presets, and a picker for
+each colour, shown as they're picked (docs/THEMES.md). Game folders opens the page of that name. A value `lumen.ini` has that isn't one of a setting's is logged,
 and the setting's default used.
 
 ## Game folders

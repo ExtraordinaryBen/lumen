@@ -4,12 +4,15 @@ Lumen's look is the files in `ui/`: the page (`shell.rml`), its stylesheet (`she
 The code fills the page and never sets a colour or a size, so all of the look can change without touching C. This
 is for anyone changing Lumen's own look or making one of their own. docs/UI.md has how the shell works.
 
-To change only the colours, there's Settings > Theme on the console (below). For more, a theme is a changed `ui/`
-folder, copied over Lumen's on the console (`hdd:\Lumen\ui\`, or wherever Lumen is) or into
-`build/host/dist/Lumen/ui/` on a PC.
+Two things can be chosen on the console, apart from each other:
+
+- **A theme** is a layout: where things are, their sizes and shapes. Settings > Theme lists Lumen's own look and the
+  folders in `themes/`. Each is a stylesheet put over Lumen's own, so it has only the rules it changes.
+- **A color scheme** is the colours, over whichever theme is on: Settings > Color scheme, with presets and a picker.
 
 - [A first theme in ten minutes](#a-first-theme-in-ten-minutes)
-- [The theme editor](#the-theme-editor), on the console
+- [Color schemes](#color-schemes), on the console
+- [Themes](#themes): choosing one, and what's in its folder
 - [The palette](#the-palette), every colour and what it paints
 - [Gradients and bevels](#gradients-and-bevels)
 - [Recipes](#recipes): a gradient background with a glow, glass panels, glossy buttons, bigger covers, and more
@@ -18,34 +21,33 @@ folder, copied over Lumen's on the console (`hdd:\Lumen\ui\`, or wherever Lumen 
 
 ## A first theme in ten minutes
 
-1. **Pick colours on the console.** Settings > Theme: choose a preset to start from, then change any colour with the
+1. **Pick colours on the console.** Settings > Color scheme: choose a preset to start from, then change any colour with the
    picker, each change shown at once. Set "Background, bottom" apart from "Background" for a gradient. Your colours
-   are saved in `lumen.ini` as `theme =` lines, and that's a theme already.
-2. **Go further in RCSS.** Copy `ui/shell.rcss` somewhere to work on, and add rules at its end (later rules win):
-   try the [recipes](#recipes) below, one at a time.
-3. **See it on a PC.** Put the file in `build/host/dist/Lumen/ui/` and take a screenshot with `lumen_host`, or drive
+   are saved in `lumen.ini` as `color =` lines. If colours are all you want to change, you're done.
+2. **Go further in RCSS.** Make a folder `themes/<name>/` with a `theme.rcss` in it, and put only the rules you change
+   there: try the [recipes](#recipes) below, one at a time.
+3. **See it on a PC.** Put the folder in `build/host/dist/Lumen/themes/`, choose it in Settings > Theme, and take a screenshot with `lumen_host`, or drive
    it in `lumen_sdl`'s window ([Trying a theme](#trying-a-theme)). RmlUi's complaints about a rule it can't use come
    in the log as `rml: warning:`.
-4. **Put it on the console.** Copy `shell.rcss` over `ui\shell.rcss` beside `lumen.xex` (keep the original), and
-   start Lumen again.
+4. **Put it on the console.** Copy the folder into `themes\` beside `lumen.xex`, and choose it in Settings > Theme.
 
-The palette's colours stay the theme editor's to change, so a stylesheet that uses `var(--accent)` and the rest for
+The palette's colours stay the color scheme's to change, so a stylesheet that uses `var(--accent)` and the rest for
 its colours keeps working with every preset.
 
-## The theme editor
+## Color schemes
 
-Settings > Theme changes the palette on screen, each change shown at once (src/core/lm_theme.c):
+Settings > Color scheme changes the palette on screen, each change shown at once (src/core/lm_theme.c):
 
 - **Presets**: whole palettes. Lumen (the stylesheet's own), Midnight, Ember, Forest, Grape, Rose, Graphite, Daylight,
   Paper and High contrast. Each is a background, text and an accent; the other colours are worked out from those,
-  the disc and the buttons' colours kept. The one in use says so, and Settings shows its name, or Custom. A preset's
+  the disc and the buttons' colours kept. Lumen's is the palette of whichever theme is on. The one in use says so, and Settings shows its name, or Custom. A preset's
   background is one colour; "Background, bottom" then fades it into another, for a gradient background.
 - **Each colour**, its swatch and code beside it, opens the colour picker:
 
 | Row | |
 | --- | --- |
 | Hue, Saturation, Lightness | left and right change it (5° or 2%), LB and RB more (30° or 10%) |
-| Type a colour code | `#rrggbb`, `#rgb` or `#rrggbbaa`, with the on-screen keyboard |
+| Type a color code | `#rrggbb`, `#rgb` or `#rrggbbaa`, with the on-screen keyboard |
 | The default | the stylesheet's colour, put back |
 | Teal, Mint, ... Black | twenty swatches |
 
@@ -55,30 +57,46 @@ scrollbar follows the accent while it's the accent's colour. B closes the picker
 The changed colours are kept in `lumen.ini`, one line each, the stylesheet's values for the rest:
 
 ```ini
-theme = accent #ff7a45ff
-theme = background #1a1210ff
+color = accent #ff7a45ff
+color = background #1a1210ff
 ```
 
-Lumen's preset leaves `theme =` alone. The shell sets these on the page's `body`, over the stylesheet's, so the
+Before themes could be chosen these were `theme = accent #ff7a45ff` lines. Those are still read, and moved to `color`
+lines at the next change. Lumen's preset leaves `color =` alone. The shell sets these on the page's `body`, over the stylesheet's, so the
 editor works with any stylesheet that has the palette: the defaults it shows and goes back to are read from it as it
 loads. A stylesheet's palette value that isn't `#rrggbb` or `#rrggbbaa` is logged, and Lumen's own used for it.
 
-## Included themes
+## Themes
 
-`themes/<name>/` holds finished themes, each a stylesheet to copy over `ui/shell.rcss` (the dist folder has them under
-`themes/`): keep the original, copy, start Lumen again.
+Settings > Theme lists Lumen's own look, then each folder in `themes/`, beside `lumen.xex`, that has a `theme.rcss`. One
+chosen is shown at once and kept in `lumen.ini` as `theme = showcase` (`theme =` for Lumen's own look). If its folder has
+gone, or its stylesheet doesn't load, Lumen's own look is used and the log says so.
 
-| Theme | |
+| In `themes/<name>/` | |
 | --- | --- |
-| `glass` | The header and the page as see-through panels with a bright top edge, over two soft lights. The theme editor's palette still applies |
+| `theme.rcss` | the theme's rules, over `ui/shell.rcss`: a rule here wins over one there of the same weight |
+| `480p.rcss` | if there's one, more rules for the original Xbox's 480 lines, after `ui/480p.rcss` |
+| images | what its rules name |
+
+The folder's name is letters, digits, `-` and `_`, up to 31 of them, and is what the page shows: `night-shelf` is "Night
+shelf". A theme can't bring its own page (`shell.rml`) or fonts yet.
+
+| Included | |
+| --- | --- |
+| `glass` | The header and the page as see-through panels with a bright top edge, over two soft lights |
+| `showcase` | The covers as an overlapping shelf, the selected case in front, over a glow in the accent; lists as a column of cards; the hints on a pill |
+
+**An image's path** is from the stylesheet's folder, `image(glow.png)`, unless its `decorator` has a `var()` in it
+anywhere: RmlUi then works it out late, from the page's folder, so it has to be `image(../themes/<name>/glow.png)`.
+`image-color` tints an image, so a white one with `image-color: var(--accent)` follows the color scheme.
 
 ## Three levels
 
 | Change | Where | Can break |
 | --- | --- | --- |
-| The colours | the palette at the top of `shell.rcss` | nothing |
-| Sizes, spacing, fonts' sizes, where things are | the rest of `shell.rcss` | the cover row, if its rules below aren't kept |
-| What's on the screen and in what order | `shell.rml` | anything, if an id the code fills goes missing |
+| The colours | the palette, set on `body` in `theme.rcss` | nothing |
+| Sizes, spacing, fonts' sizes, where things are | the rest of `theme.rcss` | the cover row, if its rules below aren't kept |
+| What's on the screen and in what order | `ui/shell.rml`, Lumen's own: not part of a theme | anything, if an id the code fills goes missing |
 
 Start at the top and go down only as far as the theme needs.
 
@@ -91,7 +109,7 @@ nothing else.
 | Variable | Default | Colours |
 | --- | --- | --- |
 | `--background` | `#0e1420` | the screen |
-| `--background-end` | `#0e1420` | the screen's bottom: the background fades into it from the top, so set apart from `--background` it makes a gradient; the same colour for none (Settings > Theme, "Background, bottom") |
+| `--background-end` | `#0e1420` | the screen's bottom: the background fades into it from the top, so set apart from `--background` it makes a gradient; the same colour for none (Settings > Color scheme, "Background, bottom") |
 | `--text` | `#dfe6ee` | text, the clock, the page you're on in the path |
 | `--text-dim` | `#8a97a8` | the path's other pages, rows' details, an empty page's text |
 | `--text-soft` | `#a9b6c6` | the footer's hints, "6 of 16" under the covers |
@@ -130,17 +148,20 @@ decorator: conic-gradient(from 90deg, red, yellow, red);                 /* roun
 - **Several decorators,** separated by commas, are drawn in order, the first on top. The page's own background is
   `linear-gradient(180deg, var(--background), var(--background-end))` on `body`, which is solid while the two
   colours are the same.
-- **Colours can be palette variables** (`var(--accent)`), so a gradient follows the theme editor. A colour with
+- **Colours can be palette variables** (`var(--accent)`), so a gradient follows the color scheme. A colour with
   alpha (`#rrggbbaa`) is see-through; `#ffffff00` is white at nothing, the usual end of a sheen.
 - **Up to 8 colour stops** a gradient; positions in `%` or lengths. `repeating-linear-gradient` and the other
   repeating forms work too.
 - **Rounded corners** (`border-radius`) shape the gradient as they shape the background.
-- **Not drawn:** `box-shadow`, `filter` and `mask-image`. A soft edge or a glow can often be had with a gradient
-  instead (a radial one fading to nothing).
+- **Radial and conic gradients aren't the same everywhere.** The Xbox 360 and `lumen_host` draw them. `lumen_sdl` works
+  colours out only at an element's corners, so a glow in the middle of the screen is missing there, and the original Xbox
+  fills the element with the first colour. For a glow that's the same on all, use an image, as `showcase` does.
+- **Not drawn:** `box-shadow`, `filter` and `mask-image`. A soft edge or a glow can be had with an image, or with a radial
+  gradient fading to nothing where those are drawn.
 
 ## Recipes
 
-Each goes at the end of `shell.rcss`. All of them were tried on a PC, together and alone, without RmlUi complaining.
+Each goes in a theme's `theme.rcss`. All of them were tried on a PC, together and alone, without RmlUi complaining.
 
 **A gradient background with a glow.** The palette's two background colours make the gradient; a radial glow of the
 accent at the top lights it from behind the header.
@@ -221,7 +242,8 @@ Everything after the palette is free to change, within what the renderers draw a
   that size. `body`'s padding (36dp top and bottom, 64dp at the sides) keeps everything inside a TV's title-safe
   area: keep text inside it.
 - **On the original Xbox it's usually 640x480**, where `dp` is 0.75 of a pixel and `ui/480p.rcss` is added after your
-  `shell.rcss`: the sizes of text, rows and the footer there are its own, in pixels, and its rules win over yours.
+  `theme.rcss`: the sizes of text, rows and the footer there are its own, in pixels, and its rules win over yours. A
+  `480p.rcss` in the theme's folder is added after that.
   See it on a PC with `lumen_host --base <folder> --size 640x480 wait:300 shot:480p.png`.
 - **Read from a sofa.** Text under 18dp is hard to read on a TV, and thin text on a busy cover harder still.
 - **What's drawn:** solid colours, gradients (`decorator: linear-gradient`, `radial-gradient`, `conic-gradient` and
@@ -245,6 +267,8 @@ page must have", lists them. The code also sets these classes, which the stylesh
 | Class | On | When |
 | --- | --- | --- |
 | `selected` | `.row`, `.cell` | the selected row or cover |
+| `near`, `mid`, `far` | `.cell` | how far a cover is from the selected one: beside it, the next, and the rest |
+| `before` | `.cell` | a cover to the left of the selected one |
 | `disc` | `.row`, `.cell` | the game in the disc drive |
 | `covers`, `player`, `empty` | `#content` | the games as covers; Now Playing; a page without items |
 | `here` | a `span` in `#path` | the page you're on |
@@ -252,7 +276,7 @@ page must have", lists them. The code also sets these classes, which the stylesh
 | `first` | the first `.button` | so it has no space before it |
 | `blank`, `blank icon` | in a `.cover` | a game without a cover: its name, with its title's icon above when there's one |
 | `toast` | in `#toasts` | a notification |
-| `swatch` | a `span` at the start of a `.label` | a colour, the theme editor's; the code sets its `background-color` |
+| `swatch` | a `span` at the start of a `.label` | a colour, the Color scheme page's; the code sets its `background-color` |
 | `download` | `.cell`, and the `.blank` card in it | Game Share's download on the games; the card holds `div.download-bar` with `div.download-fill#card-fill`, whose width the code sets, and `div.download-percent#card-percent` |
 | `active` | `#download` | a download runs: the header's bar and line show |
 | `network`, `away` | `.row`, `.cell` | a game on the network, on On the network; `away` too when its console has gone |
@@ -275,8 +299,8 @@ sets it to `var(--accent)`), at whatever size `#logo` gives it.
 - `$LUMEN_DISC`, naming a folder with a `default.xex` or `default.xbe`, puts a game in the disc drive, to see
   `disc`'s colours.
 
-The build copies `ui/` into `build/host/dist/Lumen/ui/` each time, over what's there: try a theme in the build's copy,
-and keep it in `ui/` (or elsewhere) once it's right.
+The build copies `ui/` and `themes/` into `build/host/dist/Lumen/` each time, over what's there: keep a theme in
+`themes/`, or give one you're trying in the build's copy a name of its own.
 
 ## Contributing
 
@@ -294,9 +318,8 @@ in THIRD_PARTY_NOTICES.md. Nothing from another dashboard's skins, nor Microsoft
 
 What themes need from the code, open to contributions:
 
-- **Choosing a theme**: `ui/themes/<name>/`, with Settings to choose one, falling back to the default for any file
-  a theme leaves out; the theme editor's colours over it.
-- **Sharing a palette**: the editor's colours saved as a theme, or a theme's palette loaded into the editor.
+- **A theme's own page**, `themes/<name>/shell.rml`, for what's on the screen and in what order.
+- **Sharing a color scheme**: the colours saved as a file, or as a theme's palette.
 - **A theme's own fonts**, named in the theme instead of in `src/ui/shell.cpp`.
 - **The hints' words in an element** of their own (`<span class="what">`), so they can be styled apart from the text
   around them.

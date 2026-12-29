@@ -1,0 +1,43 @@
+/* Showcase on a small screen, after ui/480p.rcss, whose text sizes it keeps. */
+
+#list,
+#empty {
+	margin: 0 20px;
+}
+
+#content.pictured #list {
+	margin-left: 0;
+}
+
+#path {
+	margin-left: 4px;
+	font-size: 22px;
+}
+
+.row {
+	height: 38px;
+	line-height: 38px;
+	margin-bottom: 5px;
+	padding: 0 14px;
+}
+
+.swatch {
+	margin-top: 9px;
+}
+
+#covers {
+	padding-top: 0;
+}
+
+#cover-row {
+	margin: 0 -40px;
+	padding: 0 241px 8px;
+}
+
+#caption {
+	margin-top: 8px;
+}
+
+#cover-title {
+	font-size: 28px;
+}

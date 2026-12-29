@@ -37,7 +37,10 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
   (tried with a PC), and typing on an on-screen keyboard. Not there yet: sound, the disc drive, temperatures and the
   development server.
 - A layout for 480p, `ui/480p.rcss`, added after `shell.rcss` on small screens, so themes work there too.
-- A theme, Glass, in `themes/glass`.
+- Themes, chosen in Settings > Theme and shown at once: Lumen's own look, Glass, and Showcase, a shelf of overlapping
+  covers over a glow. One's a folder in `themes/` with only the rules it changes (docs/THEMES.md).
+- What was Settings > Theme, the colours, is now Settings > Color scheme, and works over any theme. Its lines in
+  `lumen.ini` are `color =`; the old `theme =` ones are still read.
 - `lumen.platform` is `"xbox"` on the original Xbox.
 - `lumen_host --size 640x480` draws the page at another size.
 
