@@ -5,6 +5,8 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
 ## Unreleased
 - Get homebrew lists six more apps, 27 in all: HarissaDC, HarissaCube, XenonNow, 360DiscScan, Orbit and OpenDash.
 - Homebrew can come as a 7z as well as a zip, and plugins' `lumen.unzip` takes both (docs/PLUGINS.md).
+- Glass draws its two lights from an image rather than as gradients, for the Xbox 360's frame rate; the original Xbox now shows
+  them too.
 
 ## 0.5.2: themes, and a homebrew downloader
 - Themes, chosen in Settings > Theme and shown at once: Lumen's own look, Glass, and Showcase, a shelf of overlapping

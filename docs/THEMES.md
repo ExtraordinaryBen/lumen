@@ -155,7 +155,7 @@ decorator: conic-gradient(from 90deg, red, yellow, red);                 /* roun
 - **Rounded corners** (`border-radius`) shape the gradient as they shape the background.
 - **Radial and conic gradients aren't the same everywhere.** The Xbox 360 and `lumen_host` draw them. `lumen_sdl` works
   colours out only at an element's corners, so a glow in the middle of the screen is missing there, and the original Xbox
-  fills the element with the first colour. For a glow that's the same on all, use an image, as `showcase` does.
+  fills the element with the first colour. For a glow that's the same on all, use an image, as `showcase` and `glass` do.
 - **Not drawn:** `box-shadow`, `filter` and `mask-image`. A soft edge or a glow can be had with an image, or with a radial
   gradient fading to nothing where those are drawn.
 
