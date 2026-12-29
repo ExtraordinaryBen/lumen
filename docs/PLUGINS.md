@@ -584,7 +584,7 @@ frame with the bytes done and all of them; returning false stops it.
 | --- | --- |
 | `lumen.sha256(path, progress)` | a file's SHA-256 as 64 hex digits, or nil and why |
 | `lumen.verify(data, signature, key)` | true when `signature` (DER, ECDSA over SHA-256, as `openssl dgst -sha256 -sign` writes) is `data`'s under `key`, a public key in PEM; else nil and why |
-| `lumen.unzip(zip, folder, files, progress)` | unpacks `files`, a list of `{ path =, size =, sha256 = }`, from a zip into `folder`, and nothing else in it. Every file must have its size and SHA-256 before any is put in place, so a bad or stopped one leaves what was there as it was. Paths use `/`, stay in the folder, and have names of up to 37 characters, as a FATX disk needs. True, or nil and why |
+| `lumen.unzip(zip, folder, files, progress)` | unpacks `files`, a list of `{ path =, size =, sha256 = }`, from a zip into `folder`, and nothing else in it. Every file must have its size and SHA-256 before any is put in place, so a bad or stopped one leaves what was there as it was. Paths use `/`, stay in the folder, and have names of up to 37 characters, as a FATX disk needs; a file called something else in the zip has that name in `from`. True, or nil and why |
 
 ```lua
 local dialog = lumen.dialog({ title = "Downloading", progress = 0, buttons = { "Cancel" } })
@@ -695,7 +695,7 @@ Each is a working example of part of the API, worth reading when writing somethi
 | **netcheck** | Menu > System > Network check: tests sockets, DNS and HTTPS on the console, `PASS`/`FAIL` for each | sockets in tasks, `lumen.wait_socket`, a page filling in as work goes on |
 | **clock** | Menu > System > Clock: the console's time from an NTP server, at start or when asked, or typed; its time zone from a list | `lumen.set_time`, `lumen.set_time_zone`, UDP with `lumen.wait_socket`, a page kept up to date, `lumen.settings` |
 | **covers** | a cover for each game without one, and a name for each title nothing else names, from the archive.org copy of XboxUnity's covers, then a cover pack on GitHub (docs/UI.md, "Covers"); "Fetch covers" in Menu > Games shows each title as it goes | `lumen.http` downloads with `to`, `lumen.set_title`, `lumen.art_changed`, events, the `online` setting |
-| **homebrew** | Menu > Games > Get homebrew: finds, installs, updates, starts and removes Xbox 360 homebrew from xenosworks' signed catalogue (docs/HOMEBREW.md) | `lumen.dialog` for questions and progress, `lumen.http` with `progress`, `lumen.verify`, `lumen.sha256`, `lumen.unzip` |
+| **homebrew** | Menu > Games > Get homebrew: finds, installs, updates, starts and removes Xbox 360 homebrew from Lumen's own list and xenosworks' signed catalogue (docs/HOMEBREW.md) | `lumen.dialog` for questions and progress, `lumen.http` with `progress`, `lumen.verify`, `lumen.sha256`, `lumen.unzip` |
 | **cdinfo** | a music CD's album, artist, year and track titles from MusicBrainz as it goes in, and its cover from the Cover Art Archive (docs/MUSIC.md) | `lumen.disc`, `lumen.set_disc_info`, JSON APIs |
 | **gameshare** | Game Share's pages (docs/GAMESHARE.md): the games other consoles share, downloading one with its progress, the consoles found, this console's shared games | driving a local HTTP API, a live progress page, `format` |
 

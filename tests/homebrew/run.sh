@@ -162,6 +162,8 @@ cp -r "$DIST/lib" "$DIST/ui" "$BASE/"
 cp -r "$DIST/plugins/homebrew" "$BASE/plugins/"
 cp "$WORK/pub.pem" "$BASE/plugins/homebrew/key.pem"
 echo "$URL/catalogue.json" >"$BASE/plugins/homebrew/source.txt"
+OWN="$BASE/plugins/homebrew/list.json"
+mv "$OWN" "$WORK/lumens.json"
 OPEN="start pick:Games pick:Get"
 run $OPEN until:"Tools ·" screen real:1000 pick:Alpha screen b b b screen
 check "the catalogue is listed" bash -c "grep -qE '^\|> Alpha +Tools · ' '$WORK/out' && grep -qE '^\|  Beta' '$WORK/out'"
@@ -211,4 +213,46 @@ check "Remove asks, then takes away what came with it" bash -c "grep -qF '|[ >Ca
 check "but not what was added" bash -c "grep -q mine '$G/alpha/data/save.dat' && grep -qF 'your files are still in' '$WORK/out'"
 run $OPEN until:"Tools ·" pick:Beta right a until:"Remove Beta?" right a real:300
 check "the folder goes when nothing is left in it" test ! -e "$G/beta"
+
+# Lumen's own list, beside the catalogue
+own() { python3 "$HERE/catalogue.py" own "$WWW" "$URL" "$OWN" "$@"; }
+own
+run $OPEN until:"Tools ·" screen
+check "Lumen's list is shown with the catalogue, by category, one in both once" bash -c "[ \"\$(grep -oE '^\|. (Bare|Gone|Spoilt|Alpha|Our Alpha|Beta|Packed|Slow)' '$WORK/out' | cut -c4- | tr '\n' ' ')\" = 'Bare Gone Spoilt Alpha Beta Packed Slow ' ]"
+check "and what's from it says so" bash -c "grep -qE \"^\|. Bare .*Lumen's list\" '$WORK/out' && ! grep -qE \"^\|. Beta .*Lumen's list\" '$WORK/out'"
+run $OPEN until:"Tools ·" pick:Packed screen a until:"is by someone" screen right a until:"is installed" b b b b screen
+check "what an app needs is said before it's installed" bash -c "[ \$(grep -cE 'needs: A disc|Needs: A disc' '$WORK/out') -ge 2 ]"
+check "a zip's folder is left out, and names with \\ in them are folders" bash -c "[ \"\$(cat '$G/packed/app.xex')\" = packed ] && [ \"\$(cat '$G/packed/data/a.bin')\" = data ] && [ \$(find '$G/packed' -type f | wc -l) = 3 ]"
+check "it's among the games" bash -c "grep -qE '^\|. packed' '$WORK/out'"
+run $OPEN until:"Tools ·" pick:Bare a until:"is by someone" right a until:"is installed"
+check "a bare .xex is installed as it is, with a receipt" bash -c "[ \"\$(cat '$G/bare/bare.xex')\" = 'bare 1' ] && grep -q '\"catalogue\": *\"own\"' '$G/bare/app.json' && [ \$(find '$G/bare' -type f | wc -l) = 2 ]"
+run $OPEN until:"Tools ·" pick:Gone a until:"is by someone" right a until:"Can't install" screen
+check "a link to nothing says the file has gone, and leaves nothing" bash -c "grep -qF \"isn't at the address\" '$WORK/out' && test ! -e '$G/gone'"
+run $OPEN until:"Tools ·" pick:Spoilt a until:"is by someone" right a until:"Can't install" screen
+check "a .xex that isn't the one listed is refused" bash -c "grep -qF 'its checksum differs' '$WORK/out' && test ! -e '$G/spoilt'"
+run $OPEN until:"Tools ·" pick:Late a until:"is by someone" right a until:"KB of" real:400 a real:500
+check "a bare .xex's download cancelled leaves nothing, its folder included" bash -c "grep -qF 'late 0.1 not installed cancelled' '$WORK/out' && test ! -e '$G/late' && [ -z \"\$(find '$G' -name 'lumen-download*')\" ]"
+own --v2
+echo save >"$G/bare/save.dat"
+run $OPEN until:"Update to 0.2" pick:Bare a until:"is updated"
+check "a bare .xex is updated in place" bash -c "[ \"\$(cat '$G/bare/bare.xex')\" = 'bare 2' ] && test -s '$G/bare/save.dat' && [ -z \"\$(find '$G' -name '*.part')\" ]"
+run $OPEN until:"Tools ·" pick:Alpha a until:"is installed"
+rm "$BASE/homebrew/catalogue.json"
+make 9 "$WORK/other.pem"
+# alpha 0.2 came from the catalogue, and only Lumen's list has it now.
+alpha() { python3 -c "import json, sys; p, v = sys.argv[1:]; l = json.load(open(p)); [a.update(version=v) for a in l['apps'] if a['id'] == 'alpha']; json.dump(l, open(p, 'w'))" "$OWN" "$1"; }
+alpha 0.1
+run $OPEN until:"Lumen's list" screen
+check "an older version in the other list isn't an update" bash -c "grep -qE '^\|. Our Alpha +Installed' '$WORK/out'"
+alpha 0.10
+run $OPEN until:"Lumen's list" screen
+check "a newer one is, 0.10 being after 0.2" bash -c "grep -qE '^\|. Our Alpha +Update to 0.10' '$WORK/out'"
+run $OPEN until:"Lumen's list" screen
+check "without the catalogue, Lumen's list is still there" bash -c "grep -qE '^\|. Packed' '$WORK/out' && ! grep -qE '^\|. Beta' '$WORK/out'"
+# The one Lumen comes with.
+cp "$WORK/lumens.json" "$OWN"
+run $OPEN until:"Lumen's list" screen
+COUNT=$(python3 -c "import json, sys; print(len(json.load(open(sys.argv[1]))['apps']))" "$OWN")
+SHOWN=$(grep -c "Lumen's list" "$WORK/out")
+check "Lumen's list ($COUNT apps, $SHOWN on the first screen) is one the plugin takes whole" bash -c "[ $COUNT -gt 0 ] && [ $SHOWN -gt 0 ] && ! grep -qF 'left out:' '$WORK/out'"
 exit $FAILED

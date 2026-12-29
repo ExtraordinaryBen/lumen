@@ -1,6 +1,7 @@
--- homebrew: finds, installs, updates, starts and removes Xbox 360 homebrew from xenosworks' catalogue
--- (https://github.com/xenosworks/homebrew-app-catalogue), Menu > Games > Get homebrew. The catalogue is signed, and
--- lists each package and each file in it with its SHA-256: all are checked here before anything is put in place. An app
+-- homebrew: finds, installs, updates, starts and removes Xbox 360 homebrew, Menu > Games > Get homebrew, from Lumen's own
+-- list (list.json beside this file, which tools/make_homebrew_list.py writes) and xenosworks' catalogue
+-- (https://github.com/xenosworks/homebrew-app-catalogue). The catalogue is signed; the list came with Lumen. Both
+-- have the SHA-256 of each package and of each file in it: all are checked here before anything is put in place. An app
 -- goes in hdd:\Apps\<id> with an app.json, the receipt xenosworks' own Homebrew App Store writes, so each knows what the
 -- other installed.
 --
@@ -23,10 +24,11 @@ local here = lumen.join(lumen.base, "plugins", "homebrew")
 local work = lumen.join(lumen.base, "homebrew")
 local apps_dir = lumen.platform == "xbox360" and "hdd:\\Apps" or lumen.join(lumen.base, "games")
 
-local page, catalogue
+-- The apps on the page, and the URL their catalogue's pictures are beside.
+local page, apps, shots_base
 local busy = false
 
-lumen.about({ description = "Finds, installs and updates Xbox 360 homebrew from xenosworks' catalogue",
+lumen.about({ description = "Finds, installs and updates Xbox 360 homebrew from Lumen's list and xenosworks' catalogue",
 	version = lumen.version, author = "Lumen" })
 
 -- The catalogue has Xbox 360 programs only.
@@ -106,9 +108,14 @@ local function is_app(app)
 	if source():find("^https:") and not package.url:find("^https:") then
 		return false
 	end
+	-- One that isn't a zip is the app's one file as it is.
+	if package.bare and (#app.files ~= 1 or app.files[1].path ~= app.launch) then
+		return false
+	end
 	local launches = false
 	for _, file in ipairs(app.files) do
-		if type(file) ~= "table" or not is_path(file.path) or not is_whole(file.size) or not is_hash(file.sha256) then
+		if type(file) ~= "table" or not is_path(file.path) or not is_whole(file.size) or not is_hash(file.sha256) or
+			not (file.from == nil or is_text(file.from)) then
 			return false
 		end
 		launches = launches or file.path == app.launch
@@ -116,8 +123,35 @@ local function is_app(app)
 	return launches
 end
 
--- The catalogue in data, once its signature is the key's: nil and why when it isn't, or isn't one.
-local function parse(data, signature)
+-- The list or catalogue in data: nil and why when it isn't one.
+local function parse(data)
+	local list = json.decode(data)
+	if type(list) ~= "table" or list.format ~= FORMAT or not is_whole(list.serial) or type(list.apps) ~= "table" then
+		return nil, "it's not a catalogue this version of Lumen reads"
+	end
+	local names, order = {}, {}
+	for i, category in ipairs(type(list.categories) == "table" and list.categories or {}) do
+		if type(category) == "table" and is_text(category.id) and is_text(category.name) then
+			names[category.id], order[category.id] = category.name, i
+		end
+	end
+	local url = is_text(list.url) and list.url or source()
+	local found, ids = {}, {}
+	for _, app in ipairs(list.apps) do
+		if is_app(app) and not ids[app.id] then
+			ids[app.id] = true
+			app.category_name = names[app.category] or "Other"
+			app.catalogue, app.serial = url, list.serial
+			found[#found + 1] = app
+		else
+			lumen.log("an app in the catalogue isn't as it should be, and is left out:", type(app) == "table" and app.id)
+		end
+	end
+	return { url = url, serial = list.serial, apps = found, order = order }
+end
+
+-- The catalogue in data, once its signature is the key's.
+local function parse_signed(data, signature)
 	local key = read(lumen.join(here, "key.pem"))
 	if not key then
 		return nil, "the plugin's key.pem is missing"
@@ -126,34 +160,45 @@ local function parse(data, signature)
 	if not ok then
 		return nil, err
 	end
-	local list = json.decode(data)
-	if type(list) ~= "table" or list.format ~= FORMAT or not is_whole(list.serial) or type(list.apps) ~= "table" then
-		return nil, "it's not a catalogue this version of Lumen reads"
+	return parse(data)
+end
+
+-- The list that comes with Lumen, or nil.
+local function read_own()
+	local data = read(lumen.join(here, "list.json"))
+	if not data then
+		return nil
 	end
-	local order, names = {}, {}
-	for i, category in ipairs(type(list.categories) == "table" and list.categories or {}) do
-		if type(category) == "table" and is_text(category.id) then
-			order[category.id], names[category.id] = i, category.name
-		end
+	local list, err = parse(data)
+	if not list then
+		lumen.log("list.json:", err)
+		return nil
 	end
-	local apps, ids = {}, {}
 	for _, app in ipairs(list.apps) do
-		if is_app(app) and not ids[app.id] then
-			ids[app.id] = true
-			app.category_name = names[app.category] or "Other"
-			app.order = order[app.category] or 99
-			apps[#apps + 1] = app
-		else
-			lumen.log("an app in the catalogue isn't as it should be, and is left out:", type(app) == "table" and app.id)
+		app.own = true
+	end
+	return list
+end
+
+-- Both lists' apps in one, by category in the order of Lumen's list. One in both is the catalogue's, as that's the newer.
+local function merge(list, own)
+	local all, ids = {}, {}
+	for _, from in ipairs({ list or false, own or false }) do
+		for _, app in ipairs(from and from.apps or {}) do
+			if not ids[app.id] then
+				ids[app.id] = true
+				app.order = own and own.order[app.category] or 50 + (from.order[app.category] or 49)
+				all[#all + 1] = app
+			end
 		end
 	end
-	table.sort(apps, function(a, b)
+	table.sort(all, function(a, b)
 		if a.order ~= b.order then
 			return a.order < b.order
 		end
 		return a.name:lower() < b.name:lower()
 	end)
-	return { url = is_text(list.url) and list.url or source(), serial = list.serial, apps = apps }
+	return all
 end
 
 local kept_path = lumen.join(work, "catalogue.json")
@@ -161,7 +206,7 @@ local kept_path = lumen.join(work, "catalogue.json")
 local function read_kept()
 	local data, signature = read(kept_path), read(kept_path .. ".sig")
 	if data and signature then
-		return parse(data, signature)
+		return parse_signed(data, signature)
 	end
 end
 
@@ -180,7 +225,7 @@ local function fetch_catalogue()
 		return kept, err or "it has no signature"
 	end
 	local fresh
-	fresh, err = parse(got.body, signature.body)
+	fresh, err = parse_signed(got.body, signature.body)
 	if not fresh then
 		return kept, err
 	end
@@ -220,8 +265,27 @@ local function receipt_of(app)
 	return receipt
 end
 
+-- Whether version a is after b, by their numbers in order: "0.10" is after "0.9", "1.2" after "1.1.5".
+local function is_newer(a, b)
+	local theirs = tostring(b):gmatch("%d+")
+	for number in tostring(a):gmatch("%d+") do
+		local mine, other = tonumber(number), tonumber(theirs() or 0)
+		if mine ~= other then
+			return mine > other
+		end
+	end
+	return false
+end
+
 local function has_update(app, receipt)
-	return receipt ~= nil and (tonumber(receipt.version_number) or 0) < app.version_number
+	if receipt == nil then
+		return false
+	end
+	-- The two lists number versions each in their own way, so from one to the other the versions' names are compared.
+	if receipt.catalogue ~= app.catalogue then
+		return is_newer(app.version, receipt.version)
+	end
+	return (tonumber(receipt.version_number) or 0) < app.version_number
 end
 
 -- Files and the folders above them, those that are left empty.
@@ -264,13 +328,15 @@ local function show()
 		return
 	end
 	local items = {}
-	for _, app in ipairs(catalogue and catalogue.apps or {}) do
+	for _, app in ipairs(apps or {}) do
 		local receipt = receipt_of(app)
 		local detail = app.category_name .. " \u{B7} " .. format.size(app.package.size)
 		if has_update(app, receipt) then
 			detail = "Update to " .. app.version
 		elseif receipt then
 			detail = "Installed"
+		elseif app.own then
+			detail = detail .. " \u{B7} Lumen's list"
 		end
 		items[#items + 1] = { label = app.name, detail = detail,
 			image = has_shot(app) and exists(shot_path(app)) and shot_path(app) or nil,
@@ -282,16 +348,15 @@ end
 -- The screenshots there aren't yet, one at a time, while the page is open; each is what the catalogue signed, or isn't
 -- kept.
 local function fetch_shots()
-	local base = catalogue.url:match("^(.*/)")
 	lumen.mkdir(lumen.join(work, "shots"))
-	for _, app in ipairs(catalogue.apps) do
+	for _, app in ipairs(apps) do
 		if not page:is_open() then
 			return
 		end
-		if has_shot(app) and not exists(shot_path(app)) then
+		if shots_base and not app.own and has_shot(app) and not exists(shot_path(app)) then
 			local path = shot_path(app)
 			local new = path .. ".new"
-			local got, err = lumen.http(base .. app.screenshot, { to = new, timeout_ms = 120000 })
+			local got, err = lumen.http(shots_base .. app.screenshot, { to = new, timeout_ms = 120000 })
 			if got and got.status == 200 and lumen.sha256(new) == app.screenshot_sha256:lower() then
 				os.rename(new, path)
 				show()
@@ -321,8 +386,71 @@ local function reporter(dialog, total)
 	end
 end
 
-local function install(app, dialog)
+-- The app's package fetched to path and checked: true, or nil and why, with nothing left there.
+local function download(app, path, dialog)
+	local got, err = lumen.http(app.package.url, { to = path, timeout_ms = DOWNLOAD_MS,
+		progress = reporter(dialog, app.package.size) })
+	if not got then
+		return nil, err
+	elseif got.status ~= 200 then
+		os.remove(path)
+		if got.status == 404 or got.status == 410 then
+			return nil, "It isn't at the address the list has any more: its author may have moved or replaced it."
+		end
+		return nil, "the server says " .. got.status
+	end
+	dialog:update({ text = "Checking the download...", progress = 0, status = "" })
+	local digest
+	digest, err = lumen.sha256(path, reporter(dialog, app.package.size))
+	if digest ~= app.package.sha256:lower() then
+		os.remove(path)
+		return nil, digest and "the download isn't the package the catalogue lists: its checksum differs" or err
+	end
+	return true
+end
+
+-- One that's no zip: downloaded beside the apps' folders, so on their drive, and put in its own once it's checked. A
+-- cancelled download's file goes a little after lumen.http returns, so the app's folder isn't made before; and the name
+-- is short, as FATX's are and lumen.http adds to it.
+local function install_bare(app, folder, dialog)
+	local new = lumen.join(apps_dir, "lumen-download")
+	local ok, err = download(app, new, dialog)
+	if not ok then
+		return nil, err
+	end
+	ok, err = lumen.mkdir(folder)
+	if ok then
+		local target = in_folder(folder, app.launch)
+		-- FATX won't rename over a file.
+		os.remove(target)
+		ok, err = os.rename(new, target)
+	end
+	if not ok then
+		os.remove(new)
+		-- Only when nothing was in it.
+		os.remove(folder)
+		return nil, err
+	end
+	return true
+end
+
+local function install_zip(app, folder, dialog)
 	local zip = lumen.join(work, app.id .. ".zip")
+	local ok, err = download(app, zip, dialog)
+	if not ok then
+		return nil, err
+	end
+	dialog:update({ text = "Installing in " .. folder, progress = 0, status = "" })
+	local total = 0
+	for _, file in ipairs(app.files) do
+		total = total + file.size
+	end
+	ok, err = lumen.unzip(zip, folder, app.files, reporter(dialog, total))
+	os.remove(zip)
+	return ok, err
+end
+
+local function install(app, dialog)
 	local folder = folder_of(app)
 	-- Lumen's own folder may be beside the apps': nothing is unpacked over it.
 	if folder:lower() == lumen.base:lower():gsub("[/\\]+$", "") then
@@ -332,28 +460,8 @@ local function install(app, dialog)
 	if not ok then
 		return nil, err
 	end
-	local got
-	got, err = lumen.http(app.package.url, { to = zip, timeout_ms = DOWNLOAD_MS, progress = reporter(dialog, app.package.size) })
-	if not got then
-		return nil, err
-	elseif got.status ~= 200 then
-		return nil, "the server says " .. got.status
-	end
-	dialog:update({ text = "Checking the download...", progress = 0, status = "" })
-	local digest
-	digest, err = lumen.sha256(zip, reporter(dialog, app.package.size))
-	if digest ~= app.package.sha256:lower() then
-		os.remove(zip)
-		return nil, digest and "the download isn't the package the catalogue lists: its checksum differs" or err
-	end
-	dialog:update({ text = "Installing in " .. folder, progress = 0, status = "" })
 	local before = receipt_of(app)
-	local total = 0
-	for _, file in ipairs(app.files) do
-		total = total + file.size
-	end
-	ok, err = lumen.unzip(zip, folder, app.files, reporter(dialog, total))
-	os.remove(zip)
+	ok, err = (app.package.bare and install_bare or install_zip)(app, folder, dialog)
 	if not ok then
 		return nil, err
 	end
@@ -370,10 +478,14 @@ local function install(app, dialog)
 		end
 		remove_files(folder, gone)
 	end
+	local files = {}
+	for i, file in ipairs(app.files) do
+		files[i] = { path = file.path, size = file.size, sha256 = file.sha256 }
+	end
 	local receipt
 	receipt, err = json.encode({ id = app.id, name = app.name, author = app.author, version = app.version,
-		version_number = app.version_number, title_id = app.title_id, catalogue = catalogue.url,
-		serial = catalogue.serial, files = app.files })
+		version_number = app.version_number, title_id = app.title_id, catalogue = app.catalogue,
+		serial = app.serial, files = files })
 	if receipt then
 		ok, err = write(lumen.join(folder, "app.json"), receipt)
 	end
@@ -410,10 +522,14 @@ local function start(app)
 end
 
 local function run_install(app, updating)
-	if app.author ~= MAINTAINER and not updating then
-		local dialog = lumen.dialog({ title = "Install " .. app.name .. "?", buttons = { "Cancel", "Install" },
-			text = app.name .. " is by " .. app.author .. ", not by " .. MAINTAINER .. ", who keep the catalogue. It's checked " ..
-				"to be the file they listed, but like any homebrew it has the whole console to itself once it starts." })
+	if (app.own or app.author ~= MAINTAINER) and not updating then
+		local text = app.name .. " is by " .. app.author .. ", not by " ..
+			(app.own and "Lumen, whose list it's on" or MAINTAINER .. ", who keep the catalogue") .. ". It's checked to be " ..
+			"the file that was listed, but like any homebrew it has the whole console to itself once it starts."
+		if app.own and is_text(app.needs) then
+			text = text .. "\n\nTo run, it needs: " .. app.needs
+		end
+		local dialog = lumen.dialog({ title = "Install " .. app.name .. "?", buttons = { "Cancel", "Install" }, text = text })
 		if not dialog or dialog:wait() ~= 2 then
 			return
 		end
@@ -478,7 +594,8 @@ local function app_dialog(app)
 		lines[#lines + 1] = "Needs: " .. app.needs
 	end
 	lines[#lines + 1] = "By " .. app.author .. (is_text(app.license) and " \u{B7} " .. app.license or "")
-	lines[#lines + 1] = "Version " .. app.version .. " \u{B7} " .. format.size(app.package.size) .. " to download"
+	lines[#lines + 1] = "Version " .. app.version .. " \u{B7} " .. format.size(app.package.size) .. " to download, from " ..
+		(app.own and "Lumen's list" or "the online catalogue")
 	if receipt then
 		lines[#lines + 1] = update and "Installed: " .. tostring(receipt.version) or "Installed"
 	end
@@ -529,14 +646,16 @@ lumen.menu("Get homebrew", function()
 		if page ~= mine or not page:is_open() then
 			return
 		end
-		if not list then
+		local own = read_own()
+		if not list and not own then
 			page:set_items({ { label = "Can't get the catalogue", detail = "" }, { label = tostring(err), detail = "" } })
 			return
 		end
 		if err then
-			lumen.notify("Showing the catalogue from last time: " .. err)
+			lumen.notify((list and "Showing the catalogue from last time: " or "Showing only Lumen's own list, no catalogue: ") ..
+				err)
 		end
-		catalogue = list
+		apps, shots_base = merge(list, own), list and list.url:match("^(.*/)")
 		show()
 		fetch_shots()
 	end)

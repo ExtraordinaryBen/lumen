@@ -10,8 +10,10 @@
 typedef struct lm_package_job lm_package_job;
 
 typedef struct lm_package_file {
-	/* Its name in the zip and under the folder, folders in it separated by '/'. */
+	/* Its name under the folder, folders in it separated by '/'. */
 	const char *path;
+	/* Its name in the zip, exactly as that has it; NULL when it's path. */
+	const char *from;
 	uint64_t size;
 	/* 64 hex digits. */
 	const char *sha256;

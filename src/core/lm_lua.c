@@ -991,7 +991,7 @@ static int c_job_sha256(lua_State *L)
 	return push_job(L, slot, error);
 }
 
-/* job_unzip(zip, folder, { { path =, size =, sha256 = }, ... }) */
+/* job_unzip(zip, folder, { { path =, size =, sha256 =, from = its name in the zip, if another }, ... }) */
 static int c_job_unzip(lua_State *L)
 {
 	const char *zip = luaL_checkstring(L, 1), *folder = luaL_checkstring(L, 2);
@@ -1006,12 +1006,14 @@ static int c_job_unzip(lua_State *L)
 		lua_getfield(L, -1, "path");
 		lua_getfield(L, -2, "size");
 		lua_getfield(L, -3, "sha256");
+		lua_getfield(L, -4, "from");
 		int whole = 0;
-		const lua_Integer size = lua_tointegerx(L, -2, &whole);
-		luaL_argcheck(L, lua_type(L, -3) == LUA_TSTRING && lua_type(L, -1) == LUA_TSTRING && whole && size >= 0, 3,
-			"a file isn't { path =, size =, sha256 = }");
-		files[i] = (lm_package_file){ lua_tostring(L, -3), (uint64_t)size, lua_tostring(L, -1) };
-		lua_pop(L, 4);
+		const lua_Integer size = lua_tointegerx(L, -3, &whole);
+		luaL_argcheck(L, lua_type(L, -4) == LUA_TSTRING && lua_type(L, -2) == LUA_TSTRING && whole && size >= 0 &&
+			(lua_isnil(L, -1) || lua_type(L, -1) == LUA_TSTRING), 3, "a file isn't { path =, size =, sha256 = }");
+		files[i] = (lm_package_file){ .path = lua_tostring(L, -4), .from = lua_tostring(L, -1), .size = (uint64_t)size,
+			.sha256 = lua_tostring(L, -2) };
+		lua_pop(L, 5);
 	}
 	char error[256] = "";
 	lm_package_job **slot = new_job(L);

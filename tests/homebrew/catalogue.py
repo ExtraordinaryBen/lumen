@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """A homebrew catalogue for tests/homebrew/run.sh, as xenosworks' is laid out, and a server for it.
   catalogue.py make <www> <base url> <serial> <key.pem> [--v2] [--spoil package|file|signature]
+  catalogue.py own <www> <base url> <list.json> [--v2]
   catalogue.py serve <www> <port file>
 make writes catalogue.json, its .sig, shots/ and the packages: "alpha" (alpha.xex, by xenosworks, data in a folder),
 "beta" (default.xex, by someone else) and "slow" (which the server sends slowly). --v2 is alpha's next version, without
-one file and with another. --spoil makes the package, a file in it, or the signature not what was signed."""
+one file and with another. own writes a list like Lumen's own: "packed" (a zip with its files in a folder, separated by
+'\\'), "bare" (a .xex as it is; --v2 is its next version), "gone" (a link to nothing), "spoilt" (a .xex that isn't the
+one listed), "late" (a .xex the server sends slowly) and an "alpha" the catalogue has too. --spoil makes the package, a file in it, or the signature not what was signed."""
 import hashlib
 import http.server
 import io
@@ -72,12 +75,46 @@ def make(www, base, serial, key, *options):
             f.write(" ")
 
 
+def own(www, base, path, *options):
+    number = 2 if "--v2" in options else 1
+    apps = []
+
+    def add(id, category, launch, package, files, served=None, **more):
+        name = f"{id}-own.bin"
+        if served is not False:
+            with open(os.path.join(www, name), "wb") as f:
+                f.write(served or package)
+        apps.append({"id": id, "name": id.capitalize(), "author": "someone", "category": category, "sentence": "Ours.",
+                     "needs": "A disc", "license": "MIT", "launch": launch, "version": "0.1", "version_number": 1,
+                     "package": {"url": f"{base}/{name}", "size": len(package), "sha256": sha(package)}, "files": files} |
+                    more)
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Top\\app.xex", b"packed")
+        z.writestr("Top\\data\\a.bin", b"data")
+        z.writestr("readme.txt", b"not listed")
+    add("packed", "tools", "app.xex", out.getvalue(),
+        [{"path": p, "from": "Top\\" + p.replace("/", "\\"), "size": len(d), "sha256": sha(d)}
+         for p, d in (("app.xex", b"packed"), ("data/a.bin", b"data"))])
+    for id, data, served in (("bare", b"bare %d" % number, None), ("gone", b"gone", False), ("spoilt", b"good", b"evil"),
+                             ("late", os.urandom(400000), None)):
+        add(id, "games", id + ".xex", data, [{"path": id + ".xex", "size": len(data), "sha256": sha(data)}], served)
+        apps[-1]["package"]["bare"] = True
+        if id == "bare":
+            apps[-1] |= {"version": f"0.{number}", "version_number": number}
+    apps.append(dict(apps[1], id="alpha", name="Our Alpha"))
+    with open(path, "w") as f:
+        json.dump({"format": 1, "serial": number, "url": "own", "apps": apps,
+                   "categories": [{"id": "games", "name": "Games"}, {"id": "tools", "name": "Tools"}]}, f)
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
     def copyfile(self, source, out):
-        if not self.path.endswith("slow.zip"):
+        if not self.path.endswith(("slow.zip", "late-own.bin")):
             return super().copyfile(source, out)
         while data := source.read(4000):
             out.write(data)
@@ -92,6 +129,8 @@ class Server(http.server.ThreadingHTTPServer):
 
 if sys.argv[1] == "make":
     make(*sys.argv[2:])
+elif sys.argv[1] == "own":
+    own(*sys.argv[2:])
 else:
     server = Server(("127.0.0.1", 0), lambda *a: Handler(*a, directory=sys.argv[2]))
     with open(sys.argv[3] + ".tmp", "w") as f:

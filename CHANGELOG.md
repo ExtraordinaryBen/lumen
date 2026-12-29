@@ -20,8 +20,10 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
 - At 480p the footer's hints fit on their line, and on the original Xbox they say White and Black, not LB and RB.
 - A homebrew plugin, Menu > Games > Get homebrew (Xbox 360): finds, installs, updates and removes apps from xenosworks'
   signed catalogue, every file checked before any is put in place (docs/HOMEBREW.md).
+- That plugin also has a list of Lumen's own, 21 apps linked straight from their authors, there even when the catalogue
+  can't be had.
 - Dialogs: a box over the page with words, a picture, a progress bar and buttons, for plugins (`lumen.dialog`).
-- For plugins: `lumen.sha256`, `lumen.verify` and `lumen.unzip`, and `progress` for `lumen.http`.
+- For plugins: `lumen.sha256`, `lumen.verify` and `lumen.unzip` (which can rename what it unpacks), and `progress` for `lumen.http`.
 - Apps installed by that plugin, or by xenosworks' Homebrew App Store, show among the games though their `.xex` isn't
   named `default.xex`.
 - Covers for nine homebrew apps come with Lumen: the six in the catalogue, GOD Unlocker, GamePad 36ster and HDD

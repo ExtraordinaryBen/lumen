@@ -33,6 +33,8 @@ typedef enum job_kind {
 
 typedef struct job_file {
 	char *path;
+	/* Its name in the zip. */
+	char *from;
 	uint64_t size;
 	char sha256[HEX_BYTES];
 } job_file;
@@ -50,7 +52,7 @@ struct lm_package_job {
 	char *path;
 	char *folder;
 	job_file *files;
-	size_t count;
+	size_t count, room;
 	/* Under the lock. */
 	pthread_mutex_t lock;
 	uint64_t done, total;
@@ -205,11 +207,11 @@ static size_t write_file(void *user, mz_uint64 offset, const void *data, size_t 
 static int unpack(lm_package_job *job, mz_zip_archive *zip, const job_file *file)
 {
 	char target[LM_PATH_BYTES], part[LM_PATH_BYTES + 8];
-	const int index = mz_zip_reader_locate_file(zip, file->path, NULL, MZ_ZIP_FLAG_CASE_SENSITIVE);
+	const int index = mz_zip_reader_locate_file(zip, file->from, NULL, MZ_ZIP_FLAG_CASE_SENSITIVE);
 	mz_zip_archive_file_stat info;
 	if (index < 0 || !mz_zip_reader_file_stat(zip, (mz_uint)index, &info) || info.m_is_directory ||
 		info.m_uncomp_size != file->size) {
-		snprintf(job->error, sizeof job->error, "the zip hasn't %s at the size it should be", file->path);
+		snprintf(job->error, sizeof job->error, "the zip hasn't %s at the size it should be", file->from);
 		return 0;
 	}
 	if (target_path(target, sizeof target, job->folder, file->path) != 0) {
@@ -381,13 +383,17 @@ lm_package_job *lm_package_unzip(const char *zip, const char *folder, const lm_p
 		job->path = strdup(zip);
 		job->folder = strdup(folder);
 		job->files = calloc(count ? count : 1, sizeof *job->files);
+		job->room = count;
 		good = job->path && job->folder && job->files;
 		for (; good && job->count < count; job->count++) {
 			job_file *file = &job->files[job->count];
 			file->size = files[job->count].size;
 			job->total += file->size;
 			snprintf(file->sha256, sizeof file->sha256, "%s", files[job->count].sha256);
-			good = (file->path = strdup(files[job->count].path)) != NULL;
+			const char *from = files[job->count].from ? files[job->count].from : files[job->count].path;
+			file->path = strdup(files[job->count].path);
+			file->from = strdup(from);
+			good = file->path && file->from;
 		}
 	}
 	return start(job, good, error, error_bytes);
@@ -433,8 +439,10 @@ void lm_package_free(lm_package_job *job)
 		pthread_join(job->thread, NULL);
 	}
 	pthread_mutex_destroy(&job->lock);
-	for (size_t i = 0; job->files && i < job->count; i++)
+	for (size_t i = 0; job->files && i < job->room; i++) {
 		free(job->files[i].path);
+		free(job->files[i].from);
+	}
 	free(job->files);
 	free(job->data);
 	free(job->signature);
