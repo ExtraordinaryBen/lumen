@@ -110,7 +110,7 @@ local function is_app(app)
 	if source():find("^https:") and not package.url:find("^https:") then
 		return false
 	end
-	-- One that isn't a zip is the app's one file as it is.
+	-- One that isn't a zip or 7z is the app's one file as it is.
 	if package.bare and (#app.files ~= 1 or app.files[1].path ~= app.launch) then
 		return false
 	end
@@ -411,7 +411,7 @@ local function download(app, path, dialog)
 	return true
 end
 
--- One that's no zip: downloaded beside the apps' folders, so on their drive, and put in its own once it's checked. A
+-- One that's no zip or 7z: downloaded beside the apps' folders, so on their drive, and put in its own once it's checked. A
 -- cancelled download's file goes a little after lumen.http returns, so the app's folder isn't made before; and the name
 -- is short, as FATX's are and lumen.http adds to it.
 local function install_bare(app, folder, dialog)
@@ -436,6 +436,7 @@ local function install_bare(app, folder, dialog)
 	return true
 end
 
+-- A zip or a 7z: lumen.unzip sees which.
 local function install_zip(app, folder, dialog)
 	local zip = lumen.join(work, app.id .. ".zip")
 	local ok, err = download(app, zip, dialog)

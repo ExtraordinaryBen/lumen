@@ -16,6 +16,8 @@ and tools from two places: Lumen's own list, which comes with it, and
 of them. An app is on it only if its license lets anyone pass it on and its package has no game, BIOS or key files.
 **Being listed doesn't mean it was tried on a console or checked for malware.**
 
+A package is a zip, a 7z or a bare `.xex`. For a 7z, the tool below needs the `7z` program.
+
 As the checksums are one version's, a new version needs a new list: change `APPS` in `tools/make_homebrew_list.py` and
 run it, which downloads the packages and writes the list again. If an author takes a file away, installing says so. An app
 in both lists is shown once, as the catalogue has it.

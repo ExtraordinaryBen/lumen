@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /* What installing something downloaded takes, for plugins (lumen.verify, lumen.sha256, lumen.unzip): a signature or a
- * checksum checked, and a zip unpacked, each on a thread of its own so no frame waits for it. */
+ * checksum checked, and a zip or a 7z unpacked, each on a thread of its own so no frame waits for it. */
 
 typedef struct lm_package_job lm_package_job;
 
@@ -26,8 +26,9 @@ lm_package_job *lm_package_verify(const void *data, size_t bytes, const void *si
 	const char *key_pem, char *error, size_t error_bytes);
 /* A file's SHA-256. */
 lm_package_job *lm_package_sha256(const char *path, char *error, size_t error_bytes);
-/* The files listed, out of the zip into folder, and no others. Each is written as <name>.part and must have its size and
- * SHA-256; only once all do is any put in place, so a bad or cancelled zip changes nothing that was there. */
+/* The files listed, out of the zip or 7z (whichever it's found to be) into folder, and no others. Each is written as <name>.part and must have its size and
+ * SHA-256; only once all do is any put in place, so a bad or cancelled one changes nothing that was there. A 7z
+ * takes memory for its biggest block of files, up to 200 MB. */
 lm_package_job *lm_package_unzip(const char *zip, const char *folder, const lm_package_file *files, size_t count,
 	char *error, size_t error_bytes);
 

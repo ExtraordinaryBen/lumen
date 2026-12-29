@@ -283,7 +283,7 @@ function lumen.sha256(path, progress)
 	return wait_job(job, err, progress)
 end
 
--- Unpacks files, a list of { path =, size =, sha256 = }, from a zip into folder: all of them, or none. True, or nil and
+-- Unpacks files, a list of { path =, size =, sha256 = }, from a zip or 7z into folder: all of them, or none. True, or nil and
 -- why.
 function lumen.unzip(zip, folder, files, progress)
 	in_task("lumen.unzip")

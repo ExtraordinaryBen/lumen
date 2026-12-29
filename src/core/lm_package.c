@@ -11,6 +11,8 @@
 #include <mbedtls/pk.h>
 #include <mbedtls/sha256.h>
 
+#include "7z.h"
+#include "7zCrc.h"
 #include "miniz.h"
 
 #include "lm_app.h"
@@ -23,6 +25,8 @@ enum {
 	MAX_PATH_CHARS = 200,
 	SHA256_BYTES = 32,
 	HEX_BYTES = 2 * SHA256_BYTES + 1,
+	/* A 7z's files are packed together in blocks, often one for them all, and a block is unpacked in memory. */
+	MAX_7Z_BLOCK = 200 * 1024 * 1024,
 };
 
 typedef enum job_kind {
@@ -33,8 +37,9 @@ typedef enum job_kind {
 
 typedef struct job_file {
 	char *path;
-	/* Its name in the zip. */
+	/* Its name in the zip, and in a 7z which file that is. */
 	char *from;
+	uint32_t index;
 	uint64_t size;
 	char sha256[HEX_BYTES];
 } job_file;
@@ -203,37 +208,34 @@ static size_t write_file(void *user, mz_uint64 offset, const void *data, size_t 
 	return bytes;
 }
 
-/* One of the files written beside its place as <name>.part, and checked; whether it's as it should be. */
-static int unpack(lm_package_job *job, mz_zip_archive *zip, const job_file *file)
+/* One of the files, to be written beside its place as <name>.part; whether it could be opened. */
+static int open_part(lm_package_job *job, const job_file *file, char *part, size_t part_bytes, sink *to)
 {
-	char target[LM_PATH_BYTES], part[LM_PATH_BYTES + 8];
-	const int index = mz_zip_reader_locate_file(zip, file->from, NULL, MZ_ZIP_FLAG_CASE_SENSITIVE);
-	mz_zip_archive_file_stat info;
-	if (index < 0 || !mz_zip_reader_file_stat(zip, (mz_uint)index, &info) || info.m_is_directory ||
-		info.m_uncomp_size != file->size) {
-		snprintf(job->error, sizeof job->error, "the zip hasn't %s at the size it should be", file->from);
-		return 0;
-	}
+	char target[LM_PATH_BYTES];
 	if (target_path(target, sizeof target, job->folder, file->path) != 0) {
 		snprintf(job->error, sizeof job->error, "%s is too long a path", file->path);
 		return 0;
 	}
-	snprintf(part, sizeof part, "%s.part", target);
+	snprintf(part, part_bytes, "%s.part", target);
 	make_parents(job->folder, file->path);
-	sink to = { .job = job, .file = fopen(part, "wb"), .left = file->size };
-	if (to.file == NULL) {
+	*to = (sink){ .job = job, .file = fopen(part, "wb"), .left = file->size };
+	if (to->file == NULL) {
 		snprintf(job->error, sizeof job->error, "can't write %s", part);
 		return 0;
 	}
+	mbedtls_sha256_init(&to->sha);
+	return 1;
+}
+
+/* It closed and checked; whether it's as it should be. unpacked is whether all of it came, and why is said when not. */
+static int close_part(lm_package_job *job, const job_file *file, const char *part, sink *to, int unpacked, const char *why)
+{
 	unsigned char hash[SHA256_BYTES];
 	char hex[HEX_BYTES];
-	mbedtls_sha256_init(&to.sha);
-	const int unpacked = mbedtls_sha256_starts(&to.sha, 0) == 0 &&
-		mz_zip_reader_extract_to_callback(zip, (mz_uint)index, write_file, &to, 0) && to.left == 0 &&
-		mbedtls_sha256_finish(&to.sha, hash) == 0;
-	mbedtls_sha256_free(&to.sha);
-	const int full = ferror(to.file);
-	const int closed = fclose(to.file) == 0;
+	unpacked = unpacked && to->left == 0 && mbedtls_sha256_finish(&to->sha, hash) == 0;
+	mbedtls_sha256_free(&to->sha);
+	const int full = ferror(to->file);
+	const int closed = fclose(to->file) == 0;
 	if (job->error[0])
 		return 0;
 	if (full || !closed) {
@@ -241,8 +243,7 @@ static int unpack(lm_package_job *job, mz_zip_archive *zip, const job_file *file
 		return 0;
 	}
 	if (!unpacked) {
-		snprintf(job->error, sizeof job->error, "%s didn't unpack: %s", file->path,
-			mz_zip_get_error_string(mz_zip_get_last_error(zip)));
+		snprintf(job->error, sizeof job->error, "%s didn't unpack: %s", file->path, why);
 		return 0;
 	}
 	to_hex(hash, hex);
@@ -251,6 +252,231 @@ static int unpack(lm_package_job *job, mz_zip_archive *zip, const job_file *file
 		return 0;
 	}
 	return 1;
+}
+
+static void not_there(lm_package_job *job, const job_file *file)
+{
+	snprintf(job->error, sizeof job->error, "the package hasn't %s at the size it should be", file->from);
+}
+
+static int unpack(lm_package_job *job, mz_zip_archive *zip, const job_file *file)
+{
+	const int index = mz_zip_reader_locate_file(zip, file->from, NULL, MZ_ZIP_FLAG_CASE_SENSITIVE);
+	mz_zip_archive_file_stat info;
+	if (index < 0 || !mz_zip_reader_file_stat(zip, (mz_uint)index, &info) || info.m_is_directory ||
+		info.m_uncomp_size != file->size) {
+		not_there(job, file);
+		return 0;
+	}
+	char part[LM_PATH_BYTES + 8];
+	sink to;
+	if (!open_part(job, file, part, sizeof part, &to))
+		return 0;
+	const int unpacked = mbedtls_sha256_starts(&to.sha, 0) == 0 &&
+		mz_zip_reader_extract_to_callback(zip, (mz_uint)index, write_file, &to, 0);
+	return close_part(job, file, part, &to, unpacked, mz_zip_get_error_string(mz_zip_get_last_error(zip)));
+}
+
+/* The files out of a zip, as .part; written counts those tried. Whether all are right. */
+static int unpack_zip(lm_package_job *job, FILE *file, uint64_t bytes, size_t *written)
+{
+	mz_zip_archive zip;
+	memset(&zip, 0, sizeof zip);
+	zip.m_pRead = read_zip;
+	zip.m_pIO_opaque = file;
+	int good = mz_zip_reader_init(&zip, (mz_uint64)bytes, 0) != 0;
+	if (!good)
+		snprintf(job->error, sizeof job->error, "not a zip or 7z: %s",
+			mz_zip_get_error_string(mz_zip_get_last_error(&zip)));
+	while (good && *written < job->count)
+		good = unpack(job, &zip, &job->files[(*written)++]);
+	mz_zip_reader_end(&zip);
+	return good;
+}
+
+/* A 7z's bytes, for the LZMA SDK, which reads them through this. */
+typedef struct source_7z {
+	ISeekInStream stream;
+	lm_package_job *job;
+	FILE *file;
+	/* Whether what's read counts as done, as the files' blocks do. */
+	int counts;
+} source_7z;
+
+static SRes read_7z(ISeekInStreamPtr stream, void *buffer, size_t *bytes)
+{
+	const source_7z *source = Z7_CONTAINER_FROM_VTBL(stream, source_7z, stream);
+	/* A block takes seconds to unpack: this is where that can be stopped. */
+	if (!advance(source->job, 0))
+		return SZ_ERROR_PROGRESS;
+	*bytes = fread(buffer, 1, *bytes, source->file);
+	advance(source->job, source->counts ? *bytes : 0);
+	return ferror(source->file) ? SZ_ERROR_READ : SZ_OK;
+}
+
+static SRes seek_7z(ISeekInStreamPtr stream, Int64 *position, ESzSeek origin)
+{
+	const source_7z *source = Z7_CONTAINER_FROM_VTBL(stream, source_7z, stream);
+	const int from = origin == SZ_SEEK_SET ? SEEK_SET : origin == SZ_SEEK_CUR ? SEEK_CUR : SEEK_END;
+	if (fseek(source->file, (long)*position, from) != 0)
+		return SZ_ERROR_READ;
+	const long at = ftell(source->file);
+	*position = at;
+	return at < 0 ? SZ_ERROR_READ : SZ_OK;
+}
+
+static void *alloc_7z(ISzAllocPtr allocator, size_t bytes)
+{
+	(void)allocator;
+	return bytes == 0 || bytes > MAX_7Z_BLOCK ? NULL : malloc(bytes);
+}
+
+static void free_7z(ISzAllocPtr allocator, void *memory)
+{
+	(void)allocator;
+	free(memory);
+}
+
+static const char *why_7z(SRes result)
+{
+	switch (result) {
+	case SZ_ERROR_MEM:
+		return "not enough memory";
+	case SZ_ERROR_UNSUPPORTED:
+		return "it's packed in a way Lumen can't unpack, or has a password";
+	case SZ_ERROR_READ:
+		return "it can't be read";
+	default:
+		return "it's damaged";
+	}
+}
+
+/* Whether a name in a 7z, UTF-16, is name, UTF-8. */
+static int same_name(const UInt16 *wide, const char *name)
+{
+	const unsigned char *at = (const unsigned char *)name;
+	for (; *wide; wide++) {
+		uint32_t c = *wide;
+		if (c >= 0xd800 && c < 0xdc00 && wide[1] >= 0xdc00 && wide[1] < 0xe000)
+			c = 0x10000 + ((c - 0xd800) << 10) + (*++wide - 0xdc00u);
+		unsigned char utf8[4];
+		size_t length = 1;
+		if (c < 0x80) {
+			utf8[0] = (unsigned char)c;
+		} else {
+			length = c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+			for (size_t i = length - 1; i > 0; i--, c >>= 6)
+				utf8[i] = (unsigned char)(0x80 | (c & 0x3f));
+			utf8[0] = (unsigned char)((0xf00 >> length & 0xff) | c);
+		}
+		/* A shorter name's end differs from any of these, so nothing past it is read. */
+		for (size_t i = 0; i < length; i++)
+			if (*at++ != utf8[i])
+				return 0;
+	}
+	return *at == '\0';
+}
+
+/* Each file wanted found in the 7z, at its size and in a block that isn't too big; whether all are. */
+static int find_7z(lm_package_job *job, const CSzArEx *archive)
+{
+	for (size_t i = 0; i < job->count; i++)
+		job->files[i].index = UINT32_MAX;
+	UInt16 *name = NULL;
+	size_t room = 0;
+	for (UInt32 i = 0; i < archive->NumFiles; i++) {
+		if (SzArEx_IsDir(archive, i))
+			continue;
+		const size_t length = SzArEx_GetFileNameUtf16(archive, i, NULL);
+		if (length > room) {
+			UInt16 *more = realloc(name, length * sizeof *name);
+			if (more == NULL) {
+				snprintf(job->error, sizeof job->error, "not enough memory");
+				free(name);
+				return 0;
+			}
+			name = more;
+			room = length;
+		}
+		SzArEx_GetFileNameUtf16(archive, i, name);
+		for (size_t j = 0; j < job->count; j++)
+			if (job->files[j].index == UINT32_MAX && same_name(name, job->files[j].from))
+				job->files[j].index = i;
+	}
+	free(name);
+	for (size_t i = 0; i < job->count; i++) {
+		const job_file *file = &job->files[i];
+		if (file->index == UINT32_MAX || SzArEx_GetFileSize(archive, file->index) != file->size) {
+			not_there(job, file);
+			return 0;
+		}
+		const UInt32 block = archive->FileToFolder[file->index];
+		if (block != (UInt32)-1 && SzAr_GetFolderUnpackSize(&archive->db, block) > MAX_7Z_BLOCK) {
+			snprintf(job->error, sizeof job->error, "it's too big a 7z: it takes more than %d MB of memory to unpack",
+				MAX_7Z_BLOCK / (1024 * 1024));
+			return 0;
+		}
+	}
+	return 1;
+}
+
+static int by_index(const void *a, const void *b)
+{
+	const uint32_t left = ((const job_file *)a)->index, right = ((const job_file *)b)->index;
+	return (left > right) - (left < right);
+}
+
+/* As unpack_zip, for a 7z. */
+static int unpack_7z(lm_package_job *job, FILE *file, uint64_t bytes_7z, size_t *written)
+{
+	const ISzAlloc allocator = { alloc_7z, free_7z };
+	source_7z source = { .stream = { read_7z, seek_7z }, .job = job, .file = file };
+	CLookToRead2 look;
+	LookToRead2_CreateVTable(&look, False);
+	look.realStream = &source.stream;
+	look.bufSize = READ_BYTES;
+	look.buf = malloc(READ_BYTES);
+	LookToRead2_INIT(&look)
+	CSzArEx archive;
+	SzArEx_Init(&archive);
+	SRes result = look.buf ? SzArEx_Open(&archive, &look.vt, &allocator, &allocator) : SZ_ERROR_MEM;
+	if (result != SZ_OK && job->error[0] == '\0')
+		snprintf(job->error, sizeof job->error, "the 7z didn't open: %s", why_7z(result));
+	int good = result == SZ_OK && find_7z(job, &archive);
+	/* In the archive's order, so each block is unpacked once: the last one stays in memory. */
+	if (good)
+		qsort(job->files, job->count, sizeof *job->files, by_index);
+	/* Nothing is written while a block is unpacked, so how much of the 7z was read counts too. */
+	pthread_mutex_lock(&job->lock);
+	job->total += bytes_7z;
+	pthread_mutex_unlock(&job->lock);
+	source.counts = 1;
+	UInt32 block = UINT32_MAX;
+	Byte *unpacked = NULL;
+	size_t unpacked_bytes = 0;
+	while (good && *written < job->count) {
+		const job_file *wanted = &job->files[(*written)++];
+		char part[LM_PATH_BYTES + 8];
+		sink to;
+		if (!open_part(job, wanted, part, sizeof part, &to)) {
+			good = 0;
+			break;
+		}
+		size_t offset = 0, bytes = 0;
+		result = SzArEx_Extract(&archive, &look.vt, wanted->index, &block, &unpacked, &unpacked_bytes, &offset, &bytes,
+			&allocator, &allocator);
+		int came = result == SZ_OK && mbedtls_sha256_starts(&to.sha, 0) == 0;
+		for (size_t at = 0; came && at < bytes;) {
+			const size_t piece = bytes - at < READ_BYTES ? bytes - at : READ_BYTES;
+			came = write_file(&to, at, unpacked + offset + at, piece) == piece;
+			at += piece;
+		}
+		good = close_part(job, wanted, part, &to, came, why_7z(result));
+	}
+	free(unpacked);
+	SzArEx_Free(&archive, &allocator);
+	free(look.buf);
+	return good;
 }
 
 static void run_unzip(lm_package_job *job)
@@ -263,18 +489,13 @@ static void run_unzip(lm_package_job *job)
 			fclose(file);
 		return;
 	}
-	mz_zip_archive zip;
-	memset(&zip, 0, sizeof zip);
-	zip.m_pRead = read_zip;
-	zip.m_pIO_opaque = file;
-	int good = mz_zip_reader_init(&zip, (mz_uint64)info.st_size, 0) != 0;
-	if (!good)
-		snprintf(job->error, sizeof job->error, "not a zip: %s", mz_zip_get_error_string(mz_zip_get_last_error(&zip)));
+	unsigned char start[k7zSignatureSize];
+	const int is_7z = fread(start, 1, sizeof start, file) == sizeof start && memcmp(start, k7zSignature, sizeof start) == 0;
+	rewind(file);
 	mkdir(job->folder, 0777);
 	size_t written = 0;
-	while (good && written < job->count)
-		good = unpack(job, &zip, &job->files[written++]);
-	mz_zip_reader_end(&zip);
+	int good = is_7z ? unpack_7z(job, file, (uint64_t)info.st_size, &written) :
+		unpack_zip(job, file, (uint64_t)info.st_size, &written);
 	fclose(file);
 	/* Every file is there and right: each put in place. */
 	char target[LM_PATH_BYTES], part[LM_PATH_BYTES + 8];
@@ -376,6 +597,12 @@ lm_package_job *lm_package_unzip(const char *zip, const char *folder, const lm_p
 			snprintf(error, error_bytes, "%.200s isn't a path a folder takes, or has no SHA-256", files[i].path);
 			return NULL;
 		}
+	}
+	/* The LZMA SDK's table, made before any thread that reads it. */
+	static int table_made = 0;
+	if (!table_made) {
+		CrcGenerateTable();
+		table_made = 1;
 	}
 	lm_package_job *job = make_job(JOB_UNZIP);
 	int good = 0;

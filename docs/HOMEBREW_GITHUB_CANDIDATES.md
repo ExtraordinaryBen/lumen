@@ -2,22 +2,20 @@
 
 Curated 2026-12-27 from GitHub search/releases. **Not tested on console; not malware-audited.** Before adding to `plugins/homebrew/list.json` (via `tools/make_homebrew_list.py`), confirm: license allows redistribution, package has no game/BIOS/key files, asset is a versioned direct download (not `latest`), and the XEX/files pass the existing SHA-256/size checks.
 
-Already in `plugins/homebrew/list.json`: harissa64, snes360-enhanced, fce360-enhanced, advanxe360, ioquake360-oa, heretic360, hexen360, strife360, anarch360, 360sweeper, gpu-player-360, 360dvd, multiplex360, jellyfin360, moonx360, tube360, timefixer, xdon, 360health, se7enzip, xelllaunch2.
+Already in `plugins/homebrew/list.json`: harissa64, snes360-enhanced, fce360-enhanced, advanxe360, ioquake360-oa, heretic360, hexen360, strife360, anarch360, 360sweeper, gpu-player-360, 360dvd, multiplex360, jellyfin360, moonx360, tube360, timefixer, xdon, 360health, se7enzip, xelllaunch2, harissadc, harissacube, xenonnow, 360discscan, orbit, opendash.
 
 ## Strong candidates (clear license, direct release asset, Xbox 360 build)
 
 | App | Repo | License | Asset (versioned) | Notes |
 |---|---|---|---|---|
-| HarissaCube | https://github.com/kernel64/HarissaCube | GPL-2.0 | `v0.2.2-beta/HarissaCube-0.2.2-beta.zip` | GC/Wii emulator; large zip; verify contents/FATX paths. |
 | HarissaDS | https://github.com/kernel64/HarissaDS | NOASSERTION (verify) | `v0.2.0/HarissaDS-0.2.0.zip` | DS emulator; license needs confirmation before redistribution. |
-| HarissaDC | https://github.com/kernel64/HarissaDC | NOASSERTION/custom (verify) | `v0.5.3/HarissaDC-0.5.3.zip` | Dreamcast/NAOMI/Atomiswave; license needs confirmation. |
 | SwanStation (xenon) | https://github.com/xenosworks/swanstation-xenon | GPL-3.0 | `xenon-0.1.2.0/SwanStation-Xbox360-0.1.2.0.zip` | PS1 emulator; xenosworks release includes Xbox360 zip. Needs BIOS/user files externally. |
 | Starship (xenon) | https://github.com/xenosworks/starship-xenon | CC0-1.0 | `xenon-0.2.1.0/Starship-Xbox360-0.2.1.0.zip` | SF64 PC port build; verify required game assets are not bundled/required illegally. |
 | Dusklight (xenon) | https://github.com/xenosworks/dusklight-xenon | CC0-1.0 | `xenon-0.1.2.0/Dusklight-Xbox360-0.1.2.0.zip` | Adventure port; verify package contents. |
 | LAIKA 64 | https://github.com/ErickaguirreD/Laika64 | GPL-2.0 | `v3.8/LAIKA.64-3.8.zip` (or `default.xex`) | N64 emulator; active releases; needs user ROMs. |
 | LAIKA Launch | https://github.com/ErickaguirreD/LaikaLaunch | GPL-2.0 | `v1.6/LAIKA.Launch-1.6.zip` | Dashboard/homebrew launcher; Spanish-first UI. |
 | Witchaven 360 | https://github.com/owl8319-source/witchaven360 | GPL-2.0 | `v0.3.2/witchaven.xex` | Port; needs game data (Witchaven). |
-| Silverdash360 | https://github.com/Digiex/Silverdash360 | Other/NOASSERTION (verify) | Release zips (inspect) | Dashboard/media/browser; license must be clarified before bundling/linking as redistributable. |
+| Silverdash360 | https://github.com/Digiex/Silverdash360 | PolyForm Noncommercial 1.0.0 | Release zips (inspect) | Dashboard/media/browser; may be passed on for noncommercial use only, so not by anyone. |
 
 ## Good leads (need license/packaging verification)
 

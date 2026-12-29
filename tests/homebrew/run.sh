@@ -162,6 +162,74 @@ check "a file of another size or checksum, one that isn't there, and no zip are 
 check "and leave nothing behind" test ! -e "$BASE/no"
 check "paths leading out of the folder, or that FATX can't hold, are refused" bash -c "[ \$(grep -c 'lua: path .*nil$' '$WORK/out') = 9 ] && test ! -e '$BASE/x'"
 
+# The same out of 7z's: solid, by each packing Lumen can unpack, and ones it can't.
+if command -v 7z >/dev/null; then
+	Z="$WORK/7z"
+	mkdir -p "$Z/in/sub"
+	python3 - "$Z/in" <<'PY'
+import random, sys
+random.seed(7)
+folder = sys.argv[1]
+# Branches of PowerPC's and x86's, for the filters to change; what can't be packed; nothing; and a name that isn't ASCII.
+code = b"".join((0x48000001 | random.randrange(1 << 20) << 2).to_bytes(4, "big") + b"\xe8" + random.randbytes(2) + b"\0\0"
+                for _ in range(20000))
+for name, data in (("code.bin", code), ("sub/noise.bin", random.randbytes(300000)), ("empty", b""), ("caf\u00e9.txt", b"name")):
+    open(f"{folder}/{name}", "wb").write(data)
+PY
+	pack() { (cd "$Z/in" && 7z a "$Z/$1.7z" "${@:2}" . >/dev/null); }
+	pack lzma2
+	pack lzma -m0=lzma -mhc=off
+	pack x86 -mf=BCJ
+	pack bcj2 -mf=BCJ2
+	pack ppc -mf=PPC
+	pack delta -mf=Delta:4
+	pack stored -mx=0
+	pack split -ms=off
+	pack ppmd -m0=PPMd
+	pack locked -psecret
+	head -c 20000 "$Z/lzma2.7z" >"$Z/cut.7z"
+	python3 -c "
+import sys
+d = bytearray(open(sys.argv[1], 'rb').read())
+d[len(d) // 2] ^= 0xff
+open(sys.argv[2], 'wb').write(d)" "$Z/lzma2.7z" "$Z/spoilt.7z"
+	head -c 220000000 /dev/zero | 7z a "$Z/big.7z" -mx=1 -sibig.bin >/dev/null
+	# Its files' sizes and checksums as a Lua table, out of the archive's order.
+	FILES=$(cd "$Z/in" && for f in sub/noise.bin empty code.bin; do
+		echo "{ path = '$f', size = $(stat -c %s $f), sha256 = '$(sha256sum <$f | cut -c1-64)' },"
+	done
+	echo "{ path = 'cafe.txt', from = 'café.txt', size = 4, sha256 = '$(printf name | sha256sum | cut -c1-64)' }")
+	run --lua "local Z, B, FILES = '$Z/', '$BASE/', { $FILES }"'
+local none = ("0"):rep(64)
+lumen.spawn(function()
+	for _, name in ipairs({ "lzma2", "lzma", "x86", "bcj2", "ppc", "delta", "stored", "split" }) do
+		lumen.log("7z", name, lumen.unzip(Z .. name .. ".7z", B .. "7z-" .. name, FILES))
+	end
+	for _, name in ipairs({ "ppmd", "locked", "cut", "spoilt" }) do
+		lumen.log("not", name, lumen.unzip(Z .. name .. ".7z", B .. "no", FILES))
+	end
+	local z = Z .. "lzma2.7z"
+	lumen.log("not", "big", lumen.unzip(Z .. "big.7z", B .. "no", { { path = "big.bin", size = 220000000, sha256 = none } }))
+	lumen.log("not", "absent", lumen.unzip(z, B .. "no", { { path = "other", size = 1, sha256 = none } }))
+	lumen.log("not", "sum", lumen.unzip(z, B .. "no", { { path = "empty", size = 0, sha256 = none } }))
+	lumen.log("not", "stopped", lumen.unzip(z, B .. "no", FILES, function() return false end))
+	lumen.notify("7z done")
+end)' until:"7z done"
+	for name in lzma2 lzma x86 bcj2 ppc delta stored split; do
+		mv "$BASE/7z-$name/cafe.txt" "$BASE/7z-$name/café.txt"
+		check "a 7z is unpacked ($name)" bash -c "grep -qF '7z $name true' '$WORK/out' && diff -r '$Z/in' '$BASE/7z-$name'"
+	done
+	check "one packed another way is refused, and why" grep -q "not ppmd nil .*packed in a way" "$WORK/out"
+	check "and one with a password" grep -q "not locked nil .*password" "$WORK/out"
+	check "and one cut short or damaged" bash -c "grep -q 'not cut nil .*damaged' '$WORK/out' && grep -q 'not spoilt nil .*damaged' '$WORK/out'"
+	check "and one that takes too much memory" grep -q "not big nil .*more than 200 MB" "$WORK/out"
+	check "and a file that isn't in it, or isn't the one listed" bash -c "grep -q 'not absent nil .*hasn.t other' '$WORK/out' && grep -q 'not sum nil .*checksum differs' '$WORK/out'"
+	check "unpacking a 7z can be stopped" has "not stopped nil cancelled"
+	check "and none of those leaves anything behind" test ! -e "$BASE/no"
+else
+	echo "skipped: 7z's (there's no 7z program)"
+fi
+
 # The homebrew plugin
 BASE="$WORK/homebrew"
 G="$BASE/games"
@@ -236,6 +304,10 @@ run $OPEN until:"Tools ·" pick:Packed screen a until:"is by someone" screen rig
 check "what an app needs is said before it's installed" bash -c "[ \$(grep -cE 'needs: A disc|Needs: A disc' '$WORK/out') -ge 2 ]"
 check "a zip's folder is left out, and names with \\ in them are folders" bash -c "[ \"\$(cat '$G/packed/app.xex')\" = packed ] && [ \"\$(cat '$G/packed/data/a.bin')\" = data ] && [ \$(find '$G/packed' -type f | wc -l) = 3 ]"
 check "it's among the games" bash -c "grep -qE '^\|. packed' '$WORK/out'"
+if command -v 7z >/dev/null; then
+	run $OPEN until:"Tools ·" pick:Seven a until:"is by someone" right a until:"is installed"
+	check "an app in a 7z is installed as one in a zip is" bash -c "[ \"\$(cat '$G/seven/app.xex')\" = seven ] && [ \$(stat -c %s '$G/seven/data/a.bin') = 36000 ] && [ \$(find '$G/seven' -type f | wc -l) = 3 ]"
+fi
 # A receipt that can't be written: a folder is where it goes.
 mkdir -p "$G/bare/app.json.part"
 run $OPEN until:"Tools ·" pick:Bare a until:"is by someone" right a until:"Can't install" screen

@@ -13,7 +13,9 @@ import io
 import json
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 import zipfile
@@ -24,7 +26,7 @@ GITHUB = "https://github.com/"
 
 
 def app(id, name, author, category, license, version, url, launch, sentence, needs="", folder="", only=None, source=None):
-    """folder is the one in the zip that's left out of the paths; only, the files wanted, when not all of them are."""
+    """folder is the one in the zip or 7z that's left out of the paths; only, the files wanted, when not all of them are."""
     if not url.startswith("https:"):
         url = f"{GITHUB}{url}"
     return {"id": id, "name": name, "author": author, "category": category, "license": license, "version": version,
@@ -36,6 +38,13 @@ APPS = [
     app("harissa64", "Harissa64", "kernel64", "emulators", "GPL-2.0", "2.2.2",
         "kernel64/Harissa64/releases/download/v2.2.2/Harissa64-2.2.2.zip", "default.xex",
         "A Nintendo 64 emulator with HD texture packs and cheats.", "Your own games in its roms folder", "Harissa64"),
+    app("harissadc", "HarissaDC", "kernel64", "emulators", "GPL-2.0", "0.5.3",
+        "kernel64/HarissaDC/releases/download/v0.5.3/HarissaDC-0.5.3.zip", "default.xex",
+        "A Dreamcast, NAOMI and Atomiswave emulator. A test version.", "Your own games in its games folder",
+        "HarissaDC"),
+    app("harissacube", "HarissaCube", "kernel64", "emulators", "GPL-2.0", "0.2.2",
+        "kernel64/HarissaCube/releases/download/v0.2.2-beta/HarissaCube-0.2.2-beta.zip", "default.xex",
+        "A GameCube and Wii emulator. A test version.", "Your own games in its games folder", "HarissaCube"),
     app("snes360-enhanced", "Snes360 Enhanced", "frankischilling", "emulators", "GPL-3.0", "0.40",
         "frankischilling/snes360-enhanced/releases/download/0.40/snes360-enhanced.v0.40.zip", "Snes360.xex",
         "A Super Nintendo emulator with search, favorites, cheats and achievements.", "Your own games",
@@ -84,6 +93,10 @@ APPS = [
     app("moonx360", "MoonX360", "fransley2", "media", "GPL-3.0", "0.2.7",
         "fransley2/MoonX360/releases/download/v0.2.7/MoonX360-v0.2.7.zip", "default.xex",
         "Plays your PC's games over the network.", "Sunshine or Apollo on the PC", "MoonX360"),
+    app("xenonnow", "XenonNow", "PrincessGhostface", "media", "MIT", "0.1.9",
+        "PrincessGhostface/XenonNow/releases/download/v0.1.9/XenonNow-v0.1.9.zip", "default.xex",
+        "Plays your PC games from GeForce NOW. Unofficial: NVIDIA's terms don't allow other clients.",
+        "A GeForce NOW account", "XenonNow"),
     app("tube360", "Tube360", "PedroHenrique0713", "media", "MIT", "0.4.6",
         "revive360/tube360/releases/download/v0.4.6/tube360-v0.4.6-xbox360.zip", "default.xex",
         "Native YouTube app for the Xbox 360. No PC needed.", "Internet on the console; correct date/time for HTTPS",
@@ -98,6 +111,15 @@ APPS = [
     app("360health", "360Health", "belomaxorka", "tools", "MIT", "0.6.0",
         "belomaxorka/360Health/releases/download/v0.6.0/360Health-0.6.0.zip", "360Health.xex",
         "Shows the state of the hard disk and the hardware. A test version.", folder="360Health"),
+    app("360discscan", "360DiscScan", "belomaxorka", "tools", "MIT", "1.0.1",
+        "belomaxorka/360DiscScan/releases/download/v1.0.1/360DiscScan-v1.0.1.zip", "360DiskScan.xex",
+        "Checks how well a disc reads, and how fast.", "A disc"),
+    app("orbit", "Orbit", "noahjrc", "tools", "GPL-3.0", "0.9.7",
+        "noahjrc/Orbit/releases/download/v0.9.7/Orbit-v0.9.7.zip", "Orbit.xex",
+        "Another dashboard, with games, apps and files. A test version.", folder="Orbit"),
+    app("opendash", "OpenDash", "ClementDreptin", "tools", "MIT", "1.1.1",
+        "ClementDreptin/OpenDash/releases/download/v1.1.1/OpenDash.zip", "OpenDash.xex",
+        "Another dashboard, with games, files and DashLaunch plugins."),
     app("se7enzip", "Se7enZip", "FreshLabs", "tools", "GPL-3.0", "1.0",
         "FreshLabs-Interactive/Se7enZip/releases/download/v1.0/Se7enZip.xex", "Se7enZip.xex",
         "Unpacks 7z, RAR, zip and tar files."),
@@ -124,6 +146,20 @@ def check_path(id, path):
         sys.exit(f"{id}: {path!r} isn't a path a FATX disk takes")
 
 
+def contents(data):
+    """The (name, bytes) of each file in a zip or a 7z (which takes the 7z program)."""
+    if data[:6] != b"7z\xbc\xaf\x27\x1c":
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            # orig_filename: the name as the zip has it, which some written on Windows separate with '\'.
+            return [(info.orig_filename, z.read(info)) for info in z.infolist()]
+    with tempfile.TemporaryDirectory() as folder:
+        package, out = pathlib.Path(folder, "package.7z"), pathlib.Path(folder, "out")
+        package.write_bytes(data)
+        subprocess.run(["7z", "x", "-y", f"-o{out}", str(package)], check=True, stdout=subprocess.DEVNULL)
+        return [(path.relative_to(out).as_posix(), path.read_bytes()) for path in sorted(out.rglob("*"))
+                if path.is_file() and not path.is_symlink()]
+
+
 def entry(wanted):
     request = urllib.request.Request(wanted["url"], headers={"User-Agent": "Lumen-list"})
     with urllib.request.urlopen(request, timeout=300) as response:
@@ -133,21 +169,18 @@ def entry(wanted):
     if bare:
         files.append({"path": wanted["launch"], "size": len(data), "sha256": sha(data)})
     else:
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            for info in z.infolist():
-                # orig_filename: the name as the zip has it, which some written on Windows separate with '\'.
-                name = info.orig_filename.replace("\\", "/")
-                inside = not wanted["folder"] or name.startswith(wanted["folder"] + "/")
-                if name.endswith("/") or not inside or (wanted["only"] and name not in wanted["only"]):
-                    continue
-                content = z.read(info)
-                file = {"path": name[len(wanted["folder"]) + 1:] if wanted["folder"] else name, "size": len(content),
-                        "sha256": sha(content)}
-                if file["path"] != info.orig_filename:
-                    file["from"] = info.orig_filename
-                files.append(file)
-                if file["path"] == wanted["launch"] and content[:4] != b"XEX2":
-                    sys.exit(f"{wanted['id']}: {name} isn't an Xbox 360 program")
+        for original, content in contents(data):
+            name = original.replace("\\", "/")
+            inside = not wanted["folder"] or name.startswith(wanted["folder"] + "/")
+            if name.endswith("/") or not inside or (wanted["only"] and name not in wanted["only"]):
+                continue
+            file = {"path": name[len(wanted["folder"]) + 1:] if wanted["folder"] else name, "size": len(content),
+                    "sha256": sha(content)}
+            if file["path"] != original:
+                file["from"] = original
+            files.append(file)
+            if file["path"] == wanted["launch"] and content[:4] != b"XEX2":
+                sys.exit(f"{wanted['id']}: {name} isn't an Xbox 360 program")
     for file in files:
         check_path(wanted["id"], file["path"])
     if wanted["launch"] not in [file["path"] for file in files]:

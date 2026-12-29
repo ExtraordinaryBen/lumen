@@ -3,7 +3,7 @@
 Lumen's own code is under the MIT licence (LICENSE). `lumen.xex` also contains the software below, as released and
 unmodified in `third_party/` (except stb_image, which has one addition, a JPEG decode at a reduced size, marked "Lumen"
 in the file): Lua, LuaSocket, RmlUi (with robin_hood and itlib, which it bundles), SQLite, stb_truetype,
-stb_image, stb_dxt and stb_vorbis, dr_mp3, dr_flac and dr_wav, miniz; and, as xenosworks ports them for xsdk, curl (curl-xenon) and Mbed TLS (mbedtls-xenon), and libwebp's decoder (WebP pictures).
+stb_image, stb_dxt and stb_vorbis, dr_mp3, dr_flac and dr_wav, miniz, the LZMA SDK's 7z reader; and, as xenosworks ports them for xsdk, curl (curl-xenon) and Mbed TLS (mbedtls-xenon), and libwebp's decoder (WebP pictures).
 
 `cacert.pem`, beside `lumen.xex`, is Mozilla's CA certificate bundle as curl publishes it
 (https://curl.se/docs/caextract.html), under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/); its source
@@ -481,6 +481,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+## LZMA SDK 26.06 (third_party/lzma)
+
+Reading 7z files alone. By Igor Pavlov, who placed it in the public domain (third_party/lzma/lzma-sdk.txt).
 
 ## stb_truetype 1.28, stb_image 2.34, stb_dxt 1.13, stb_vorbis 1.25 and stb_image_write 1.19 (third_party/stb)
 

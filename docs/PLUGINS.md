@@ -585,7 +585,7 @@ frame with the bytes done and all of them; returning false stops it.
 | --- | --- |
 | `lumen.sha256(path, progress)` | a file's SHA-256 as 64 hex digits, or nil and why |
 | `lumen.verify(data, signature, key)` | true when `signature` (DER, ECDSA over SHA-256, as `openssl dgst -sha256 -sign` writes) is `data`'s under `key`, a public key in PEM; else nil and why |
-| `lumen.unzip(zip, folder, files, progress)` | unpacks `files`, a list of `{ path =, size =, sha256 = }`, from a zip into `folder`, and nothing else in it. Every file must have its size and SHA-256 before any is put in place, so a bad or stopped one leaves what was there as it was. Paths use `/`, stay in the folder, and have names of up to 37 characters, as a FATX disk needs; a file called something else in the zip has that name in `from`. True, or nil and why |
+| `lumen.unzip(zip, folder, files, progress)` | unpacks `files`, a list of `{ path =, size =, sha256 = }`, from a zip or a 7z into `folder`, and nothing else in it. Every file must have its size and SHA-256 before any is put in place, so a bad or stopped one leaves what was there as it was. Paths use `/`, stay in the folder, and have names of up to 37 characters, as a FATX disk needs; a file called something else in it has that name in `from`. A 7z's files are packed in blocks, each unpacked in memory, so one with a block over 200 MB is refused, as are ones with a password or packed with PPMd, BZip2 or Deflate. True, or nil and why |
 
 ```lua
 local dialog = lumen.dialog({ title = "Downloading", progress = 0, buttons = { "Cancel" } })

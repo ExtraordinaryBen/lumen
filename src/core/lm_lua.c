@@ -991,7 +991,7 @@ static int c_job_sha256(lua_State *L)
 	return push_job(L, slot, error);
 }
 
-/* job_unzip(zip, folder, { { path =, size =, sha256 =, from = its name in the zip, if another }, ... }) */
+/* job_unzip(zip, folder, { { path =, size =, sha256 =, from = its name in the zip or 7z, if another }, ... }) */
 static int c_job_unzip(lua_State *L)
 {
 	const char *zip = luaL_checkstring(L, 1), *folder = luaL_checkstring(L, 2);

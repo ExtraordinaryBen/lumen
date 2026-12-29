@@ -234,12 +234,21 @@ if(NXDK)
 	# The files that include curl's or Mbed TLS's headers see them as the libraries do, as POSIX (not Winsock and sal.h).
 	set_source_files_properties(src/core/lm_http.c src/core/lm_package.c port/nxdk/mbedtls_entropy.c PROPERTIES COMPILE_OPTIONS "-U_MSC_VER;-U_WIN32")
 endif()
-# Downloads' checksums, signatures and zips (src/core/lm_package.c): Mbed TLS, and miniz for reading zips alone.
+# Downloads' checksums, signatures, zips and 7z's (src/core/lm_package.c): Mbed TLS, miniz for reading zips alone, and the
+# LZMA SDK's 7z reader.
 add_library(miniz STATIC third_party/miniz/miniz.c)
 target_include_directories(miniz SYSTEM PUBLIC third_party/miniz)
 target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_ARCHIVE_WRITING_APIS
 	MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 target_compile_options(miniz PRIVATE -w)
+file(GLOB LZMA_SOURCES third_party/lzma/*.c)
+add_library(lzma STATIC ${LZMA_SOURCES})
+target_include_directories(lzma SYSTEM PUBLIC third_party/lzma)
+# It reads numbers wherever they are on x86, on purpose, which the sanitizers would report.
+target_compile_options(lzma PRIVATE -w -fno-sanitize=alignment)
+if(NXDK)
+	target_compile_options(lzma PRIVATE -U_MSC_VER -U_WIN32)
+endif()
 set_property(SOURCE src/core/lm_package.c APPEND PROPERTY INCLUDE_DIRECTORIES
 	"${CMAKE_SOURCE_DIR}/third_party/mbedtls/include")
 # The CD's disc ID (src/core/lm_cd.c) is SHA-1 through Mbed TLS.
@@ -260,7 +269,7 @@ endif()
 if(XSDK)
 	add_executable(lumen ${CORE_SOURCES} src/xbox/main.cpp src/xbox/render_xsdk.cpp src/xbox/platform.c src/xbox/syscalls.c)
 	target_include_directories(lumen PRIVATE src/core src/xbox)
-	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz mbedcrypto)
+	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz lzma mbedcrypto)
 	set_target_properties(lumen PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen PRIVATE ${WARNINGS})
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -296,7 +305,7 @@ elseif(NXDK)
 	add_executable(lumen ${CORE_SOURCES} src/ogxbox/main.cpp src/ogxbox/osk.cpp src/ogxbox/render_pbkit.cpp src/ogxbox/platform.c src/ogxbox/audio.c
 		src/ogxbox/net_stubs.c port/nxdk/posix.c port/nxdk/printf_shims.c port/nxdk/libc_shims.cpp)
 	target_include_directories(lumen PRIVATE src/core src/ogxbox ${CMAKE_BINARY_DIR}/shaders ${NXDK_DIR}/lib/sdl/SDL2/include)
-	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz mbedcrypto printf
+	target_link_libraries(lumen PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz lzma mbedcrypto printf
 		${NXDK_DIR}/lib/nxdk_net.lib ${NXDK_DIR}/lib/SDL2.lib ${NXDK_DIR}/lib/pbkit.lib ${NXDK_DIR}/lib/nxdk_automount_d.lib ${NXDK_DIR}/lib/nxdk_usb.lib)
 	# The first definition wins: port/nxdk's printf, strtod and sscanf over pdclib's unfinished ones.
 	# -include:_automount_d_drive pulls in nxdk's D: automount, which nxdk's Makefile adds the same way: D: is the folder the XBE runs from.
@@ -337,7 +346,7 @@ else()
 	# and the tests draw hundreds.
 	set_source_files_properties(src/host/render_soft.cpp PROPERTIES COMPILE_OPTIONS -O2)
 	target_include_directories(lumen_host PRIVATE src/core src/host)
-	target_link_libraries(lumen_host PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz mbedcrypto m ${CMAKE_DL_LIBS})
+	target_link_libraries(lumen_host PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz lzma mbedcrypto m ${CMAKE_DL_LIBS})
 	set_target_properties(lumen_host PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 	target_compile_options(lumen_host PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	set_source_files_properties(src/core/lm_lua.c PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/core/prelude.lua)
@@ -350,7 +359,7 @@ else()
 	if(SDL3_FOUND)
 		add_executable(lumen_sdl ${CORE_SOURCES} src/host/platform.c src/host/sdl_main.cpp src/host/render_sdl.cpp)
 		target_include_directories(lumen_sdl PRIVATE src/core src/host)
-		target_link_libraries(lumen_sdl PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz mbedcrypto SDL3::SDL3 m ${CMAKE_DL_LIBS})
+		target_link_libraries(lumen_sdl PRIVATE lumen_ui gameshare luasocket lua sqlite CURL::libcurl miniz lzma mbedcrypto SDL3::SDL3 m ${CMAKE_DL_LIBS})
 		set_target_properties(lumen_sdl PROPERTIES C_STANDARD 17 C_EXTENSIONS ON CXX_STANDARD 20 CXX_EXTENSIONS OFF)
 		target_compile_options(lumen_sdl PRIVATE ${WARNINGS} $<$<COMPILE_LANGUAGE:C>:-Wno-c23-extensions>)
 	else()

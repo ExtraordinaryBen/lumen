@@ -6,16 +6,18 @@
 make writes catalogue.json, its .sig, shots/ and the packages: "alpha" (alpha.xex, by xenosworks, data in a folder),
 "beta" (default.xex, by someone else) and "slow" (which the server sends slowly). --v2 is alpha's next version, without
 one file and with another. own writes a list like Lumen's own: "packed" (a zip with its files in a folder, separated by
-'\\'), "bare" (a .xex as it is; --v2 is its next version), "gone" (a link to nothing), "spoilt" (a .xex that isn't the
+'\\'), "seven" (the same in a 7z, when there's a 7z program), "bare" (a .xex as it is; --v2 is its next version), "gone" (a link to nothing), "spoilt" (a .xex that isn't the
 one listed), "late" (a .xex the server sends slowly) and an "alpha" the catalogue has too. --spoil makes the package, a file in it, or the signature not what was signed."""
 import hashlib
 import http.server
 import io
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 import zlib
@@ -97,6 +99,17 @@ def own(www, base, path, *options):
     add("packed", "tools", "app.xex", out.getvalue(),
         [{"path": p, "from": "Top\\" + p.replace("/", "\\"), "size": len(d), "sha256": sha(d)}
          for p, d in (("app.xex", b"packed"), ("data/a.bin", b"data"))])
+    if shutil.which("7z"):
+        files = {"app.xex": b"seven", "data/a.bin": b"data" * 9000}
+        with tempfile.TemporaryDirectory() as folder:
+            os.makedirs(os.path.join(folder, "Top", "data"))
+            for p, d in files.items():
+                with open(os.path.join(folder, "Top", p), "wb") as f:
+                    f.write(d)
+            subprocess.run(["7z", "a", "seven.7z", "Top"], cwd=folder, check=True, stdout=subprocess.DEVNULL)
+            with open(os.path.join(folder, "seven.7z"), "rb") as f:
+                add("seven", "tools", "app.xex", f.read(),
+                    [{"path": p, "from": "Top/" + p, "size": len(d), "sha256": sha(d)} for p, d in files.items()])
     for id, data, served in (("bare", b"bare %d" % number, None), ("gone", b"gone", False), ("spoilt", b"good", b"evil"),
                              ("late", os.urandom(400000), None)):
         add(id, "games", id + ".xex", data, [{"path": id + ".xex", "size": len(data), "sha256": sha(data)}], served)
