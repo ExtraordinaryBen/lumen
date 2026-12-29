@@ -131,7 +131,7 @@ body {
 
 /* The dialog. */
 #dialog {
-	padding: 20px 40px;
+	padding: 54px 40px;
 }
 
 #dialog-box {

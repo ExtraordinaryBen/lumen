@@ -50,6 +50,8 @@ void lm_dialog_press(lm_app *app, uint32_t pressed)
 {
 	lm_dialog *dialog = &app->dialog;
 	const int step = ((pressed & LM_IN_RIGHT) != 0) - ((pressed & LM_IN_LEFT) != 0);
+	if (pressed & (LM_IN_UP | LM_IN_DOWN))
+		dialog->scroll += pressed & LM_IN_DOWN ? 1 : -1;
 	const int to = dialog->selected + step;
 	if (step && to >= 0 && to < dialog->button_count) {
 		dialog->selected = to;

@@ -101,6 +101,8 @@ def own(www, base, path, *options):
                              ("late", os.urandom(400000), None)):
         add(id, "games", id + ".xex", data, [{"path": id + ".xex", "size": len(data), "sha256": sha(data)}], served)
         apps[-1]["package"]["bare"] = True
+        if id == "gone":
+            del apps[-1]["sentence"]
         if id == "bare":
             apps[-1] |= {"version": f"0.{number}", "version_number": number}
     apps.append(dict(apps[1], id="alpha", name="Our Alpha"))
@@ -112,6 +114,14 @@ def own(www, base, path, *options):
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+    def do_GET(self):
+        # Screenshots take a while, and are counted.
+        if self.path.startswith("/shots/"):
+            with open(os.path.join(self.directory, "shots.log"), "a") as f:
+                f.write(self.path + "\n")
+            time.sleep(0.6)
+        super().do_GET()
 
     def copyfile(self, source, out):
         if not self.path.endswith(("slow.zip", "late-own.bin")):

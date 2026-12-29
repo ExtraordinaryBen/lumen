@@ -51,6 +51,7 @@ local function ask(name, def)
 end
 ask("Three", { title = "A <title>", text = "One\n\nTwo", image = "cover.png", buttons = { "Yes", "No", "Maybe" }, selected = 2 })
 ask("Plain", { title = "Plain" })
+ask("Long", { title = "Long", text = ("Some words that go on. "):rep(62), buttons = { "Cancel", "Install" } })
 lumen.menu("Bar", function()
 	lumen.spawn(function()
 		local d = lumen.dialog({ title = "Bar", progress = 0.5, status = "half", buttons = { "Stop" } })
@@ -96,6 +97,13 @@ run $P pixel:300,400 pick:Three real:300 pixel:300,400 pixel:640,250 b pixel:300
 mapfile -t PIXELS < <(grep '^pixel' "$WORK/out" | sed 's/.*= //')
 check "a dialog is drawn over the page, and put away" test "${PIXELS[0]}" != "${PIXELS[1]}" -a "${PIXELS[0]}" = "${PIXELS[3]}"
 check "without RmlUi errors" bash -c "! grep -E 'rml: (error|warning)' '$WORK/out'"
+# More words than fit: a button is where it's drawn when the box is as tall as it gets, and the scrollbar's top is its bar,
+# then its track once it's scrolled.
+run $P pick:Long real:200 pixel:792,575 pixel:1013,200 down down down down down real:100 pixel:792,575 pixel:1013,200
+mapfile -t PIXELS < <(grep '^pixel' "$WORK/out" | sed 's/.*= //')
+check "words that don't fit leave the buttons on the screen, and scroll" test "${PIXELS[0]}" = FF4FC3B0 -a "${PIXELS[2]}" = FF4FC3B0 -a "${PIXELS[1]}" != "${PIXELS[3]}"
+run --size 640x480 $P pick:Long real:200 pixel:407,380
+check "at 480p too" grep -qE '^pixel.*= FF4FC3B0' "$WORK/out"
 # A page and stylesheet from before there were dialogs, as a theme may bring.
 python3 -c "
 import re, sys
@@ -169,6 +177,10 @@ run $OPEN until:"Tools ·" screen real:1000 pick:Alpha screen b b b screen
 check "the catalogue is listed" bash -c "grep -qE '^\|> Alpha +Tools · ' '$WORK/out' && grep -qE '^\|  Beta' '$WORK/out'"
 check "an app whose files would leave its folder is left out" bash -c "grep -qF 'left out: escape' '$WORK/out' && ! grep -qE '^\|.*Escape' '$WORK/out'"
 check "its screenshots are fetched" bash -c "ls '$BASE/homebrew/shots/' | grep -qE '^[0-9a-f]{16}\.png$'"
+rm -r "$BASE/homebrew/shots" "$WWW/shots.log"
+run $OPEN until:"Tools ·" real:150 b pick:Get until:"Tools ·" real:1800
+check "the page closed and opened again fetches each picture once" bash -c "[ \$(sort '$WWW/shots.log' | uniq -d | wc -l) = 0 ] && ls '$BASE/homebrew/shots/' | grep -qE '^[0-9a-f]{16}\.png$' && ! grep -q 'no screenshot' '$WORK/out'"
+run $OPEN until:"Tools ·" pick:Alpha screen b b b screen
 check "an app's dialog says what it is and needs" bash -c "grep -qF 'What it is.' '$WORK/out' && grep -qF 'Needs: A thing' '$WORK/out' && grep -qF '|[ >Install Close' '$WORK/out'"
 run $OPEN until:"Tools ·" pick:Alpha a until:"is installed" screen b b b b screen
 check "Install downloads, checks and unpacks it" bash -c "grep -qF 'alpha 0.1 installed' '$WORK/out' && test -s '$G/alpha/alpha.xex' && test -s '$G/alpha/data/deep/a.bin' && test -s '$G/alpha/old/gone.bin'"
@@ -224,9 +236,15 @@ run $OPEN until:"Tools ·" pick:Packed screen a until:"is by someone" screen rig
 check "what an app needs is said before it's installed" bash -c "[ \$(grep -cE 'needs: A disc|Needs: A disc' '$WORK/out') -ge 2 ]"
 check "a zip's folder is left out, and names with \\ in them are folders" bash -c "[ \"\$(cat '$G/packed/app.xex')\" = packed ] && [ \"\$(cat '$G/packed/data/a.bin')\" = data ] && [ \$(find '$G/packed' -type f | wc -l) = 3 ]"
 check "it's among the games" bash -c "grep -qE '^\|. packed' '$WORK/out'"
+# A receipt that can't be written: a folder is where it goes.
+mkdir -p "$G/bare/app.json.part"
+run $OPEN until:"Tools ·" pick:Bare a until:"is by someone" right a until:"Can't install" screen
+check "an install whose receipt can't be written takes its files away again" bash -c "[ \"\$(ls '$G/bare')\" = app.json.part ]"
+rmdir "$G/bare/app.json.part"
 run $OPEN until:"Tools ·" pick:Bare a until:"is by someone" right a until:"is installed"
 check "a bare .xex is installed as it is, with a receipt" bash -c "[ \"\$(cat '$G/bare/bare.xex')\" = 'bare 1' ] && grep -q '\"catalogue\": *\"own\"' '$G/bare/app.json' && [ \$(find '$G/bare' -type f | wc -l) = 2 ]"
-run $OPEN until:"Tools ·" pick:Gone a until:"is by someone" right a until:"Can't install" screen
+run $OPEN until:"Tools ·" pick:Gone screen a until:"is by someone" right a until:"Can't install" screen
+check "an app without a sentence has the rest of its dialog, in order" test "$(grep -oE 'Needs: A disc|By someone|Version 0.1' "$WORK/out" | head -3 | tr '\n' ,)" = "Needs: A disc,By someone,Version 0.1,"
 check "a link to nothing says the file has gone, and leaves nothing" bash -c "grep -qF \"isn't at the address\" '$WORK/out' && test ! -e '$G/gone'"
 run $OPEN until:"Tools ·" pick:Spoilt a until:"is by someone" right a until:"Can't install" screen
 check "a .xex that isn't the one listed is refused" bash -c "grep -qF 'its checksum differs' '$WORK/out' && test ! -e '$G/spoilt'"

@@ -10,7 +10,8 @@
 	width: 100%;
 	height: 100%;
 	box-sizing: border-box;
-	padding: 36dp 64dp;
+	/* The box stays clear of the footer, which says what its buttons do. */
+	padding: 84dp 64dp;
 	background-color: var(--overlay);
 	align-items: center;
 	justify-content: center;
@@ -20,9 +21,12 @@
 	display: flex;
 }
 
+/* As tall as its words need, up to the screen's height; past that the words scroll, the title and buttons staying. */
 #dialog-box {
-	display: block;
+	display: flex;
+	flex-direction: column;
 	width: 820dp;
+	max-height: 100%;
 	box-sizing: border-box;
 	padding: 28dp 32dp;
 	border: 1dp var(--border);
@@ -32,6 +36,7 @@
 
 #dialog-title {
 	display: block;
+	flex: 0 0 auto;
 	font-size: 28dp;
 	font-weight: bold;
 	color: var(--text);
@@ -39,6 +44,9 @@
 
 #dialog-body {
 	display: flex;
+	flex: 0 1 auto;
+	min-height: 0;
+	overflow-y: auto;
 	margin-top: 16dp;
 }
 
@@ -73,6 +81,7 @@
 
 #dialog-progress {
 	display: none;
+	flex: 0 0 auto;
 	margin-top: 20dp;
 }
 
@@ -106,6 +115,7 @@
 
 #dialog-buttons {
 	display: flex;
+	flex: 0 0 auto;
 	justify-content: flex-end;
 	margin-top: 24dp;
 }

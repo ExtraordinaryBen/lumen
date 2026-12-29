@@ -27,6 +27,8 @@ local apps_dir = lumen.platform == "xbox360" and "hdd:\\Apps" or lumen.join(lume
 -- The apps on the page, and the URL their catalogue's pictures are beside.
 local page, apps, shots_base
 local busy = false
+-- Whether a task is fetching screenshots.
+local fetching = false
 
 lumen.about({ description = "Finds, installs and updates Xbox 360 homebrew from Lumen's list and xenosworks' catalogue",
 	version = lumen.version, author = "Lumen" })
@@ -347,10 +349,10 @@ end
 
 -- The screenshots there aren't yet, one at a time, while the page is open; each is what the catalogue signed, or isn't
 -- kept.
-local function fetch_shots()
+local function fetch_shots(mine)
 	lumen.mkdir(lumen.join(work, "shots"))
 	for _, app in ipairs(apps) do
-		if not page:is_open() then
+		if page ~= mine or not mine:is_open() then
 			return
 		end
 		if shots_base and not app.own and has_shot(app) and not exists(shot_path(app)) then
@@ -490,6 +492,11 @@ local function install(app, dialog)
 		ok, err = write(lumen.join(folder, "app.json"), receipt)
 	end
 	if not receipt or not ok then
+		-- Without one it couldn't be removed from here. An app that was there before still has its old one.
+		if not before then
+			remove_files(folder, app.files)
+			os.remove(folder)
+		end
 		return nil, err
 	end
 	return true
@@ -589,7 +596,7 @@ end
 local function app_dialog(app)
 	local receipt = receipt_of(app)
 	local update = has_update(app, receipt)
-	local lines = { app.sentence, "" }
+	local lines = is_text(app.sentence) and { app.sentence, "" } or {}
 	if is_text(app.needs) then
 		lines[#lines + 1] = "Needs: " .. app.needs
 	end
@@ -657,6 +664,17 @@ lumen.menu("Get homebrew", function()
 		end
 		apps, shots_base = merge(list, own), list and list.url:match("^(.*/)")
 		show()
-		fetch_shots()
+		-- One task at a time: the page closed and opened again waits for the picture its last task was at.
+		while fetching do
+			lumen.sleep(50)
+		end
+		if page == mine and mine:is_open() then
+			fetching = true
+			local ok, why = xpcall(fetch_shots, debug.traceback, mine)
+			fetching = false
+			if not ok then
+				error(why, 0)
+			end
+		end
 	end)
 end, { area = "games" })

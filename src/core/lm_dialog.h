@@ -31,6 +31,8 @@ typedef struct lm_dialog {
 	char buttons[LM_DIALOG_BUTTONS][LM_DIALOG_BUTTON_BYTES];
 	int button_count;
 	int selected;
+	/* Presses of down, less those of up, since the UI last looked: it scrolls words that don't fit, and puts it to 0. */
+	int scroll;
 	/* Goes up with every change, for the UI. */
 	uint32_t version;
 } lm_dialog;

@@ -233,6 +233,9 @@ struct Shell::State {
 	// The dialog as last shown.
 	uint32_t dialog_version = 0;
 	Rml::String dialog_buttons, dialog_picture;
+	// The dialog shown, and whether its words are more than fit, so up and down scroll them.
+	int dialog_id = 0;
+	bool dialog_scrolls = false;
 	time_t minute = 0;
 	bool clock_12h = false;
 	uint32_t clock_version = 0;
@@ -326,6 +329,8 @@ struct Shell::State {
 			hint("a", "A", "choose");
 			if (app->dialog.button_count > 1)
 				hint("bumper", "Left Right", "change");
+			if (dialog_scrolls)
+				hint("bumper", "Up Down", "scroll");
 			hint("b", "B", "cancel");
 			SetText("hints", rml);
 			return;
@@ -878,6 +883,13 @@ struct Shell::State {
 		return rml;
 	}
 
+	// The height of a line of the dialog's words.
+	float DialogLine()
+	{
+		Rml::Element* text = Get("dialog-text");
+		return text ? text->GetLineHeight() : 0.0f;
+	}
+
 	// The dialog, when it has changed: its words and buttons, and its bar's length.
 	void ShowDialog(const lm_page& page)
 	{
@@ -908,6 +920,20 @@ struct Shell::State {
 				}
 			}
 		}
+		// Its words scrolled, two lines a press, when they're more than fit: known once they've been laid out.
+		if (Rml::Element* body = dialog.id ? Get("dialog-body") : nullptr) {
+			if (dialog.id != dialog_id)
+				body->SetScrollTop(0);
+			else if (dialog.scroll)
+				body->SetScrollTop(std::max(0.0f, body->GetScrollTop() + (float)dialog.scroll * 2 * DialogLine()));
+			const bool scrolls = body->GetScrollHeight() > body->GetClientHeight() + 1;
+			if (scrolls != dialog_scrolls) {
+				dialog_scrolls = scrolls;
+				ShowHints(page);
+			}
+		}
+		dialog_id = dialog.id;
+		app->dialog.scroll = 0;
 		// Its picture, once the picture cache has made it: the room is kept meanwhile, so the words don't move.
 		const Rml::String want = dialog.id ? dialog.picture : "";
 		Rml::String src;
