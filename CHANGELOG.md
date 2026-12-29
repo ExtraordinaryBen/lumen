@@ -2,7 +2,11 @@
 
 What changed in each version, newest first. docs/ROADMAP.md has what's planned; the commit messages have the rest.
 
-## Unreleased
+## 0.5.2: themes, and a homebrew downloader
+- Themes, chosen in Settings > Theme and shown at once: Lumen's own look, Glass, and Showcase, a shelf of overlapping
+  covers over a glow. One's a folder in `themes/` with only the rules it changes (docs/THEMES.md).
+- What was Settings > Theme, the colours, is now Settings > Color scheme, and works over any theme. Its lines in
+  `lumen.ini` are `color =`; the old `theme =` ones are still read.
 - Covers: a game XboxUnity's archive has no cover for gets one from a cover pack on GitHub, which has 559 more original
   Xbox titles and 581 more Xbox 360 ones. `tools/fetch_covers.py` does the same.
 - A Clock plugin, Menu > System > Clock: the console's time from an internet time server (at each start, unless turned
@@ -23,6 +27,7 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
 - That plugin also has a list of Lumen's own, 21 apps linked straight from their authors, there even when the catalogue
   can't be had.
 - Dialogs: a box over the page with words, a picture, a progress bar and buttons, for plugins (`lumen.dialog`).
+  Long words scroll.
 - For plugins: `lumen.sha256`, `lumen.verify` and `lumen.unzip` (which can rename what it unpacks), and `progress` for `lumen.http`.
 - Apps installed by that plugin, or by xenosworks' Homebrew App Store, show among the games though their `.xex` isn't
   named `default.xex`.
@@ -37,10 +42,7 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
   (tried with a PC), and typing on an on-screen keyboard. Not there yet: sound, the disc drive, temperatures and the
   development server.
 - A layout for 480p, `ui/480p.rcss`, added after `shell.rcss` on small screens, so themes work there too.
-- Themes, chosen in Settings > Theme and shown at once: Lumen's own look, Glass, and Showcase, a shelf of overlapping
-  covers over a glow. One's a folder in `themes/` with only the rules it changes (docs/THEMES.md).
-- What was Settings > Theme, the colours, is now Settings > Color scheme, and works over any theme. Its lines in
-  `lumen.ini` are `color =`; the old `theme =` ones are still read.
+- A theme, Glass, in `themes/glass`.
 - `lumen.platform` is `"xbox"` on the original Xbox.
 - `lumen_host --size 640x480` draws the page at another size.
 

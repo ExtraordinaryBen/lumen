@@ -309,7 +309,7 @@ folder), `hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib
 | --- | --- |
 | `PLUGIN.name`, `PLUGIN.dir` | the plugin's folder name and path |
 | `lumen.about{ description, version, author }` | what Manage plugins says of it: its version beside its name, and on its own page the description and author. Each is optional |
-| `lumen.version`, `lumen.platform` | `"0.5.0"`; `"xbox360"`, `"xbox"` (the original Xbox) or `"host"` |
+| `lumen.version`, `lumen.platform` | `"0.5.2"`; `"xbox360"`, `"xbox"` (the original Xbox) or `"host"` |
 | `lumen.base`, `lumen.sep` | Lumen's folder; the path separator (`\` on the console) |
 | `lumen.join(a, b, ...)` | paths joined with `lumen.sep` |
 
@@ -362,7 +362,8 @@ end)
 ### Dialogs
 
 A dialog is a box over the page: a title, words, perhaps a picture and a progress bar, and one to four buttons. While
-it's open the controller is its own: left and right choose a button, A presses it, B closes it with no answer.
+it's open the controller is its own: left and right choose a button, A presses it, B closes it with no answer. Words that don't
+fit on the screen scroll with up and down, the title and the buttons staying where they are.
 
 | Call | |
 | --- | --- |
