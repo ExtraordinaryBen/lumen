@@ -232,6 +232,8 @@ int main()
 	if (pb_init() != 0)
 		show_error("The GPU did not start (pbkit).");
 	pb_show_front_screen();
+	// The first frame's: pb_finished() targets the one after it. Each time interrupts the processor eight times.
+	pb_target_back_buffer();
 	const int width = (int)pb_back_buffer_width(), height = (int)pb_back_buffer_height();
 	lm_log("video: %dx%d", width, height);
 
@@ -333,8 +335,6 @@ int main()
 		screen_us += now_us() - shown_us;
 		const uint64_t render_us = now_us();
 		pb_reset();
-		pb_target_back_buffer();
-		pb_erase_depth_stencil_buffer(0, 0, width, height);
 		pb_fill(0, 0, width, height, BACKGROUND);
 		render.BeginFrame();
 		shell.Render();

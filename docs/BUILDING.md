@@ -127,13 +127,18 @@ ones in each format have). Not done: CD audio, the disc drive, temperatures and 
 ```bash
 git clone --recursive https://github.com/XboxDev/nxdk.git ~/nxdk
 export NXDK_DIR=$HOME/nxdk
-port/nxdk/build-nxdk.sh                                  # nxdk's libraries, once: with lwIP sized for FTP and Game Share
+port/nxdk/build-nxdk.sh                                  # patches nxdk and builds its libraries, optimised
 cmake -S . -B build/ogxbox -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/port/nxdk/toolchain.cmake
 cmake --build build/ogxbox                                # build/ogxbox/dist/Lumen holds default.xbe and its folders
 ```
 
 Copy `dist/Lumen` to the console and start `default.xbe`, or install it as the dashboard (`C:\xboxdash.xbe`, the rest of the
 folder beside it). Add `-DLUMEN_OGXBOX_AUTOTEST=ON` for a build that presses a few buttons and saves screenshots (not for a console: it starts a game by itself).
+
+**Patches.** `port/nxdk/build-nxdk.sh` applies `port/nxdk/patches/` to the nxdk in `NXDK_DIR` (each once; it stops if one no
+longer fits). They're fixes offered to nxdk and not merged as of 2026-12-30: `fread` and `fwrite` in large pieces, faster
+`memcpy`, `memmove` and `memset`, sound that sometimes didn't start, and a `steady_clock` that went backwards. Where each is
+from is in `patches/README.md`; drop one once nxdk has it.
 
 **The network.** nxdk's lwIP allows four sockets as shipped, and FTP and Game Share need more, so `port/nxdk/build-nxdk.sh`
 builds nxdk's libraries with the limits in `port/nxdk/lwip_defines.txt` (32 sockets and the pools to match), which Lumen is
@@ -166,7 +171,8 @@ and the `<math.h>` functions pdclib leaves as `assert(0)` (`libc_shims.cpp`), an
 
 **Speed.** The log's `frames:` line, every 30 s, has a frame's time: the page's update, making the draws (`render`), and the
 waits for the GPU and the screen. xemu's speeds aren't the console's: compare one build with another there, no more. nxdk
-builds with `-fno-builtin`, so even a 4-byte `memcpy` is a call; in a loop over pixels, use `__builtin_memcpy`.
+builds with `-fno-builtin`, so even a 4-byte `memcpy` is a call; in a loop over pixels, use `__builtin_memcpy`. nxdk's own
+Makefile builds its libraries, `malloc` and pbkit among them, without optimising: `build-nxdk.sh` passes `-O2`.
 
 **Trying the network in xemu:** `tools/ogxbox/test-net.sh ftp` and `test-net.sh gameshare` boot Lumen with xemu's NAT
 networking (a build without the self-test: `cmake -B build/ogxbox-net ... -DLUMEN_OGXBOX_AUTOTEST=OFF`), forward ports to the

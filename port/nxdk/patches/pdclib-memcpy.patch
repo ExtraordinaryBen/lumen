@@ -1,0 +1,281 @@
+diff --git a/functions/string/memcpy.c b/functions/string/memcpy.c
+index 21ef10e4..97dced1e 100644
+--- a/functions/string/memcpy.c
++++ b/functions/string/memcpy.c
+@@ -5,9 +5,43 @@
+ */
+ 
+ #include <string.h>
++#include <stdint.h>
+ 
+ #ifndef REGTEST
+ 
++#if defined( __i386__ )
++
++/* Dwords with rep movsd, then the 0-3 bytes left. When source and destination
++   share their misalignment and the copy is long enough to pay for it, the
++   destination is first aligned to 8 bytes, which the processor's fast string
++   copy wants.
++*/
++void * memcpy( void * _PDCLIB_restrict s1, const void * _PDCLIB_restrict s2, size_t n )
++{
++    unsigned char * dest = (unsigned char *) s1;
++    const unsigned char * src = (const unsigned char *) s2;
++    size_t words;
++    size_t tail;
++
++    if ( n >= 256 && ( ( (uintptr_t)dest ^ (uintptr_t)src ) & 7 ) == 0 )
++    {
++        size_t head = ( 0 - (uintptr_t)dest ) & 7;
++        n -= head;
++        while ( head-- )
++        {
++            *dest++ = *src++;
++        }
++    }
++
++    words = n >> 2;
++    tail = n & 3;
++    __asm__ volatile( "rep movsl" : "+D"( dest ), "+S"( src ), "+c"( words ) : : "memory" );
++    __asm__ volatile( "rep movsb" : "+D"( dest ), "+S"( src ), "+c"( tail ) : : "memory" );
++    return s1;
++}
++
++#else
++
+ void * memcpy( void * _PDCLIB_restrict s1, const void * _PDCLIB_restrict s2, size_t n )
+ {
+     char * dest = (char *) s1;
+@@ -21,6 +55,8 @@ void * memcpy( void * _PDCLIB_restrict s1, const void * _PDCLIB_restrict s2, siz
+ 
+ #endif
+ 
++#endif
++
+ #ifdef TEST
+ 
+ #include "_PDCLIB_test.h"
+@@ -34,6 +70,34 @@ int main( void )
+     TESTCASE( memcpy( s + 5, abcde, 5 ) == s + 5 );
+     TESTCASE( s[9] == 'e' );
+     TESTCASE( s[10] == 'x' );
++    /* every length from 0 to 299 at mixed alignments, and nothing outside it */
++    {
++        static unsigned char src[ 320 ];
++        static unsigned char dst[ 320 ];
++        size_t n;
++        size_t i;
++        int ok = 1;
++        for ( i = 0; i < sizeof( src ); ++i )
++        {
++            src[ i ] = (unsigned char)( i * 7 + 1 );
++        }
++        for ( n = 0; n < 300; ++n )
++        {
++            size_t so = n % 8;
++            size_t dof = ( n / 8 ) % 8;
++            memset( dst, 0xCC, sizeof( dst ) );
++            memcpy( dst + dof, src + so, n );
++            for ( i = 0; i < sizeof( dst ); ++i )
++            {
++                unsigned char want = ( i >= dof && i < dof + n ) ? src[ so + i - dof ] : 0xCC;
++                if ( dst[ i ] != want )
++                {
++                    ok = 0;
++                }
++            }
++        }
++        TESTCASE( ok );
++    }
+     return TEST_RESULTS;
+ }
+ 
+diff --git a/functions/string/memmove.c b/functions/string/memmove.c
+index af898135..124888ba 100644
+--- a/functions/string/memmove.c
++++ b/functions/string/memmove.c
+@@ -5,9 +5,48 @@
+ */
+ 
+ #include <string.h>
++#include <stdint.h>
+ 
+ #ifndef REGTEST
+ 
++#if defined( __i386__ )
++
++/* Forward copies go to memcpy(). A destination that starts inside the source
++   is copied backward: the last 0-3 bytes, then dwords with the direction flag
++   set (cleared again before returning, as the calling convention requires).
++*/
++void * memmove( void * s1, const void * s2, size_t n )
++{
++    unsigned char * dest = (unsigned char *) s1;
++    const unsigned char * src = (const unsigned char *) s2;
++    size_t words;
++    size_t tail;
++
++    if ( dest <= src || dest >= src + n )
++    {
++        return memcpy( s1, s2, n );
++    }
++
++    dest += n;
++    src += n;
++    tail = n & 3;
++    while ( tail-- )
++    {
++        *--dest = *--src;
++    }
++
++    words = n >> 2;
++    if ( words )
++    {
++        dest -= 4;
++        src -= 4;
++        __asm__ volatile( "std\n\trep movsl\n\tcld" : "+D"( dest ), "+S"( src ), "+c"( words ) : : "memory" );
++    }
++    return s1;
++}
++
++#else
++
+ void * memmove( void * s1, const void * s2, size_t n )
+ {
+     char * dest = (char *) s1;
+@@ -33,6 +72,8 @@ void * memmove( void * s1, const void * s2, size_t n )
+ 
+ #endif
+ 
++#endif
++
+ #ifdef TEST
+ 
+ #include "_PDCLIB_test.h"
+@@ -46,6 +87,37 @@ int main( void )
+     TESTCASE( s[5] == 'b' );
+     TESTCASE( memmove( s + 4, s, 5 ) == s + 4 );
+     TESTCASE( s[4] == 'a' );
++    /* overlapping moves of every length from 0 to 299, both directions */
++    {
++        static unsigned char buf[ 400 ];
++        static unsigned char want[ 400 ];
++        size_t n;
++        size_t i;
++        int ok = 1;
++        for ( n = 0; n < 300; ++n )
++        {
++            size_t from = 40 + n % 9;
++            size_t to = ( n & 1 ) ? from + 1 + n % 37 : from - 1 - n % 37;
++            for ( i = 0; i < sizeof( buf ); ++i )
++            {
++                buf[ i ] = (unsigned char)( i * 13 + n );
++                want[ i ] = buf[ i ];
++            }
++            for ( i = 0; i < n; ++i )
++            {
++                want[ to + i ] = buf[ from + i ];
++            }
++            memmove( buf + to, buf + from, n );
++            for ( i = 0; i < sizeof( buf ); ++i )
++            {
++                if ( buf[ i ] != want[ i ] )
++                {
++                    ok = 0;
++                }
++            }
++        }
++        TESTCASE( ok );
++    }
+     return TEST_RESULTS;
+ }
+ 
+diff --git a/functions/string/memset.c b/functions/string/memset.c
+index 8412502c..a55cbd6b 100644
+--- a/functions/string/memset.c
++++ b/functions/string/memset.c
+@@ -5,9 +5,46 @@
+ */
+ 
+ #include <string.h>
++#include <stdint.h>
+ 
+ #ifndef REGTEST
+ 
++#if defined( __i386__ )
++
++/* Dwords with rep stosd (the byte repeated four times), then the 0-3 bytes
++   left; long fills first align the destination to 8 bytes.
++*/
++void * memset( void * s, int c, size_t n )
++{
++    unsigned char * p = (unsigned char *) s;
++    unsigned char b = (unsigned char) c;
++    uint32_t v;
++    size_t words;
++    size_t tail;
++
++    if ( n >= 256 )
++    {
++        size_t head = ( 0 - (uintptr_t)p ) & 7;
++        n -= head;
++        while ( head-- )
++        {
++            *p++ = b;
++        }
++    }
++
++    v = b * 0x01010101u;
++    words = n >> 2;
++    tail = n & 3;
++    __asm__ volatile( "rep stosl" : "+D"( p ), "+c"( words ) : "a"( v ) : "memory" );
++    while ( tail-- )
++    {
++        *p++ = b;
++    }
++    return s;
++}
++
++#else
++
+ void * memset( void * s, int c, size_t n )
+ {
+     unsigned char * p = (unsigned char *) s;
+@@ -20,6 +57,8 @@ void * memset( void * s, int c, size_t n )
+ 
+ #endif
+ 
++#endif
++
+ #ifdef TEST
+ 
+ #include "_PDCLIB_test.h"
+@@ -34,6 +73,28 @@ int main( void )
+     TESTCASE( memset( s, '_', 1 ) == s );
+     TESTCASE( s[0] == '_' );
+     TESTCASE( s[1] == 'o' );
++    /* every length from 0 to 299 at mixed alignments, and nothing outside it */
++    {
++        static unsigned char buf[ 320 ];
++        size_t n;
++        size_t i;
++        int ok = 1;
++        for ( n = 0; n < 300; ++n )
++        {
++            size_t at = n % 8;
++            memset( buf, 0xCC, sizeof( buf ) );
++            memset( buf + at, (int)( 0x100 + n ), n );
++            for ( i = 0; i < sizeof( buf ); ++i )
++            {
++                unsigned char want = ( i >= at && i < at + n ) ? (unsigned char) n : 0xCC;
++                if ( buf[ i ] != want )
++                {
++                    ok = 0;
++                }
++            }
++        }
++        TESTCASE( ok );
++    }
+     return TEST_RESULTS;
+ }
+ 

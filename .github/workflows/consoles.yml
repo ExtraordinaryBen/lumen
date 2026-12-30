@@ -72,7 +72,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: /opt/lumen-ci/nxdk
-          key: nxdk-${{ steps.clang.outputs.version }}-${{ hashFiles('tools/ci/ogxbox.sh', 'port/nxdk/build-nxdk.sh', 'port/nxdk/lwip_defines.txt') }}
+          key: nxdk-${{ steps.clang.outputs.version }}-${{ hashFiles('tools/ci/ogxbox.sh', 'port/nxdk/build-nxdk.sh', 'port/nxdk/lwip_defines.txt', 'port/nxdk/patches/*') }}
       - name: Build nxdk
         if: steps.nxdk.outputs.cache-hit != 'true'
         run: tools/ci/ogxbox.sh nxdk

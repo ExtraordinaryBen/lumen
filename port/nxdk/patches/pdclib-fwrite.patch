@@ -1,0 +1,334 @@
+diff --git a/functions/stdio/fwrite.c b/functions/stdio/fwrite.c
+index b28add8a..f7430825 100644
+--- a/functions/stdio/fwrite.c
++++ b/functions/stdio/fwrite.c
+@@ -5,6 +5,7 @@
+ */
+ 
+ #include <stdio.h>
++#include <stdint.h>
+ #include <string.h>
+ 
+ #ifndef REGTEST
+@@ -17,10 +18,23 @@
+ 
+ size_t fwrite( const void * _PDCLIB_restrict ptr, size_t size, size_t nmemb, struct _PDCLIB_file_t * _PDCLIB_restrict stream )
+ {
++    const char * src = (const char *)ptr;
++    size_t total;
++    size_t done = 0;
++    /* Line-buffered streams: the buffer position just after the last newline, 0 if none */
+     _PDCLIB_size_t offset = 0;
+-    /* TODO: lineend */
+-    /* int lineend = 0; */
+-    size_t nmemb_i;
++
++    if ( size == 0 || nmemb == 0 )
++    {
++        return 0;
++    }
++
++    if ( nmemb > SIZE_MAX / size )
++    {
++        nmemb = SIZE_MAX / size;
++    }
++
++    total = size * nmemb;
+ 
+     _PDCLIB_LOCK( stream->mtx );
+ 
+@@ -29,30 +43,64 @@ size_t fwrite( const void * _PDCLIB_restrict ptr, size_t size, size_t nmemb, str
+         _PDCLIB_UNLOCK( stream->mtx );
+         return 0;
+     }
+-    for ( nmemb_i = 0; nmemb_i < nmemb; ++nmemb_i )
++
++    while ( done < total )
+     {
+-        size_t size_i;
+-        for ( size_i = 0; size_i < size; ++size_i )
++        size_t left = total - done;
++        size_t count;
++
++        if ( stream->bufidx == 0 && left >= stream->bufsize )
+         {
+-            if ( ( stream->buffer[ stream->bufidx++ ] = ((char*)ptr)[ nmemb_i * size + size_i ] ) == '\n' )
++            /* At least a buffer's worth into an empty buffer: straight from the caller's memory, in one write
++               instead of one per buffer-full, and without the copy. Line-buffered streams too: writing
++               everything writes every complete line.
++            */
++            done += _PDCLIB_writedirect( stream, src + done, left );
++            if ( done < total )
+             {
+-                /* Remember last newline, in case we have to do a partial line-buffered flush */
+-                offset = stream->bufidx;
+-                /* lineend = true; */
++                /* Write error: the elements written completely */
++                _PDCLIB_UNLOCK( stream->mtx );
++                return done / size;
+             }
+-            if ( stream->bufidx == stream->bufsize )
++            break;
++        }
++
++        count = stream->bufsize - stream->bufidx;
++        if ( count > left )
++        {
++            count = left;
++        }
++        memcpy( stream->buffer + stream->bufidx, src + done, count );
++
++        if ( stream->status & _IOLBF )
++        {
++            /* Remember the last newline, in case we have to do a partial line-buffered flush */
++            size_t i = count;
++            while ( i > 0 )
+             {
+-                if ( _PDCLIB_flushbuffer( stream ) == EOF )
++                if ( src[ done + --i ] == '\n' )
+                 {
+-                    /* Returning number of objects completely buffered */
+-                    _PDCLIB_UNLOCK( stream->mtx );
+-                    return nmemb_i;
++                    offset = stream->bufidx + i + 1;
++                    break;
+                 }
+-                offset = 0;
+-                /* lineend = false; */
+             }
+         }
++
++        stream->bufidx += count;
++        done += count;
++
++        if ( stream->bufidx == stream->bufsize )
++        {
++            if ( _PDCLIB_flushbuffer( stream ) == EOF )
++            {
++                /* Returning number of objects completely buffered */
++                _PDCLIB_UNLOCK( stream->mtx );
++                return ( done - count ) / size;
++            }
++            offset = 0;
++        }
+     }
++
+     /* Fully-buffered streams are OK. Non-buffered streams must be flushed,
+        line-buffered streams only if there's a newline in the buffer.
+     */
+@@ -69,7 +117,7 @@ size_t fwrite( const void * _PDCLIB_restrict ptr, size_t size, size_t nmemb, str
+                    error, and can't really do anything about the inconsistency.
+                 */
+                 _PDCLIB_UNLOCK( stream->mtx );
+-                return nmemb_i - 1;
++                return nmemb - 1;
+             }
+             break;
+         case _IOLBF:
+@@ -82,7 +130,7 @@ size_t fwrite( const void * _PDCLIB_restrict ptr, size_t size, size_t nmemb, str
+                     /* See comment above. */
+                     stream->bufidx = bufidx;
+                     _PDCLIB_UNLOCK( stream->mtx );
+-                    return nmemb_i - 1;
++                    return nmemb - 1;
+                 }
+                 stream->bufidx = bufidx - offset;
+                 memmove( stream->buffer, stream->buffer + offset, stream->bufidx );
+@@ -90,7 +138,7 @@ size_t fwrite( const void * _PDCLIB_restrict ptr, size_t size, size_t nmemb, str
+     }
+ 
+     _PDCLIB_UNLOCK( stream->mtx );
+-    return nmemb_i;
++    return nmemb;
+ }
+ 
+ #endif
+@@ -101,7 +149,26 @@ size_t fwrite( const void * _PDCLIB_restrict ptr, size_t size, size_t nmemb, str
+ 
+ int main( void )
+ {
+-    /* Testing covered by fread(). */
++    /* Testing covered by fread(), except a write of more than the buffer
++       holds, which goes straight from the caller's memory to the file.
++    */
++    FILE * fh;
++    static char big[ 3 * BUFSIZ + 5 ];
++    static char back[ 3 * BUFSIZ + 5 ];
++    size_t i;
++    for ( i = 0; i < sizeof( big ); ++i )
++    {
++        big[ i ] = (char)( i * 7 );
++    }
++    TESTCASE( ( fh = tmpfile() ) != NULL );
++    TESTCASE( fwrite( "x", 1, 1, fh ) == 1 );
++    TESTCASE( fwrite( big, 1, sizeof( big ), fh ) == sizeof( big ) );
++    TESTCASE( ftell( fh ) == (long)sizeof( big ) + 1 );
++    rewind( fh );
++    TESTCASE( fgetc( fh ) == 'x' );
++    TESTCASE( fread( back, 1, sizeof( back ), fh ) == sizeof( back ) );
++    TESTCASE( memcmp( back, big, sizeof( big ) ) == 0 );
++    TESTCASE( fclose( fh ) == 0 );
+     return TEST_RESULTS;
+ }
+ 
+diff --git a/include/pdclib/_PDCLIB_glue.h b/include/pdclib/_PDCLIB_glue.h
+index 3e0401cc..0b10f952 100644
+--- a/include/pdclib/_PDCLIB_glue.h
++++ b/include/pdclib/_PDCLIB_glue.h
+@@ -45,6 +45,13 @@ _PDCLIB_LOCAL _PDCLIB_fd_t _PDCLIB_open( const char * const filename, unsigned i
+ */
+ _PDCLIB_LOCAL int _PDCLIB_flushbuffer( struct _PDCLIB_file_t * stream );
+ 
++/* A system call that writes data straight from the caller's memory, for a
++   stream whose buffer is empty. Returns the number of bytes written; fewer
++   than size means a write error. Never changes the data. Sets stream error
++   flags and errno appropriately on error.
++*/
++_PDCLIB_LOCAL _PDCLIB_size_t _PDCLIB_writedirect( struct _PDCLIB_file_t * stream, const char * data, _PDCLIB_size_t size );
++
+ /* A system call that fills a stream's buffer.
+    Returns 0 on success, EOF on read error / EOF.
+    Sets stream EOF / error flags and errno appropriately on error.
+diff --git a/platform/example/functions/_PDCLIB/_PDCLIB_writedirect.c b/platform/example/functions/_PDCLIB/_PDCLIB_writedirect.c
+new file mode 100644
+index 00000000..715bcfc3
+--- /dev/null
++++ b/platform/example/functions/_PDCLIB/_PDCLIB_writedirect.c
+@@ -0,0 +1,68 @@
++/* _PDCLIB_writedirect( struct _PDCLIB_file_t *, const char *, size_t )
++
++   This file is part of the Public Domain C Library (PDCLib).
++   Permission is granted to use, modify, and / or redistribute at will.
++*/
++
++/* This is an example implementation of _PDCLIB_writedirect() fit for
++   use with POSIX kernels.
++*/
++
++#include <stdio.h>
++
++#ifndef REGTEST
++
++#include "pdclib/_PDCLIB_glue.h"
++
++#include "/usr/include/errno.h"
++
++typedef long ssize_t;
++extern ssize_t write( int fd, const void * buf, size_t count );
++
++/* The number of write attempts before giving up, as in _PDCLIB_flushbuffer() */
++#define _PDCLIB_IO_RETRIES 1
++
++_PDCLIB_size_t _PDCLIB_writedirect( struct _PDCLIB_file_t * stream, const char * data, _PDCLIB_size_t size )
++{
++    _PDCLIB_size_t written = 0;
++    unsigned int retries;
++    /* Keep trying to write data until everything is written, an error
++       occurs, or the configured number of retries is exceeded.
++    */
++    for ( retries = _PDCLIB_IO_RETRIES; retries > 0 && written < size; --retries )
++    {
++        ssize_t rc = write( stream->handle, data + written, size - written );
++        if ( rc < 0 )
++        {
++            /* The 1:1 mapping done in _PDCLIB_config.h ensures
++               this works.
++            */
++            *_PDCLIB_errno_func() = errno;
++            stream->status |= _PDCLIB_ERRORFLAG;
++            return written;
++        }
++        written += (_PDCLIB_size_t)rc;
++        stream->pos.offset += rc;
++    }
++    if ( written < size )
++    {
++        /* Number of retries exceeded. */
++        *_PDCLIB_errno_func() = _PDCLIB_EAGAIN;
++        stream->status |= _PDCLIB_ERRORFLAG;
++    }
++    return written;
++}
++
++#endif
++
++#ifdef TEST
++
++#include "_PDCLIB_test.h"
++
++int main( void )
++{
++    /* Testing covered by fwrite.c */
++    return TEST_RESULTS;
++}
++
++#endif
+diff --git a/platform/xbox/functions/_PDCLIB/_PDCLIB_writedirect.c b/platform/xbox/functions/_PDCLIB/_PDCLIB_writedirect.c
+new file mode 100644
+index 00000000..bf2471ba
+--- /dev/null
++++ b/platform/xbox/functions/_PDCLIB/_PDCLIB_writedirect.c
+@@ -0,0 +1,63 @@
++/* _PDCLIB_writedirect( FILE *, const char *, size_t )
++
++   This file is part of the Public Domain C Library (PDCLib).
++   Permission is granted to use, modify, and / or redistribute at will.
++*/
++
++/* This is an implementation of _PDCLIB_writedirect() for use with nxdk
++ */
++
++#include <stdio.h>
++
++#ifndef REGTEST
++
++#include "pdclib/_PDCLIB_glue.h"
++
++#include <windows.h>
++
++int _PDCLIB_w32errno( DWORD werror );
++
++/* The number of write attempts before giving up, as in _PDCLIB_flushbuffer() */
++#define _PDCLIB_IO_RETRIES 1
++
++_PDCLIB_size_t _PDCLIB_writedirect( struct _PDCLIB_file_t * stream, const char * data, _PDCLIB_size_t size )
++{
++    _PDCLIB_size_t written = 0;
++    unsigned int retries;
++    /* Keep trying to write data until everything is written, an error
++       occurs, or the configured number of retries is exceeded.
++    */
++    for ( retries = _PDCLIB_IO_RETRIES; retries > 0 && written < size; --retries )
++    {
++        DWORD amount_written;
++        if ( ! WriteFile( stream->handle, data + written, (DWORD)( size - written ), &amount_written, NULL ) )
++        {
++            *_PDCLIB_errno_func() = _PDCLIB_w32errno( GetLastError() );
++            stream->status |= _PDCLIB_ERRORFLAG;
++            return written;
++        }
++        written += (_PDCLIB_size_t)amount_written;
++        stream->pos.offset += amount_written;
++    }
++    if ( written < size )
++    {
++        /* Number of retries exceeded. */
++        *_PDCLIB_errno_func() = _PDCLIB_EAGAIN;
++        stream->status |= _PDCLIB_ERRORFLAG;
++    }
++    return written;
++}
++
++#endif
++
++#ifdef TEST
++
++#include "_PDCLIB_test.h"
++
++int main( void )
++{
++    /* Testing covered by fwrite.c */
++    return TEST_RESULTS;
++}
++
++#endif

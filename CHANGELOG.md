@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. docs/ROADMAP.md has what's planned; the commit messages have the rest.
 
+## Unreleased
+- Original Xbox: fixes for nxdk that aren't in it yet: sound that sometimes didn't start, animations timed by a clock that could
+  go backwards, and faster reading and writing of files.
+
 ## 0.5.3: more homebrew, 7z packages, and a faster Glass
 - Get homebrew lists six more apps, 27 in all: HarissaDC, HarissaCube, XenonNow, 360DiscScan, Orbit and OpenDash.
 - Homebrew can come as a 7z as well as a zip, and plugins' `lumen.unzip` takes both (docs/PLUGINS.md).
