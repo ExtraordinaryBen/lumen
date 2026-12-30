@@ -836,9 +836,11 @@ bool ui_gradient_compile(const Rml::String& name, const Rml::Dictionary& paramet
 		gradient.v = Rml::Vector2f(std::cos(angle), std::sin(angle));
 	} else {
 		static bool said = false;
-		if (!said)
+		// Lumen's own (ui_model.h) are for the renderers that have them, and their elements see to it.
+		if (!said && name.compare(0, 6, "lumen-") != 0) {
 			lm_log("ui: the renderer draws gradients, not the shader \"%s\"", name.c_str());
-		said = true;
+			said = true;
+		}
 		return false;
 	}
 	auto it = parameters.find("color_stop_list");

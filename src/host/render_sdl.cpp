@@ -1,6 +1,8 @@
 #include "render_sdl.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #include "ui_system.h"
 
@@ -47,6 +49,10 @@ void RenderSdl::Draw(Rml::CompiledGeometryHandle handle, Rml::Vector2f translati
 	const Geometry& geometry = *reinterpret_cast<const Geometry*>(handle);
 	if (geometry.indices.empty())
 		return;
+	if (transform_on && Slanted(geometry.vertices, translation)) {
+		DrawSlanted(geometry.vertices, geometry.indices, translation, texture, gradient);
+		return;
+	}
 	vertices.resize(geometry.vertices.size());
 	for (size_t i = 0; i < geometry.vertices.size(); i++) {
 		const Rml::Vertex& in = geometry.vertices[i];
@@ -68,6 +74,66 @@ void RenderSdl::Draw(Rml::CompiledGeometryHandle handle, Rml::Vector2f translati
 	SDL_SetRenderDrawBlendMode(renderer, blend);
 	SDL_RenderGeometry(renderer, reinterpret_cast<SDL_Texture*>(texture), vertices.data(), (int)vertices.size(),
 		geometry.indices.data(), (int)geometry.indices.size());
+}
+
+// Whether some of the vertices are further away than others, under the transform.
+bool RenderSdl::Slanted(const std::vector<Rml::Vertex>& in, Rml::Vector2f translation) const
+{
+	float low = INFINITY, high = -INFINITY;
+	for (const Rml::Vertex& v : in) {
+		const float w = (transform * Rml::Vector4f(v.position.x + translation.x, v.position.y + translation.y, 0, 1)).w;
+		low = std::min(low, w);
+		high = std::max(high, w);
+	}
+	return high - low > 0.001f * high;
+}
+
+// SDL's renderer spreads a texture evenly over a triangle on the screen, which bends it when one corner is further away
+// than another: each triangle is cut into small ones, near enough even.
+void RenderSdl::DrawSlanted(const std::vector<Rml::Vertex>& in, const std::vector<int>& indices, Rml::Vector2f translation,
+	Rml::TextureHandle texture, const UiGradient* gradient)
+{
+	constexpr int CUTS = 8;
+	vertices.clear();
+	// Vertex (i, j) of the cut triangle, i steps from a to b and j from a to c.
+	const auto add = [&](const Rml::Vertex* const corner[3], int i, int j) {
+		const float part[3] = { (float)(CUTS - i - j) / CUTS, (float)i / CUTS, (float)j / CUTS };
+		Rml::Vector2f at = translation, uv(0, 0);
+		float colour[4] = {};
+		for (int k = 0; k < 3; k++) {
+			at += corner[k]->position * part[k];
+			uv += corner[k]->tex_coord * part[k];
+			colour[0] += corner[k]->colour.red / 255.0f * part[k];
+			colour[1] += corner[k]->colour.green / 255.0f * part[k];
+			colour[2] += corner[k]->colour.blue / 255.0f * part[k];
+			colour[3] += corner[k]->colour.alpha / 255.0f * part[k];
+		}
+		if (gradient) {
+			float shade[4];
+			ui_gradient_colour(*gradient, uv, shade);
+			for (int k = 0; k < 4; k++)
+				colour[k] *= shade[k];
+		}
+		const Rml::Vector4f t = transform * Rml::Vector4f(at.x, at.y, 0, 1);
+		vertices.push_back({ { t.x / t.w, t.y / t.w }, { colour[0], colour[1], colour[2], colour[3] }, { uv.x, uv.y } });
+	};
+	for (size_t t = 0; t + 2 < indices.size(); t += 3) {
+		const Rml::Vertex* const corner[3] = { &in[(size_t)indices[t]], &in[(size_t)indices[t + 1]], &in[(size_t)indices[t + 2]] };
+		for (int i = 0; i < CUTS; i++) {
+			for (int j = 0; i + j < CUTS; j++) {
+				add(corner, i, j);
+				add(corner, i + 1, j);
+				add(corner, i, j + 1);
+				if (i + j + 2 <= CUTS) {
+					add(corner, i + 1, j);
+					add(corner, i + 1, j + 1);
+					add(corner, i, j + 1);
+				}
+			}
+		}
+	}
+	SDL_SetRenderDrawBlendMode(renderer, blend);
+	SDL_RenderGeometry(renderer, reinterpret_cast<SDL_Texture*>(texture), vertices.data(), (int)vertices.size(), nullptr, 0);
 }
 
 Rml::TextureHandle RenderSdl::LoadTexture(Rml::Vector2i& texture_dimensions, const Rml::String& source)

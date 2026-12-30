@@ -3,8 +3,12 @@
 What changed in each version, newest first. docs/ROADMAP.md has what's planned; the commit messages have the rest.
 
 ## Unreleased
+- Showcase shows the games as cases in 3D, with rounded edges, a sheen and the title on the spine, turning as you
+  move along them. Other themes can have them too (docs/THEMES.md, "Cases in 3D").
+- Original Xbox: pages draw faster, in every theme.
 - Original Xbox: fixes for nxdk that aren't in it yet: sound that sometimes didn't start, animations timed by a clock that could
   go backwards, and faster reading and writing of files.
+- A start on 3D models in the page, drawn only on a PC so far (docs/UI.md, "3D").
 
 ## 0.5.3: more homebrew, 7z packages, and a faster Glass
 - Get homebrew lists six more apps, 27 in all: HarissaDC, HarissaCube, XenonNow, 360DiscScan, Orbit and OpenDash.

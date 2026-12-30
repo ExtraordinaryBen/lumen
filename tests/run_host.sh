@@ -622,6 +622,24 @@ for theme in glass showcase; do
 		check "$theme draws at $size without RmlUi's warnings" bash -c "grep -qF 'ui: theme $theme' '$WORK/out' && ! grep -qE 'rml: (warning|error)' '$WORK/out'"
 	done
 done
+# 3D: Showcase's cases, the selected one turned so its spine shows left of its cover, and <model>, any .obj, in a page
+# of its own: a cube whose near side hides the far ones, one turned away, and files that aren't models.
+printf 'scan = %s/games\ntheme = showcase\ngames_view = covers\n' "$TH" >"$TH/lumen.ini"
+runth wait:600 pixel:522,400 pixel:524,400
+check "a case's spine is lit paper, and its rounded edge green plastic" bash -c "grep -qE 'pixel 522,400 = FF(8|9|A).(8|9|A)' '$WORK/out' && grep -qE 'pixel 524,400 = FF[3-6].[7-9A].[4-7]' '$WORK/out'"
+printf 'scan = %s/games\ngames_view = covers\n' "$TH" >"$TH/lumen.ini"
+runth wait:600 pixel:522,400
+check "Lumen's own look has no cases" bash -c "! grep -qE 'pixel 522,400 = FF[4-9A-F]' '$WORK/out'"
+printf 'v -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\nv -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\nf 1 2 3 4\nf 6 5 8 7\nf -4 -8 -5 -1\nf 2 6 7 3\nf 4 3 7 8\nf 5 6 2 1\n' >"$TH/ui/cube.obj"
+printf 'v 0 0 0\nf 1 2 9\n' >"$TH/ui/bad.obj"
+printf 'not a model\n' >"$TH/ui/empty.obj"
+cp "$TH/ui/shell.rml" "$WORK/shell.rml"
+style='position: absolute; top: 200px; width: 200px; height: 200px; color: #ff0000; z-index: 9;'
+sed -i "s|<div id=\"footer\">|<model src=\"cube.obj\" style=\"$style left: 100px;\"/><model src=\"cube.obj\" style=\"$style left: 400px; transform: rotateY(180deg);\"/><model src=\"bad.obj\" style=\"$style left: 700px;\"/><model src=\"empty.obj\" style=\"$style left: 900px;\"/><div id=\"footer\">|" "$TH/ui/shell.rml"
+runth wait:100 pixel:200,300 pixel:500,300 pixel:800,300
+check "a model is drawn, its near side over the far ones, whichever way it's turned" bash -c "grep -qF 'pixel 200,300 = FFE00000' '$WORK/out' && grep -qF 'pixel 500,300 = FFE00000' '$WORK/out'"
+check "a file that isn't a model is logged, and nothing drawn" bash -c "grep -qF 'bad.obj isn'\''t a model' '$WORK/out' && grep -qF 'empty.obj isn'\''t a model' '$WORK/out' && ! grep -qF 'pixel 800,300 = FFE' '$WORK/out'"
+cp "$WORK/shell.rml" "$TH/ui/shell.rml"
 for theme in gone ../ui; do
 	printf 'scan = %s/games\ntheme = %s\n' "$TH" $theme >"$TH/lumen.ini"
 	runth wait:300 pixel:600,140

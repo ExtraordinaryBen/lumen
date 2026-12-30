@@ -84,7 +84,7 @@ shelf". A theme can't bring its own page (`shell.rml`) or fonts yet.
 | Included | |
 | --- | --- |
 | `glass` | The header and the page as see-through panels with a bright top edge, over two soft lights |
-| `showcase` | The covers as an overlapping shelf, the selected case in front, over a glow in the accent; lists as a column of cards; the hints on a pill |
+| `showcase` | The games as cases in 3D on an overlapping shelf, the selected one in front, over a glow in the accent; lists as a column of cards; the hints on a pill |
 
 **An image's path** is from the stylesheet's folder, `image(glow.png)`, unless its `decorator` has a `var()` in it
 anywhere: RmlUi then works it out late, from the page's folder, so it has to be `image(../themes/<name>/glow.png)`.
@@ -226,6 +226,40 @@ here 280dp covers, 336dp when selected, in a 360dp row.
 }
 ```
 
+**Cases in 3D.** Each cover can be the front of a case: a `<case>` element under it in the cell draws the spine, with
+the game's title, the other sides and the back, once the theme shows it and gives it a depth. Turn the `.cell`, so the
+two turn together, and give `#cover-row` a `perspective`, how far away the viewer is.
+
+```css
+#cover-row {
+	perspective: 1300dp;
+}
+
+.cell.selected {
+	transform: translate3d(0dp, 0dp, 130dp) rotateY(24deg);
+}
+
+case {
+	display: block;
+	case-depth: 30dp;              /* 0, no case, unless set */
+	case-round: 4dp;               /* how far its edges round off, outside the cover; 0 for sharp ones */
+	case-gloss: 0.18;              /* the sheen that crosses the cover as it turns, from 0 to 1 */
+	case-shadow: #000000c0;        /* on the shelf under it */
+	case-color: #3f7d4a;           /* the plastic */
+	spine-color: #dfe5e2;
+	background-color: var(--background);  /* what a see-through or dimmed cover darkens towards */
+	color: #20262b;                /* the title, in the element's font */
+	font-size: 17dp;
+}
+```
+
+The code lights the sides, the edges and, with a gloss, the cover, by how they're turned. The row cuts off what's outside
+it, so leave room under the covers for the edge and the shadow. The gloss is a see-through layer over every cover, which
+the graphics chip draws one by one: leave it out if a theme is slow.
+
+A case can't be seen from behind yet: the cover would show through its back. Where cases overlap, give the nearer the
+higher `z-index`, as nothing is sorted by depth. `themes/showcase` has the whole of it.
+
 **No bevels.** For a flat look, take the decorators off.
 
 ```css
@@ -268,6 +302,7 @@ page must have", lists them. The code also sets these classes, which the stylesh
 | --- | --- | --- |
 | `selected` | `.row`, `.cell` | the selected row or cover |
 | `near`, `mid`, `far` | `.cell` | how far a cover is from the selected one: beside it, the next, and the rest |
+| `far3` to `far6` | `.cell.far` | that many places from it, to stack covers that overlap |
 | `before` | `.cell` | a cover to the left of the selected one |
 | `disc` | `.row`, `.cell` | the game in the disc drive |
 | `covers`, `player`, `empty` | `#content` | the games as covers; Now Playing; a page without items |

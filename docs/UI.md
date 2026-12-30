@@ -47,7 +47,7 @@ docs/THEMES.md has the classes the shell sets, the palette, and changing the loo
 | `empty` | the page's text for when it has no items |
 | `photo`, `photo-view`, `photo-message`, `photo-caption` | the photo viewer, over the whole screen while the page is one (`body` has the class `photo`, which puts the header, list and footer away): `photo-view` and `photo-view2`, two layers so one picture can fade in over another (classes `on` and `top`), have the picture as its `decorator`, `image(lumen:photo/<n> contain center center)`, and the class `loading` while the next is made; `photo-message` says "Loading..." or why a picture can't be shown; `photo-caption`, which has the class `shown` while it shows, holds the name, the information and the buttons |
 | `picture` | the picture beside a page's list (an album's art, a plugin's image), set as its `decorator`, `image(lumen:picture/<name> scale-down center top)`, while `content` has `pictured`; leave room for it beside `list` then |
-| `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |
+| `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, between a `<case>` and a `<gloss>` element while its cover is loaded ("3D", below), which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |
 | `cover-title`, `cover-count` | the selected game's name, and "6 of 16" |
 | `hints` | `span.button.<a|b|x|y|bumper|start>` and what each does on this page; the first also has `first` |
 | `version` | "Lumen 0.5.3" (not shown at 480 lines) |
@@ -308,6 +308,33 @@ why.
   then doubles), is drawn at one sample.
 - **The PC's software renderer** anti-aliases the same way, 4 samples where Xenos puts them, so screenshots and the
   tests' pixel checks show what the console does; SDL's window doesn't.
+
+## 3D
+
+RmlUi multiplies nested transforms and perspectives without flattening them, so an element can put points of its own
+in 3D through them and stay a part of the page: placed, turned, animated and layered by the stylesheet.
+`src/ui/ui_model.cpp` has these:
+
+- **`<case>`**, a game's case behind its cover (docs/THEMES.md, "Cases in 3D"), and **`<gloss>`**, over the cover, the
+  light on it: shade and sheen in one layer. Cases of one size share one shape in 3D (`CaseShape`). Its pieces facing away
+  are left out, so the rest never hide each other and no depth buffer is needed. Its rounded edges are two flat strips
+  each, their colours blending. A case off the screen, and its `<gloss>`, is skipped. There are two ways to draw them:
+  - The original Xbox's graphics chip has the shape once, and places and lights it itself: each case is a transform and 20
+    constants (the shaders `lumen-case` and `lumen-gloss`, in `src/ogxbox/case.vs.cg` and `gloss.vs.cg`;
+    `src/ui/ui_model.h` says what a renderer needs to have them too).
+  - On the others the processor puts the corners on the screen and lights them, as one ordinary flat mesh, made again as
+    the case turns.
+
+  Both give the same picture, so a change to one's sums goes in the other too.
+- **`<model src="x.obj" texture="x.png">`**, any mesh, fitted to the element's box, in its `color` or texture, turned by
+  its `transform`: **a start, drawn only by `lumen_host` so far.** Elsewhere it's left out and the log says so. It reads
+  Wavefront .obj files (positions, texture points, normals and faces; not materials), up to 65,535 vertices.
+
+A renderer draws models by taking the shader `lumen-model` in `CompileShader`, whose parameter is the mesh, and drawing
+it in `RenderShader`, which also brings the texture; `RenderSoft::RenderModel` is the one to follow. For the consoles that
+needs a vertex shader taking 3D positions and normals (`ModelLight` has the light), and depth. On the Xbox 360,
+depth takes as much eDRAM again as colour, so at 4 samples 720p would go from 2 bands to 3; drawing a model's
+triangles sorted from the back, as small ones can be, would avoid it.
 
 ## Limits
 

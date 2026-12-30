@@ -2,7 +2,8 @@
 //
 // Supported: textured/coloured triangles, premultiplied-alpha blending, scissor
 // (hardware window clip), RmlUi transforms (2D + perspective), image loading (stb_image),
-// linear gradients (a ramp texture sampled along the gradient; radial and conic draw flat).
+// linear gradients (a ramp texture sampled along the gradient; radial and conic draw flat),
+// Lumen's 3D cases and the light on them, placed and lit by the GPU.
 // Not yet supported: clip masks, layers, filters.
 #pragma once
 #include <RmlUi/Core/RenderInterface.h>
@@ -10,6 +11,8 @@
 #include <vector>
 
 namespace lumen {
+
+class Commands;
 
 class RenderPbkit final : public Rml::RenderInterface {
 public:
@@ -40,13 +43,15 @@ public:
 private:
     struct Geometry;
     struct Texture;
-    struct Gradient;
+    struct Shader;
 
     void Draw(const void* vertex_memory, const uint32_t* indices, uint32_t index_dwords, const Texture* texture,
-        Rml::Vector2f translation);
+        Rml::Vector2f translation, const Shader* model = nullptr);
+    // Puts a vertex program after those already on the GPU; gives where it starts.
+    template <size_t N> uint32_t LoadProgram(const uint32_t (&program)[N]);
 
-    void ApplyScissor();
-    void BindTexture(const Texture* t);
+    void ApplyScissor(Commands& commands);
+    void BindTexture(Commands& commands, const Texture* t);
     Texture* CreateTexture(int w, int h, const Rml::byte* rgba_premultiplied);
     // A cover's DXT1 blocks as they are, w a power of two of at least 8 and h at least 8.
     Texture* CreateDxt1(int w, int h, const Rml::byte* blocks);
@@ -63,11 +68,16 @@ private:
 
     int width, height;
     uint32_t geometry_ids = 0;
+    uint32_t program_end = 0, case_program = 0, gloss_program = 0; // the page's own starts at 0
     Texture* white = nullptr;
     bool scissor_on = false;
     int sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0; // sx1/sy1 exclusive
     Rml::Matrix4f transform;
     bool has_transform = false;
+    // What the GPU has been given in this frame: the texture, the vertex program and the clip's sides.
+    const Texture* set_texture = nullptr;
+    uint32_t set_program = 0;
+    uint32_t set_clip[2] = {};
     std::vector<Block> released; // since the last WaitIdle()
     std::vector<Block> spare;
     size_t spare_bytes = 0;

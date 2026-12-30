@@ -1,0 +1,47 @@
+// A <case>'s mesh, shared by all of one shape (src/ui/ui_model.h, "UI_CASE_SHADER"), placed and lit.
+// position: x and y; tex: z, and its share of the light; color: the normal, 127 for 0 and 254 for 1, and its material.
+struct vIn {
+	float4 tex      : TEXCOORD;
+	float4 color    : DIFFUSE;
+	float4 position : POSITION;
+};
+
+struct vOut {
+	float4 pos  : POSITION;
+	float4 col  : COLOR;
+	float4 tex0 : TEXCOORD0;
+};
+
+vOut main(
+	vIn              I,
+	uniform float4x4 m_xform : C0,
+	uniform float4   texscale : C4,
+	uniform float4   k : C6,         // 0, 1, 255 / 127, -1
+	uniform float4   from : C7,      // the way to the light; the least light
+	uniform float4   halfway : C8,   // half way to the viewer; the rest of the light
+	uniform float4   opacity : C9,   // the opacity four times
+	uniform float4   index : C10,    // 255, 0.5
+	uniform float4   material[15] : C11 // each material's colour, what's added to it, and how much it glints
+	)
+{
+	vOut   result;
+	float4 position = mul(float4(I.position.xy, I.tex.x, k.y), m_xform);
+	position.xy = position.xy / position.w;
+	position.z = k.x;
+
+	float3 normal = I.color.xyz * k.z + k.w;
+	float light = (max(dot(normal, from.xyz), k.x) * halfway.w + from.w) * I.tex.y;
+	float glint = max(dot(normal, halfway.xyz), k.x);
+	glint = glint * glint;
+	glint = glint * glint;
+	glint = glint * glint;
+	glint = glint * glint;
+
+	float m = I.color.w * index.x + index.y;
+	float4 lit = min(material[m] * light + material[m + 10] * glint, k.yyyy);
+
+	result.pos  = position;
+	result.col  = lit * opacity + material[m + 5];
+	result.tex0 = k.xxxx;
+	return result;
+}

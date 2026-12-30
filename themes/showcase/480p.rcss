@@ -31,11 +31,11 @@
 
 #cover-row {
 	margin: 0 -40px;
-	padding: 0 241px 8px;
+	padding: 0 279px 30px;
 }
 
 #caption {
-	margin-top: 8px;
+	margin-top: -10px;
 }
 
 #cover-title {

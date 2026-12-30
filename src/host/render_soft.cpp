@@ -5,6 +5,7 @@
 #include <cmath>
 #include <memory>
 
+#include "ui_model.h"
 #include "ui_system.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -13,23 +14,33 @@
 
 namespace lumen {
 
-namespace {
-
-struct Geometry {
-	std::vector<Rml::Vertex> vertices;
-	std::vector<int> indices;
-};
-
-struct Texture {
+struct RenderSoft::Texture {
 	int width, height;
 	// Premultiplied, 0 to 1.
 	std::vector<float> rgba;
 };
 
-struct Corner {
-	float x, y;
+// A vertex on the screen; z larger nearer the viewer, and w its distance, for perspective.
+struct RenderSoft::Corner {
+	float x, y, z, w;
 	float colour[4];
 	float u, v;
+};
+
+// What CompileShader gives: a gradient, or a model.
+struct RenderSoft::Shader {
+	UiGradient gradient;
+	const Model* model = nullptr;
+};
+
+namespace {
+
+using Corner = RenderSoft::Corner;
+using Texture = RenderSoft::Texture;
+
+struct Geometry {
+	std::vector<Rml::Vertex> vertices;
+	std::vector<int> indices;
 };
 
 float edge(const Corner& a, const Corner& b, float x, float y)
@@ -127,23 +138,10 @@ void RenderSoft::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2
 {
 	const Geometry& geometry = *reinterpret_cast<const Geometry*>(handle);
 	const Texture* texture = reinterpret_cast<const Texture*>(texture_handle);
-	int left = 0, top = 0, right = width, bottom = height;
-	if (scissor_on) {
-		left = std::max(left, scissor.Left());
-		top = std::max(top, scissor.Top());
-		right = std::min(right, scissor.Right());
-		bottom = std::min(bottom, scissor.Bottom());
-	}
 	auto corner = [&](int index) {
 		const Rml::Vertex& vertex = geometry.vertices[(size_t)index];
-		Corner c;
-		Rml::Vector2f p = vertex.position + translation;
-		if (transform_on) {
-			const Rml::Vector4f t = transform * Rml::Vector4f(p.x, p.y, 0, 1);
-			p = Rml::Vector2f(t.x / t.w, t.y / t.w);
-		}
-		c.x = p.x;
-		c.y = p.y;
+		const Rml::Vector2f p = vertex.position + translation;
+		Corner c = Project({ p.x, p.y, 0 });
 		c.colour[0] = vertex.colour.red / 255.0f;
 		c.colour[1] = vertex.colour.green / 255.0f;
 		c.colour[2] = vertex.colour.blue / 255.0f;
@@ -152,66 +150,132 @@ void RenderSoft::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Vector2
 		c.v = vertex.tex_coord.y;
 		return c;
 	};
-	for (size_t i = 0; i + 2 < geometry.indices.size(); i += 3) {
-		Corner a = corner(geometry.indices[i]);
-		Corner b = corner(geometry.indices[i + 1]);
-		Corner c = corner(geometry.indices[i + 2]);
-		float area = edge(a, b, c.x, c.y);
-		if (std::fabs(area) < 1e-6f)
-			continue;
-		if (area < 0) {
-			std::swap(b, c);
-			area = -area;
-		}
-		const int x0 = std::max(left, (int)std::floor(std::min({ a.x, b.x, c.x })));
-		const int x1 = std::min(right, (int)std::ceil(std::max({ a.x, b.x, c.x })));
-		const int y0 = std::max(top, (int)std::floor(std::min({ a.y, b.y, c.y })));
-		const int y1 = std::min(bottom, (int)std::ceil(std::max({ a.y, b.y, c.y })));
-		const bool own_a = owns(b, c), own_b = owns(c, a), own_c = owns(a, b);
-		auto inside = [&](float px, float py) {
-			const float wa = edge(b, c, px, py);
-			const float wb = edge(c, a, px, py);
-			const float wc = edge(a, b, px, py);
-			return !(wa < 0 || wb < 0 || wc < 0 || (wa == 0 && !own_a) || (wb == 0 && !own_b) || (wc == 0 && !own_c));
-		};
-		for (int y = y0; y < y1; y++) {
-			for (int x = x0; x < x1; x++) {
-				const float px = x + 0.5f, py = y + 0.5f;
-				bool covered[SAMPLES];
-				bool any = false;
-				for (int s = 0; s < SAMPLES; s++)
-					any |= covered[s] = inside(px + SAMPLE_X[s], py + SAMPLE_Y[s]);
+	for (size_t i = 0; i + 2 < geometry.indices.size(); i += 3)
+		Triangle(corner(geometry.indices[i]), corner(geometry.indices[i + 1]), corner(geometry.indices[i + 2]), texture, false);
+}
+
+// A model (src/ui/ui_model.h), hidden behind itself by a depth buffer of its own: what's on the page already is under it.
+void RenderSoft::RenderModel(const Model& model, Rml::Vector2f translation, const Texture* texture)
+{
+	depth.assign((size_t)width * height * SAMPLES, -INFINITY);
+	const ModelLight lit(transform_on ? transform : Rml::Matrix4f::Identity());
+	std::vector<Corner> corners;
+	corners.reserve(model.vertices.size());
+	for (const ModelVertex& vertex : model.vertices) {
+		Corner c = Project(vertex.position + Rml::Vector3f(translation.x, translation.y, 0));
+		const float light = lit.On(vertex.normal.Normalise()), alpha = model.colour.alpha / 255.0f;
+		c.colour[0] = model.colour.red / 255.0f * light * alpha;
+		c.colour[1] = model.colour.green / 255.0f * light * alpha;
+		c.colour[2] = model.colour.blue / 255.0f * light * alpha;
+		c.colour[3] = alpha;
+		c.u = vertex.uv.x;
+		c.v = vertex.uv.y;
+		corners.push_back(c);
+	}
+	for (size_t i = 0; i + 2 < model.indices.size(); i += 3)
+		Triangle(corners[(size_t)model.indices[i]], corners[(size_t)model.indices[i + 1]], corners[(size_t)model.indices[i + 2]], texture, true);
+}
+
+RenderSoft::Corner RenderSoft::Project(Rml::Vector3f p) const
+{
+	Corner c = {};
+	Rml::Vector4f t(p, 1);
+	if (transform_on)
+		t = transform * t;
+	c.x = t.x / t.w;
+	c.y = t.y / t.w;
+	c.z = t.z / t.w;
+	c.w = t.w;
+	return c;
+}
+
+void RenderSoft::Triangle(Corner a, Corner b, Corner c, const Texture* texture, bool deep)
+{
+	// Behind the viewer; one partly behind isn't cut, as nothing on the page comes that near.
+	if (!(a.w > 0 && b.w > 0 && c.w > 0))
+		return;
+	int left = 0, top = 0, right = width, bottom = height;
+	if (scissor_on) {
+		left = std::max(left, scissor.Left());
+		top = std::max(top, scissor.Top());
+		right = std::min(right, scissor.Right());
+		bottom = std::min(bottom, scissor.Bottom());
+	}
+	float area = edge(a, b, c.x, c.y);
+	if (std::fabs(area) < 1e-6f)
+		return;
+	if (area < 0) {
+		std::swap(b, c);
+		area = -area;
+	}
+	const int x0 = std::max(left, (int)std::floor(std::min({ a.x, b.x, c.x })));
+	const int x1 = std::min(right, (int)std::ceil(std::max({ a.x, b.x, c.x })));
+	const int y0 = std::max(top, (int)std::floor(std::min({ a.y, b.y, c.y })));
+	const int y1 = std::min(bottom, (int)std::ceil(std::max({ a.y, b.y, c.y })));
+	const bool own_a = owns(b, c), own_b = owns(c, a), own_c = owns(a, b);
+	auto inside = [&](float px, float py) {
+		const float wa = edge(b, c, px, py);
+		const float wb = edge(c, a, px, py);
+		const float wc = edge(a, b, px, py);
+		return !(wa < 0 || wb < 0 || wc < 0 || (wa == 0 && !own_a) || (wb == 0 && !own_b) || (wc == 0 && !own_c));
+	};
+	for (int y = y0; y < y1; y++) {
+		for (int x = x0; x < x1; x++) {
+			const float px = x + 0.5f, py = y + 0.5f;
+			bool covered[SAMPLES];
+			bool any = false;
+			for (int s = 0; s < SAMPLES; s++)
+				any |= covered[s] = inside(px + SAMPLE_X[s], py + SAMPLE_Y[s]);
+			if (!any)
+				continue;
+			// The colour at the centre, as the GPU's pixel shader runs there once for all the pixel's samples.
+			float la = edge(b, c, px, py) / area, lb = edge(c, a, px, py) / area, lc = edge(a, b, px, py) / area;
+			if (deep) {
+				const float z = a.z * la + b.z * lb + c.z * lc;
+				float* nearest = &depth[((size_t)y * width + x) * SAMPLES];
+				any = false;
+				for (int s = 0; s < SAMPLES; s++) {
+					covered[s] = covered[s] && z > nearest[s];
+					any |= covered[s];
+					if (covered[s])
+						nearest[s] = z;
+				}
 				if (!any)
 					continue;
-				// The colour at the centre, as the GPU's pixel shader runs there once for all the pixel's samples.
-				const float la = edge(b, c, px, py) / area, lb = edge(c, a, px, py) / area, lc = edge(a, b, px, py) / area;
-				float src[4];
+			}
+			// Colours and texture coordinates are even across the triangle in space, not on the screen, as a GPU has them.
+			if (a.w != b.w || b.w != c.w) {
+				const float sum = la / a.w + lb / b.w + lc / c.w;
+				la = la / a.w / sum;
+				lb = lb / b.w / sum;
+				lc = lc / c.w / sum;
+			}
+			float src[4];
+			for (int k = 0; k < 4; k++)
+				src[k] = a.colour[k] * la + b.colour[k] * lb + c.colour[k] * lc;
+			if (texture) {
+				float texel[4];
+				sample(*texture, a.u * la + b.u * lb + c.u * lc, a.v * la + b.v * lb + c.v * lc, texel);
 				for (int k = 0; k < 4; k++)
-					src[k] = a.colour[k] * la + b.colour[k] * lb + c.colour[k] * lc;
-				if (texture) {
-					float texel[4];
-					sample(*texture, a.u * la + b.u * lb + c.u * lc, a.v * la + b.v * lb + c.v * lc, texel);
-					for (int k = 0; k < 4; k++)
-						src[k] *= texel[k];
-				}
-				if (shading && shading->stops > 1) {
-					float shade[4];
-					ui_gradient_colour(*shading, Rml::Vector2f(a.u * la + b.u * lb + c.u * lc, a.v * la + b.v * lb + c.v * lc),
-						shade);
-					for (int k = 0; k < 4; k++)
-						src[k] *= shade[k];
-				} else if (shading) {
-					for (int k = 0; k < 4; k++)
-						src[k] *= shading->colours[0][k];
-				}
-				float* samples = &image[((size_t)y * width + x) * SAMPLES * 4];
-				for (int s = 0; s < SAMPLES; s++) {
-					if (!covered[s])
-						continue;
-					float* dst = &samples[s * 4];
-					for (int k = 0; k < 4; k++)
-						dst[k] = src[k] + dst[k] * (1 - src[3]);
-				}
+					src[k] *= texel[k];
+			}
+			if (shading && shading->stops > 1) {
+				float shade[4];
+				ui_gradient_colour(*shading, Rml::Vector2f(a.u * la + b.u * lb + c.u * lc, a.v * la + b.v * lb + c.v * lc),
+					shade);
+				for (int k = 0; k < 4; k++)
+					src[k] *= shade[k];
+			} else if (shading) {
+				for (int k = 0; k < 4; k++)
+					src[k] *= shading->colours[0][k];
+			}
+			float* samples = &image[((size_t)y * width + x) * SAMPLES * 4];
+			for (int s = 0; s < SAMPLES; s++) {
+				if (!covered[s])
+					continue;
+				float* dst = &samples[s * 4];
+				for (int k = 0; k < 4; k++)
+					dst[k] = src[k] + dst[k] * (1 - src[3]);
 			}
 		}
 	}
@@ -262,23 +326,34 @@ void RenderSoft::SetTransform(const Rml::Matrix4f* matrix)
 
 Rml::CompiledShaderHandle RenderSoft::CompileShader(const Rml::String& name, const Rml::Dictionary& parameters)
 {
-	auto gradient = std::make_unique<UiGradient>();
-	if (!ui_gradient_compile(name, parameters, *gradient))
+	auto shader = std::make_unique<Shader>();
+	if (name == UI_MODEL_SHADER) {
+		const auto model = parameters.find(UI_MODEL_PARAMETER);
+		if (model == parameters.end())
+			return 0;
+		shader->model = static_cast<const Model*>(model->second.Get<void*>());
+	} else if (!ui_gradient_compile(name, parameters, shader->gradient)) {
 		return 0;
-	return reinterpret_cast<Rml::CompiledShaderHandle>(gradient.release());
+	}
+	return reinterpret_cast<Rml::CompiledShaderHandle>(shader.release());
 }
 
-void RenderSoft::RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
-	Rml::TextureHandle)
+void RenderSoft::RenderShader(Rml::CompiledShaderHandle handle, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
+	Rml::TextureHandle texture)
 {
-	shading = reinterpret_cast<const UiGradient*>(shader);
+	const Shader& shader = *reinterpret_cast<const Shader*>(handle);
+	if (shader.model) {
+		RenderModel(*shader.model, translation, reinterpret_cast<const Texture*>(texture));
+		return;
+	}
+	shading = &shader.gradient;
 	RenderGeometry(geometry, translation, 0);
 	shading = nullptr;
 }
 
 void RenderSoft::ReleaseShader(Rml::CompiledShaderHandle shader)
 {
-	delete reinterpret_cast<UiGradient*>(shader);
+	delete reinterpret_cast<Shader*>(shader);
 }
 
 } // namespace lumen

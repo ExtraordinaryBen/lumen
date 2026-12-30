@@ -1,6 +1,6 @@
-/* Showcase: the covers as a shelf, the selected case in front and its neighbours receding behind it, and lists as a
-   column of cards. Rules over Lumen's own stylesheet (docs/THEMES.md); every colour is the palette's, so it suits any
-   color scheme. */
+/* Showcase: the games as cases in 3D on a shelf, the selected one in front and its neighbours receding behind it, and
+   lists as a column of cards. Rules over Lumen's own stylesheet (docs/THEMES.md); every colour but the cases' own is the
+   palette's, so it suits any color scheme. */
 
 /* A glow behind the page, in the accent: an image, as not every renderer draws a radial gradient. Its path
    is from ui/, not from here, as the decorator has a var() in it (docs/THEMES.md). */
@@ -64,76 +64,116 @@ body {
 
 #cover-row {
 	align-items: flex-end;
-	height: 372dp;
+	height: 402dp;
 	margin: 0 -64dp;
-	padding: 0 535dp 12dp;
+	padding: 0 585dp 42dp;
 }
 
-/* Cells overlap. The nearer a case is the higher it's stacked, and each has the background behind its cover, so a dimmed
-   one darkens instead of showing the case behind it. */
+/* Cases in 3D (docs/THEMES.md): the selected one faces out, turned a little, and those beside it stand back, turned
+   towards it, so those on the left show their spines. Cells overlap, the nearer case stacked higher. */
+#cover-row {
+	perspective: 1300dp;
+}
+
 .cell {
 	width: 210dp;
 	height: 294dp;
-	margin: 0 -35dp;
-	border-radius: 6dp;
-	background-color: var(--background);
+	margin: 0 -50dp;
 	transform-origin: center bottom;
-	transition: transform 0.18s cubic-out;
+	transform: translate3d(34dp, 0dp, -250dp) rotateY(-52deg);
+	transition: transform 0.24s cubic-out;
 }
 
-.cell.far {
+.cell.before {
+	transform: translate3d(-34dp, 0dp, -250dp) rotateY(52deg);
+}
+
+.cell.far5 {
 	z-index: 1;
-	transform: translateX(-14dp) scale(0.56);
 }
 
-.cell.far.before {
-	transform: translateX(14dp) scale(0.56);
+.cell.far4 {
+	z-index: 2;
+}
+
+.cell.far3 {
+	z-index: 3;
 }
 
 .cell.mid {
-	z-index: 2;
-	transform: translateX(0dp) scale(0.68);
+	z-index: 4;
 }
 
 .cell.near {
-	z-index: 3;
-	transform: translateX(14dp) scale(0.82);
+	z-index: 5;
+	transform: translate3d(46dp, 0dp, -150dp) rotateY(-46deg);
 }
 
 .cell.near.before {
-	transform: translateX(-14dp) scale(0.82);
+	transform: translate3d(-46dp, 0dp, -150dp) rotateY(46deg);
 }
 
 .cell.selected {
-	z-index: 4;
-	transform: translateX(0dp) scale(1.18);
+	z-index: 6;
+	transform: translate3d(0dp, 0dp, 130dp) rotateY(24deg);
+}
+
+/* The case: plastic, with a paper spine. A dimmed one darkens towards the page's background. */
+case {
+	display: block;
+	case-depth: 30dp;
+	case-round: 4dp;
+	case-gloss: 0.18;
+	case-shadow: #000000c0;
+	case-color: #3f7d4a;
+	spine-color: #dfe5e2;
+	background-color: var(--background);
+	color: #20262b;
+	font-size: 17dp;
+	font-weight: bold;
+	opacity: 0.4;
+	transition: opacity 0.24s cubic-out;
 }
 
 .cell .cover {
-	opacity: 0.3;
-	transition: opacity border-color 0.18s cubic-out;
+	border-width: 0;
+	border-radius: 0;
+	background-color: #00000000;
+	opacity: 0.4;
+	transition: opacity 0.24s cubic-out;
 }
 
+/* A game without a cover: its card is the case's front. */
+.blank {
+	border-radius: 0;
+	background-color: var(--surface);
+}
+
+.cell.mid case,
 .cell.mid .cover {
-	opacity: 0.5;
+	opacity: 0.6;
 }
 
+.cell.near case,
 .cell.near .cover {
-	opacity: 0.75;
+	opacity: 0.8;
 }
 
+.cell.selected case,
 .cell.selected .cover {
 	opacity: 1;
 	transform: none;
 }
 
+.cell.away case,
 .cell.away .cover,
+.cell.away.selected case,
 .cell.away.selected .cover {
 	opacity: 0.2;
 }
 
 #caption {
-	margin-top: 18dp;
+	margin-top: -4dp;
 }
 
 #cover-title {

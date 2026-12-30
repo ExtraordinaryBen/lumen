@@ -38,6 +38,9 @@ public:
 private:
 	void Draw(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, Rml::TextureHandle texture,
 		const struct UiGradient* gradient);
+	bool Slanted(const std::vector<Rml::Vertex>& vertices, Rml::Vector2f translation) const;
+	void DrawSlanted(const std::vector<Rml::Vertex>& vertices, const std::vector<int>& indices, Rml::Vector2f translation,
+		Rml::TextureHandle texture, const struct UiGradient* gradient);
 	SDL_Renderer* renderer;
 	SDL_BlendMode blend;
 	bool scissor_on = false;

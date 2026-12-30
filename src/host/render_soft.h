@@ -34,17 +34,26 @@ public:
 	void EnableScissorRegion(bool enable) override;
 	void SetScissorRegion(Rml::Rectanglei region) override;
 	void SetTransform(const Rml::Matrix4f* transform) override;
-	// Gradients (ui_system.h), drawn over the geometry's texture coordinates.
+	// Gradients (ui_system.h), drawn over the geometry's texture coordinates, and models (ui_model.h).
 	Rml::CompiledShaderHandle CompileShader(const Rml::String& name, const Rml::Dictionary& parameters) override;
 	void RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
 		Rml::TextureHandle texture) override;
 	void ReleaseShader(Rml::CompiledShaderHandle shader) override;
 
+	struct Corner;
+	struct Texture;
+
 private:
+	struct Shader;
+	Corner Project(Rml::Vector3f point) const;
+	void Triangle(Corner a, Corner b, Corner c, const Texture* texture, bool deep);
+	void RenderModel(const struct Model& model, Rml::Vector2f translation, const Texture* texture);
 	static constexpr int SAMPLES = 4;
 	int width, height;
 	// Premultiplied colour as floats, red, green, blue, alpha, SAMPLES a pixel.
 	std::vector<float> image;
+	// The nearest z drawn of the model under way, SAMPLES a pixel.
+	std::vector<float> depth;
 	bool scissor_on = false;
 	Rml::Rectanglei scissor;
 	bool transform_on = false;

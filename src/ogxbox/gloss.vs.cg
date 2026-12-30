@@ -1,0 +1,37 @@
+// The light over a cover (src/ui/ui_model.h, "UI_GLOSS_SHADER"): a grid from 0 to 1 each way, sized, placed and shaded.
+struct vIn {
+	float4 tex      : TEXCOORD;
+	float4 color    : DIFFUSE;
+	float4 position : POSITION;
+};
+
+struct vOut {
+	float4 pos  : POSITION;
+	float4 col  : COLOR;
+	float4 tex0 : TEXCOORD0;
+};
+
+vOut main(
+	vIn              I,
+	uniform float4x4 m_xform : C0,
+	uniform float4   texscale : C4,
+	uniform float4   k : C6,     // 0, 1
+	uniform float4   size : C7,  // the cover's
+	uniform float4   sheen : C8, // where the sheen is: across, down, from; and how strong
+	uniform float4   shade : C9  // the shade at the top, and more at the bottom
+	)
+{
+	vOut   result;
+	float4 position = mul(float4(I.position.xy * size.xy, k.x, k.y), m_xform);
+	position.xy = position.xy / position.w;
+	position.z = k.x;
+
+	float away = dot(float3(I.position.xy, k.y), sheen.xyz);
+	float near = max(k.y - away * away, k.x);
+	float white = near * near * sheen.w;
+
+	result.pos  = position;
+	result.col  = float4(white, white, white, min(white + I.position.y * shade.y + shade.x, k.y));
+	result.tex0 = k.xxxx;
+	return result;
+}

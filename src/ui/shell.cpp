@@ -19,6 +19,7 @@
 #include "ui_covers.h"
 #include "ui_photos.h"
 #include "ui_font.h"
+#include "ui_model.h"
 #include "ui_system.h"
 
 extern "C" {
@@ -670,6 +671,25 @@ struct Shell::State {
 		Rml::ReleaseTexture(PageFile(src));
 	}
 
+	// The case behind a cover and the light over it (ui_model.h), for themes that give it a depth, there while the cover is.
+	void SetCase(Rml::Element* cover, const char* title)
+	{
+		Rml::Element* cell = cover->GetParentNode();
+		Rml::Element* first = cell->GetFirstChild();
+		if (first == cover) {
+			if (!title)
+				return;
+			first = cell->InsertBefore(document->CreateElement("case"), cover);
+			cell->AppendChild(document->CreateElement("gloss"));
+		} else if (!title) {
+			cell->RemoveChild(first);
+			cell->RemoveChild(cell->GetLastChild());
+			return;
+		}
+		if (first && first->GetAttribute<Rml::String>("title", "") != title)
+			first->SetAttribute("title", title);
+	}
+
 	void ShowCover(size_t index)
 	{
 		Rml::Element* cover = Get(id_of("v", index));
@@ -682,6 +702,7 @@ struct Shell::State {
 				"<div class=\"download-bar\"><div class=\"download-fill\" id=\"card-fill\"></div></div>"
 				"<div class=\"download-percent\" id=\"card-percent\"></div></div>");
 			download_version = UINT32_MAX;
+			SetCase(cover, download_title.c_str());
 			return;
 		}
 		if (cell_key[index].empty())
@@ -689,6 +710,7 @@ struct Shell::State {
 		const Found& found_cover = Look(index);
 		const char* name = cell_game[index] >= 0 ? app->library.games[cell_game[index]].name :
 			cell_net[index] >= 0 ? app->net[(size_t)cell_net[index]].game.title : "";
+		SetCase(cover, name);
 		// An image not loaded yet waits for a frame with time for it, its card meanwhile.
 		Rml::String src = found_cover.state == Cover::Found || found_cover.state == Cover::Icon ? found_cover.src : "";
 		const bool load = !src.empty() && !loaded.count(src);
@@ -716,8 +738,10 @@ struct Shell::State {
 
 	void HideCover(size_t index)
 	{
-		if (Rml::Element* cover = Get(id_of("v", index)))
+		if (Rml::Element* cover = Get(id_of("v", index))) {
 			cover->SetInnerRML("");
+			SetCase(cover, nullptr);
+		}
 		cover_shown[index] = false;
 		cell_waiting[index] = false;
 		if (!cell_src[index].empty())
@@ -760,7 +784,7 @@ struct Shell::State {
 	}
 
 	// How far each cover is from the selected one, as classes a theme can use: "near" beside it, "mid" the next, "far"
-	// the rest, as the row is made, and "before" those on its left. Only the cells about the old and the new one are
+	// the rest, as the row is made, those within COVER_MARK also "far3" to "far6", and "before" those on its left. Only the cells about the old and the new one are
 	// looked at, as the others are off the screen, and by their place in the row, as finding one by its ID goes through
 	// the page: a library can have thousands.
 	void MarkCovers(size_t centre)
@@ -774,6 +798,8 @@ struct Shell::State {
 			cell->SetClass("near", distance == 1);
 			cell->SetClass("mid", distance == 2);
 			cell->SetClass("far", distance > 2);
+			for (size_t far = 3; far <= COVER_MARK; far++)
+				cell->SetClass("far" + std::to_string(far), distance == far);
 			cell->SetClass("before", i < centre);
 		};
 		if (marked < cover_shown.size() && marked != centre)
@@ -1570,6 +1596,7 @@ bool Shell::Init(Rml::RenderInterface& render, int width, int height, lm_app& ap
 	Rml::Factory::RegisterElementInstancer("visualizer", &visualizer_instancer);
 	static Rml::ElementInstancerGeneric<Logo> logo_instancer;
 	Rml::Factory::RegisterElementInstancer("logo", &logo_instancer);
+	ui_model_register();
 	Visualizer::app = &app;
 	s.context = Rml::CreateContext("main", Rml::Vector2i(width, height));
 	// The page is laid out in dp, designed at 1280x720; a 480p screen (the original Xbox's) shows it smaller, with

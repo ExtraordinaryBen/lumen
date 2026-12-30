@@ -433,6 +433,26 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc {
 	z-index: 1;
 }
 
+/* The case behind a cover, in 3D (docs/THEMES.md, "Cases in 3D"): not in this look. */
+case {
+	display: none;
+	position: absolute;
+	z-index: -1;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+}
+
+gloss {
+	display: block;
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+}
+
 .cover {
 	width: 100%;
 	height: 100%;

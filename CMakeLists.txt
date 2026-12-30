@@ -187,8 +187,8 @@ if(NXDK)
 endif()
 
 # Lumen's UI on RmlUi (docs/UI.md), for every platform: the shell, the cover cache, the font engine, files and log.
-add_library(lumen_ui STATIC src/ui/shell.cpp src/ui/ui_covers.cpp src/ui/ui_font.cpp src/ui/ui_photos.cpp
-	src/ui/ui_system.cpp)
+add_library(lumen_ui STATIC src/ui/shell.cpp src/ui/ui_covers.cpp src/ui/ui_font.cpp src/ui/ui_model.cpp
+	src/ui/ui_photos.cpp src/ui/ui_system.cpp)
 target_include_directories(lumen_ui PUBLIC src/ui src/core include)
 target_include_directories(lumen_ui SYSTEM PUBLIC third_party/stb)
 # The cover cache's thread (src/ui/ui_covers.cpp); xsdk's pthreads on the console.
@@ -282,8 +282,9 @@ if(XSDK)
 elseif(NXDK)
 	# The shaders: Cg to nxdk's vertex and fragment program include files, as its Makefile does.
 	set(NXDK_CGC ${NXDK_DIR}/tools/cg/linux/cgc)
-	foreach(shader vs ps)
-		if(shader STREQUAL "vs")
+	foreach(source vs.vs case.vs gloss.vs ps.ps)
+		string(REGEX REPLACE "\\..*" "" shader ${source})
+		if(source MATCHES "vs$")
 			set(profile vp20)
 			set(compiler ${NXDK_DIR}/tools/vp20compiler/vp20compiler)
 		else()
@@ -293,12 +294,12 @@ elseif(NXDK)
 		add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/shaders/${shader}.inl
 			COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/shaders
 			COMMAND ${NXDK_CGC} -profile ${profile} -o ${CMAKE_BINARY_DIR}/shaders/${shader}.tmp
-				${CMAKE_SOURCE_DIR}/src/ogxbox/${shader}.${shader}.cg
+				${CMAKE_SOURCE_DIR}/src/ogxbox/${source}.cg
 			COMMAND ${compiler} ${CMAKE_BINARY_DIR}/shaders/${shader}.tmp > ${CMAKE_BINARY_DIR}/shaders/${shader}.inl
-			DEPENDS ${CMAKE_SOURCE_DIR}/src/ogxbox/${shader}.${shader}.cg VERBATIM)
+			DEPENDS ${CMAKE_SOURCE_DIR}/src/ogxbox/${source}.cg VERBATIM)
 	endforeach()
 	set_source_files_properties(src/ogxbox/render_pbkit.cpp PROPERTIES OBJECT_DEPENDS
-		"${CMAKE_BINARY_DIR}/shaders/vs.inl;${CMAKE_BINARY_DIR}/shaders/ps.inl")
+		"${CMAKE_BINARY_DIR}/shaders/vs.inl;${CMAKE_BINARY_DIR}/shaders/case.inl;${CMAKE_BINARY_DIR}/shaders/gloss.inl;${CMAKE_BINARY_DIR}/shaders/ps.inl")
 
 	add_library(printf STATIC third_party/printf/src/printf/printf.c)
 	target_compile_definitions(printf PRIVATE PRINTF_MAX_INTEGRAL_DIGITS_FOR_DECIMAL=15)
