@@ -1,0 +1,384 @@
+--- a/third_party/rmlui/Include/RmlUi/Core/ElementDocument.h
++++ b/third_party/rmlui/Include/RmlUi/Core/ElementDocument.h
+@@ -142,6 +142,8 @@
+ 
+ 	/// Sets the dirty flag on the layout so the document will format its children before the next render.
+ 	void DirtyLayout() override;
++	/// Notes that the given element's contents need a new layout, which stays inside of a clipping ancestor when possible.
++	void DirtyLayoutWithin(Element* container) override;
+ 	/// Returns true if the document has been marked as needing a re-layout.
+ 	bool IsLayoutDirty() override;
+ 
+@@ -153,6 +155,8 @@
+ 
+ 	/// Updates the layout if necessary.
+ 	void UpdateLayout();
++	/// Lays out only the parts with changed contents. Returns false if the whole document needs it instead.
++	bool UpdatePartialLayout();
+ 
+ 	/// Updates the position of the document based on the style properties.
+ 	void UpdatePosition();
+@@ -170,6 +174,7 @@
+ 	bool focusable_from_modal;
+ 
+ 	bool layout_dirty;
++	Vector<ObserverPtr<Element>> layout_dirty_within;
+ 	bool position_dirty;
+ 
+ 	friend class Rml::Context;
+--- a/third_party/rmlui/Include/RmlUi/Core/Element.h
++++ b/third_party/rmlui/Include/RmlUi/Core/Element.h
+@@ -633,6 +633,8 @@
+ 
+ 	/// Forces a re-layout of this element, and any other elements required.
+ 	virtual void DirtyLayout();
++	/// Forces a re-layout of the given element's contents, and of anything outside it which depends on them. Does its work in the document.
++	virtual void DirtyLayoutWithin(Element* container);
+ 	/// Returns true if the element has been marked as needing a re-layout.
+ 	virtual bool IsLayoutDirty();
+ 
+--- a/third_party/rmlui/Include/RmlUi/Core/PropertyIdSet.h
++++ b/third_party/rmlui/Include/RmlUi/Core/PropertyIdSet.h
+@@ -37,6 +37,8 @@
+ 		defined_ids.reset((size_t)id);
+ 	}
+ 
++	bool operator==(const PropertyIdSet& other) const { return defined_ids == other.defined_ids; }
++
+ 	bool Empty() const { return defined_ids.none(); }
+ 	bool Contains(PropertyId id) const { return defined_ids.test((size_t)id); }
+ 
+--- a/third_party/rmlui/Source/Core/Element.cpp
++++ b/third_party/rmlui/Source/Core/Element.cpp
+@@ -1366,7 +1366,7 @@
+ 	DirtyDefinition(DirtyNodes::Self);
+ 
+ 	if (dom_element)
+-		DirtyLayout();
++		DirtyLayoutWithin(this);
+ 
+ 	return child_ptr;
+ }
+@@ -1400,7 +1400,7 @@
+ 		if ((int)child_index >= GetNumChildren())
+ 			num_non_dom_children++;
+ 		else
+-			DirtyLayout();
++			DirtyLayoutWithin(this);
+ 
+ 		children.insert(children.begin() + child_index, std::move(child));
+ 		child_ptr->SetParent(this);
+@@ -1493,7 +1493,7 @@
+ 
+ 			detached_child->SetParent(nullptr);
+ 
+-			DirtyLayout();
++			DirtyLayoutWithin(this);
+ 			DirtyStackingContext();
+ 			DirtyDefinition(DirtyNodes::Self);
+ 
+@@ -1985,7 +1985,22 @@
+ void Element::DirtyLayout()
+ {
+ 	if (Element* document = GetOwnerDocument())
+-		document->DirtyLayout();
++	{
++		// Our own size may change, so start from the parent.
++		if (parent)
++			document->DirtyLayoutWithin(parent);
++		else
++			document->DirtyLayout();
++	}
++}
++
++void Element::DirtyLayoutWithin(Element* container)
++{
++	if (Element* document = GetOwnerDocument())
++	{
++		if (document != this)
++			document->DirtyLayoutWithin(container);
++	}
+ }
+ 
+ bool Element::IsLayoutDirty()
+--- a/third_party/rmlui/Source/Core/ElementDocument.cpp
++++ b/third_party/rmlui/Source/Core/ElementDocument.cpp
+@@ -1,5 +1,6 @@
+ #include "../../Include/RmlUi/Core/ElementDocument.h"
+ #include "../../Include/RmlUi/Core/Context.h"
++#include "../../Include/RmlUi/Core/ElementScroll.h"
+ #include "../../Include/RmlUi/Core/ElementText.h"
+ #include "../../Include/RmlUi/Core/Factory.h"
+ #include "../../Include/RmlUi/Core/Profiling.h"
+@@ -16,6 +17,7 @@
+ #include "Template.h"
+ #include "TemplateCache.h"
+ #include "XMLParseTools.h"
++#include <algorithm>
+ #include <limits.h>
+ 
+ namespace Rml {
+@@ -477,6 +479,9 @@
+ {
+ 	// Note: Carefully consider when to call this function for performance reasons.
+ 	// Ideally, only called once per update loop.
++	if (!layout_dirty && !layout_dirty_within.empty())
++		layout_dirty = !UpdatePartialLayout();
++
+ 	if (layout_dirty)
+ 	{
+ 		RMLUI_ZoneScoped;
+@@ -491,7 +496,181 @@
+ 		// Ignore dirtied layout during document formatting. Layouting must not require re-iteration.
+ 		// In particular, scrollbars being enabled may set the dirty flag, but this case is already handled within the layout engine.
+ 		layout_dirty = false;
++		layout_dirty_within.clear();
++	}
++}
++
++// Whether something in the element is floating, or positioned absolutely by an element further out.
++static bool HasOutOfFlowDescendant(Element* element, bool positions_descendants = false)
++{
++	positions_descendants |= (element->GetPosition() != Style::Position::Static);
++	for (int i = 0; i < element->GetNumChildren(); i++)
++	{
++		Element* child = element->GetChild(i);
++		const Style::Position position = child->GetPosition();
++		const bool absolute = (position == Style::Position::Absolute || position == Style::Position::Fixed);
++		if ((absolute && !positions_descendants) || child->GetFloat() != Style::Float::None ||
++			HasOutOfFlowDescendant(child, positions_descendants))
++			return true;
++	}
++	return false;
++}
++
++// Whether the element shows a scrollbar. Its contents are first laid out without one, so new contents may do without it.
++static bool HasScrollbar(Element* element)
++{
++	ElementScroll* scroll = element->GetElementScroll();
++	return scroll->GetScrollbarSize(ElementScroll::VERTICAL) != 0.f || scroll->GetScrollbarSize(ElementScroll::HORIZONTAL) != 0.f;
++}
++
++// Whether a flex item is as wide as its container whatever its contents: in a single column, stretched.
++static bool IsStretchedAcrossColumn(const ComputedValues& item, const ComputedValues& container)
++{
++	const bool column = (container.flex_direction() == Style::FlexDirection::Column || container.flex_direction() == Style::FlexDirection::ColumnReverse);
++	const bool stretch = (item.align_self() == Style::AlignSelf::Stretch ||
++		(item.align_self() == Style::AlignSelf::Auto && container.align_items() == Style::AlignItems::Stretch));
++	return column && stretch && container.flex_wrap() == Style::FlexWrap::Nowrap && item.margin_left().type != Style::Margin::Auto &&
++		item.margin_right().type != Style::Margin::Auto;
++}
++
++// Whether the element's width is the same whatever its contents: only plain blocks and stretched items of columns, up to one with a set
++// width or the document.
++static bool IsWidthIndependentOfContents(Element* element, const Element* document)
++{
++	for (; element; element = element->GetParentNode())
++	{
++		const ComputedValues& computed = element->GetComputedValues();
++		const Style::Display display = computed.display();
++		const bool block = (display == Style::Display::Block || display == Style::Display::FlowRoot || display == Style::Display::Flex);
++		if (!block || computed.float_() != Style::Float::None)
++			return false;
++		Element* parent = element->GetParentNode();
++		if (parent && HasScrollbar(parent))
++			return false;
++		if (computed.width().type == Style::Width::Length)
++			return true;
++		const bool absolute = (computed.position() == Style::Position::Absolute || computed.position() == Style::Position::Fixed);
++		if (absolute && computed.width().type == Style::Width::Auto)
++			return false;
++		if (element == document)
++			return true;
++		if (!absolute && parent && parent->GetDisplay() == Style::Display::Flex && !IsStretchedAcrossColumn(computed, parent->GetComputedValues()))
++			return false;
+ 	}
++	return false;
++}
++
++// Whether percentages of the element's height mean something, rather than the height being made by its contents.
++static bool IsHeightDefinite(Element* element, const Element* document)
++{
++	for (; element && element != document; element = element->GetParentNode())
++	{
++		if (HasScrollbar(element))
++			return false;
++		const Style::Height height = element->GetComputedValues().height();
++		if (height.type != Style::Height::Percentage)
++			return height.type == Style::Height::Length;
++	}
++	return element != nullptr;
++}
++
++static bool HasFloatingDescendant(Element* element)
++{
++	for (int i = 0; i < element->GetNumChildren(); i++)
++	{
++		if (element->GetChild(i)->GetFloat() != Style::Float::None || HasFloatingDescendant(element->GetChild(i)))
++			return true;
++	}
++	return false;
++}
++
++// Whether floating elements from further out can't reach the element's contents: it's a flex item, or its parent starts a formatting
++// context of its own (as a flex item, or by its overflow) without any floats in it.
++static bool IsClearOfFloats(Element* element)
++{
++	Element* parent = element->GetParentNode();
++	if (parent->GetDisplay() == Style::Display::Flex)
++		return true;
++	const ComputedValues& computed = parent->GetComputedValues();
++	const bool flex_item = (parent->GetParentNode() && parent->GetParentNode()->GetDisplay() == Style::Display::Flex);
++	const bool clips = (computed.overflow_x() != Style::Overflow::Visible || computed.overflow_y() != Style::Overflow::Visible);
++	return (flex_item || clips || computed.display() == Style::Display::FlowRoot) && !HasFloatingDescendant(parent);
++}
++
++static bool IsOverflowing(Element* element)
++{
++	return element->GetScrollWidth() > element->GetClientWidth() || element->GetScrollHeight() > element->GetClientHeight();
++}
++
++// Whether what's outside of the element depends on its contents only through its size: it hides their overflow, or it has a set height
++// which they keep within. Hiding it also keeps floats out.
++static bool ContainsItsContents(Element* element)
++{
++	const ComputedValues& computed = element->GetComputedValues();
++	const bool hides_overflow = (computed.overflow_x() == Style::Overflow::Hidden && computed.overflow_y() == Style::Overflow::Hidden);
++	return hides_overflow ||
++		(computed.overflow_x() == Style::Overflow::Visible && computed.overflow_y() == Style::Overflow::Visible &&
++			computed.height().type != Style::Height::Auto && !IsOverflowing(element) && IsClearOfFloats(element));
++}
++
++// Whether the element can be laid out by itself, as long as its size comes out the same.
++static bool CanLayOutAlone(Element* element, const Element* document)
++{
++	if (!ContainsItsContents(element) || element->IsReplaced() || !IsWidthIndependentOfContents(element, document))
++		return false;
++
++	const ComputedValues& computed = element->GetComputedValues();
++	const bool percentage_height = (computed.height().type == Style::Height::Percentage ||
++		computed.min_height().type == Style::MinHeight::Percentage || computed.max_height().type == Style::MaxHeight::Percentage);
++	if (percentage_height && !IsHeightDefinite(element->GetParentNode(), document))
++		return false;
++
++	return !HasOutOfFlowDescendant(element);
++}
++
++bool ElementDocument::UpdatePartialLayout()
++{
++	RMLUI_ZoneScoped;
++
++	// Find every part before formatting any, so that nothing is done twice when the whole document needs it anyway.
++	ElementList parts;
++	for (const ObserverPtr<Element>& observer : layout_dirty_within)
++	{
++		Element* element = observer.get();
++		// Taken out of the document since: that made its previous parent dirty.
++		if (!element || element->GetOwnerDocument() != this)
++			continue;
++
++		while (element && element != this && !CanLayOutAlone(element, this))
++			element = element->GetParentNode();
++
++		if (!element || element == this)
++			return false;
++
++		if (std::find(parts.begin(), parts.end(), element) == parts.end())
++			parts.push_back(element);
++	}
++
++	for (Element* element : parts)
++	{
++		Element* container = element->GetParentNode();
++
++		// Laid out with a part around it.
++		bool nested = false;
++		for (Element* ancestor = container; ancestor && !nested; ancestor = ancestor->GetParentNode())
++			nested = (std::find(parts.begin(), parts.end(), ancestor) != parts.end());
++		if (nested)
++			continue;
++
++		const Box previous_box = element->GetBox();
++		LayoutEngine::FormatElement(element, Math::Max(container->GetBox().GetSize(), Vector2f(0.f)));
++
++		if (element->GetBox() != previous_box || !ContainsItsContents(element))
++			return false;
++	}
++
++	layout_dirty_within.clear();
++	return true;
+ }
+ 
+ void ElementDocument::UpdatePosition()
+@@ -545,6 +724,25 @@
+ 	layout_dirty = true;
+ }
+ 
++void ElementDocument::DirtyLayoutWithin(Element* container)
++{
++	if (layout_dirty)
++		return;
++
++	for (const ObserverPtr<Element>& element : layout_dirty_within)
++	{
++		if (element.get() == container)
++			return;
++	}
++
++	// With many changes the whole document is likely the quicker one.
++	static constexpr size_t max_parts = 16;
++	if (layout_dirty_within.size() >= max_parts)
++		layout_dirty = true;
++	else
++		layout_dirty_within.push_back(container->GetObserverPtr());
++}
++
+ bool ElementDocument::IsLayoutDirty()
+ {
+ 	return layout_dirty;
+--- a/third_party/rmlui/Source/Core/ElementStyle.cpp
++++ b/third_party/rmlui/Source/Core/ElementStyle.cpp
+@@ -878,6 +878,43 @@
+ 
+ 	RMLUI_ZoneScopedC(0xFF7F50);
+ 
++	// An animated element's transform or opacity, and the opacity its children inherit: nothing else depends on these two, so
++	// compute them alone.
++	if (!values_are_default_initialized && dirty_variables.empty() && dirty_var_shorthands.empty())
++	{
++		PropertyIdSet lone;
++		lone.Insert(PropertyId::Opacity);
++		lone.Insert(PropertyId::Transform);
++		if ((dirty_properties | lone) == lone)
++		{
++			SmallUnorderedSet<String> dependencies;
++			Property storage;
++			bool dirty_font = false;
++			const float document_size = (document_values ? document_values->font_size() : DefaultComputedValues().font_size());
++			const bool opacity_dirty = dirty_properties.Contains(PropertyId::Opacity);
++			if (opacity_dirty)
++				values.opacity(parent_values ? parent_values->opacity() : DefaultComputedValues().opacity());
++			if (dirty_properties.Contains(PropertyId::Transform))
++				values.has_local_transform(false);
++			for (const PropertyId id : dirty_properties)
++			{
++				const Property* property = GetLocalProperty(id);
++				if (property)
++					property = ResolveVariables(id, property, dependencies, storage);
++				if (property)
++					ComputeValue(values, dp_ratio, vp_dimensions, values.font_size(), document_size, dirty_font, id, property);
++			}
++			if (opacity_dirty)
++			{
++				for (int i = 0; i < element->GetNumChildren(true); i++)
++					element->GetChild(i)->GetStyle()->dirty_properties.Insert(PropertyId::Opacity);
++			}
++			const PropertyIdSet result = dirty_properties;
++			dirty_properties.Clear();
++			return result;
++		}
++	}
++
+ 	// We're a bit conservative here and recompute shorthand substitutions also if any variables have been dirtied at
+ 	// all. @performance We could be more strict and only recompute shorthands if any variables they *use* have been dirtied.
+ 	if (!dirty_variables.empty() || !dirty_var_shorthands.empty())

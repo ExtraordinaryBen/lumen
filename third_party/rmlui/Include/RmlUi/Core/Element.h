@@ -633,6 +633,8 @@ protected:
 
 	/// Forces a re-layout of this element, and any other elements required.
 	virtual void DirtyLayout();
+	/// Forces a re-layout of the given element's contents, and of anything outside it which depends on them. Does its work in the document.
+	virtual void DirtyLayoutWithin(Element* container);
 	/// Returns true if the element has been marked as needing a re-layout.
 	virtual bool IsLayoutDirty();
 

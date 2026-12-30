@@ -1366,7 +1366,7 @@ Element* Element::AppendChild(ElementPtr child, bool dom_element)
 	DirtyDefinition(DirtyNodes::Self);
 
 	if (dom_element)
-		DirtyLayout();
+		DirtyLayoutWithin(this);
 
 	return child_ptr;
 }
@@ -1400,7 +1400,7 @@ Element* Element::InsertBefore(ElementPtr child, Element* adjacent_element)
 		if ((int)child_index >= GetNumChildren())
 			num_non_dom_children++;
 		else
-			DirtyLayout();
+			DirtyLayoutWithin(this);
 
 		children.insert(children.begin() + child_index, std::move(child));
 		child_ptr->SetParent(this);
@@ -1493,7 +1493,7 @@ ElementPtr Element::RemoveChild(Element* child)
 
 			detached_child->SetParent(nullptr);
 
-			DirtyLayout();
+			DirtyLayoutWithin(this);
 			DirtyStackingContext();
 			DirtyDefinition(DirtyNodes::Self);
 
@@ -1985,7 +1985,22 @@ void Element::OnChildRemove(Element* /*child*/) {}
 void Element::DirtyLayout()
 {
 	if (Element* document = GetOwnerDocument())
-		document->DirtyLayout();
+	{
+		// Our own size may change, so start from the parent.
+		if (parent)
+			document->DirtyLayoutWithin(parent);
+		else
+			document->DirtyLayout();
+	}
+}
+
+void Element::DirtyLayoutWithin(Element* container)
+{
+	if (Element* document = GetOwnerDocument())
+	{
+		if (document != this)
+			document->DirtyLayoutWithin(container);
+	}
 }
 
 bool Element::IsLayoutDirty()

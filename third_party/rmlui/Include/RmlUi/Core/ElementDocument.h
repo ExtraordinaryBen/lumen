@@ -142,6 +142,8 @@ private:
 
 	/// Sets the dirty flag on the layout so the document will format its children before the next render.
 	void DirtyLayout() override;
+	/// Notes that the given element's contents need a new layout, which stays inside of a clipping ancestor when possible.
+	void DirtyLayoutWithin(Element* container) override;
 	/// Returns true if the document has been marked as needing a re-layout.
 	bool IsLayoutDirty() override;
 
@@ -153,6 +155,8 @@ private:
 
 	/// Updates the layout if necessary.
 	void UpdateLayout();
+	/// Lays out only the parts with changed contents. Returns false if the whole document needs it instead.
+	bool UpdatePartialLayout();
 
 	/// Updates the position of the document based on the style properties.
 	void UpdatePosition();
@@ -170,6 +174,7 @@ private:
 	bool focusable_from_modal;
 
 	bool layout_dirty;
+	Vector<ObserverPtr<Element>> layout_dirty_within;
 	bool position_dirty;
 
 	friend class Rml::Context;

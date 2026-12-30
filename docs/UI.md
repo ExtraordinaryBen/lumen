@@ -285,6 +285,19 @@ title memory 380 MB free of 512 MB; 4 textures, 1200 KB; up to 160 draws and 180
 If the UI can't start (a missing `ui\shell.rml` or font), a message in xsdk's bitmap font says so, and the log says
 why.
 
+### Frame rate
+
+What costs a frame time while the page moves, and how a theme or a change to the page keeps it down:
+
+- **Animate `transform` and `opacity`.** An element with only those two changing computes nothing else (a change of Lumen's to
+  RmlUi, docs/BUILDING.md). Any other property has the element's every property computed again, each frame.
+- **New text or images lay out only their own part of the page** where nothing around them can change, also Lumen's change. The part
+  is the nearest element around them that has `overflow: hidden`, or a set `height` its contents fit in, and whose width doesn't
+  come from its contents: it and those around it are plain blocks, or stretched items of a flex column, up to one with a width in
+  `dp` or `px`. Not with floats in it, elements it doesn't position itself, or a scrollbar around it. If its size comes out
+  different, the whole page is laid out, as always. That's why `#cover-title` and `#cover-count` are clipped, and a cell has
+  a width and a height.
+
 ### How the console renderer works
 
 - **Geometry** stays in CPU memory, already converted to the GPU's vertex format:

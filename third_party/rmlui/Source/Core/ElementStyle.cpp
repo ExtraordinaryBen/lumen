@@ -878,6 +878,43 @@ PropertyIdSet ElementStyle::ComputeValues(Style::ComputedValues& values, const S
 
 	RMLUI_ZoneScopedC(0xFF7F50);
 
+	// An animated element's transform or opacity, and the opacity its children inherit: nothing else depends on these two, so
+	// compute them alone.
+	if (!values_are_default_initialized && dirty_variables.empty() && dirty_var_shorthands.empty())
+	{
+		PropertyIdSet lone;
+		lone.Insert(PropertyId::Opacity);
+		lone.Insert(PropertyId::Transform);
+		if ((dirty_properties | lone) == lone)
+		{
+			SmallUnorderedSet<String> dependencies;
+			Property storage;
+			bool dirty_font = false;
+			const float document_size = (document_values ? document_values->font_size() : DefaultComputedValues().font_size());
+			const bool opacity_dirty = dirty_properties.Contains(PropertyId::Opacity);
+			if (opacity_dirty)
+				values.opacity(parent_values ? parent_values->opacity() : DefaultComputedValues().opacity());
+			if (dirty_properties.Contains(PropertyId::Transform))
+				values.has_local_transform(false);
+			for (const PropertyId id : dirty_properties)
+			{
+				const Property* property = GetLocalProperty(id);
+				if (property)
+					property = ResolveVariables(id, property, dependencies, storage);
+				if (property)
+					ComputeValue(values, dp_ratio, vp_dimensions, values.font_size(), document_size, dirty_font, id, property);
+			}
+			if (opacity_dirty)
+			{
+				for (int i = 0; i < element->GetNumChildren(true); i++)
+					element->GetChild(i)->GetStyle()->dirty_properties.Insert(PropertyId::Opacity);
+			}
+			const PropertyIdSet result = dirty_properties;
+			dirty_properties.Clear();
+			return result;
+		}
+	}
+
 	// We're a bit conservative here and recompute shorthand substitutions also if any variables have been dirtied at
 	// all. @performance We could be more strict and only recompute shorthands if any variables they *use* have been dirtied.
 	if (!dirty_variables.empty() || !dirty_var_shorthands.empty())

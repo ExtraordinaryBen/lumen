@@ -1,5 +1,6 @@
 #include "../../Include/RmlUi/Core/ElementDocument.h"
 #include "../../Include/RmlUi/Core/Context.h"
+#include "../../Include/RmlUi/Core/ElementScroll.h"
 #include "../../Include/RmlUi/Core/ElementText.h"
 #include "../../Include/RmlUi/Core/Factory.h"
 #include "../../Include/RmlUi/Core/Profiling.h"
@@ -16,6 +17,7 @@
 #include "Template.h"
 #include "TemplateCache.h"
 #include "XMLParseTools.h"
+#include <algorithm>
 #include <limits.h>
 
 namespace Rml {
@@ -477,6 +479,9 @@ void ElementDocument::UpdateLayout()
 {
 	// Note: Carefully consider when to call this function for performance reasons.
 	// Ideally, only called once per update loop.
+	if (!layout_dirty && !layout_dirty_within.empty())
+		layout_dirty = !UpdatePartialLayout();
+
 	if (layout_dirty)
 	{
 		RMLUI_ZoneScoped;
@@ -491,7 +496,181 @@ void ElementDocument::UpdateLayout()
 		// Ignore dirtied layout during document formatting. Layouting must not require re-iteration.
 		// In particular, scrollbars being enabled may set the dirty flag, but this case is already handled within the layout engine.
 		layout_dirty = false;
+		layout_dirty_within.clear();
 	}
+}
+
+// Whether something in the element is floating, or positioned absolutely by an element further out.
+static bool HasOutOfFlowDescendant(Element* element, bool positions_descendants = false)
+{
+	positions_descendants |= (element->GetPosition() != Style::Position::Static);
+	for (int i = 0; i < element->GetNumChildren(); i++)
+	{
+		Element* child = element->GetChild(i);
+		const Style::Position position = child->GetPosition();
+		const bool absolute = (position == Style::Position::Absolute || position == Style::Position::Fixed);
+		if ((absolute && !positions_descendants) || child->GetFloat() != Style::Float::None ||
+			HasOutOfFlowDescendant(child, positions_descendants))
+			return true;
+	}
+	return false;
+}
+
+// Whether the element shows a scrollbar. Its contents are first laid out without one, so new contents may do without it.
+static bool HasScrollbar(Element* element)
+{
+	ElementScroll* scroll = element->GetElementScroll();
+	return scroll->GetScrollbarSize(ElementScroll::VERTICAL) != 0.f || scroll->GetScrollbarSize(ElementScroll::HORIZONTAL) != 0.f;
+}
+
+// Whether a flex item is as wide as its container whatever its contents: in a single column, stretched.
+static bool IsStretchedAcrossColumn(const ComputedValues& item, const ComputedValues& container)
+{
+	const bool column = (container.flex_direction() == Style::FlexDirection::Column || container.flex_direction() == Style::FlexDirection::ColumnReverse);
+	const bool stretch = (item.align_self() == Style::AlignSelf::Stretch ||
+		(item.align_self() == Style::AlignSelf::Auto && container.align_items() == Style::AlignItems::Stretch));
+	return column && stretch && container.flex_wrap() == Style::FlexWrap::Nowrap && item.margin_left().type != Style::Margin::Auto &&
+		item.margin_right().type != Style::Margin::Auto;
+}
+
+// Whether the element's width is the same whatever its contents: only plain blocks and stretched items of columns, up to one with a set
+// width or the document.
+static bool IsWidthIndependentOfContents(Element* element, const Element* document)
+{
+	for (; element; element = element->GetParentNode())
+	{
+		const ComputedValues& computed = element->GetComputedValues();
+		const Style::Display display = computed.display();
+		const bool block = (display == Style::Display::Block || display == Style::Display::FlowRoot || display == Style::Display::Flex);
+		if (!block || computed.float_() != Style::Float::None)
+			return false;
+		Element* parent = element->GetParentNode();
+		if (parent && HasScrollbar(parent))
+			return false;
+		if (computed.width().type == Style::Width::Length)
+			return true;
+		const bool absolute = (computed.position() == Style::Position::Absolute || computed.position() == Style::Position::Fixed);
+		if (absolute && computed.width().type == Style::Width::Auto)
+			return false;
+		if (element == document)
+			return true;
+		if (!absolute && parent && parent->GetDisplay() == Style::Display::Flex && !IsStretchedAcrossColumn(computed, parent->GetComputedValues()))
+			return false;
+	}
+	return false;
+}
+
+// Whether percentages of the element's height mean something, rather than the height being made by its contents.
+static bool IsHeightDefinite(Element* element, const Element* document)
+{
+	for (; element && element != document; element = element->GetParentNode())
+	{
+		if (HasScrollbar(element))
+			return false;
+		const Style::Height height = element->GetComputedValues().height();
+		if (height.type != Style::Height::Percentage)
+			return height.type == Style::Height::Length;
+	}
+	return element != nullptr;
+}
+
+static bool HasFloatingDescendant(Element* element)
+{
+	for (int i = 0; i < element->GetNumChildren(); i++)
+	{
+		if (element->GetChild(i)->GetFloat() != Style::Float::None || HasFloatingDescendant(element->GetChild(i)))
+			return true;
+	}
+	return false;
+}
+
+// Whether floating elements from further out can't reach the element's contents: it's a flex item, or its parent starts a formatting
+// context of its own (as a flex item, or by its overflow) without any floats in it.
+static bool IsClearOfFloats(Element* element)
+{
+	Element* parent = element->GetParentNode();
+	if (parent->GetDisplay() == Style::Display::Flex)
+		return true;
+	const ComputedValues& computed = parent->GetComputedValues();
+	const bool flex_item = (parent->GetParentNode() && parent->GetParentNode()->GetDisplay() == Style::Display::Flex);
+	const bool clips = (computed.overflow_x() != Style::Overflow::Visible || computed.overflow_y() != Style::Overflow::Visible);
+	return (flex_item || clips || computed.display() == Style::Display::FlowRoot) && !HasFloatingDescendant(parent);
+}
+
+static bool IsOverflowing(Element* element)
+{
+	return element->GetScrollWidth() > element->GetClientWidth() || element->GetScrollHeight() > element->GetClientHeight();
+}
+
+// Whether what's outside of the element depends on its contents only through its size: it hides their overflow, or it has a set height
+// which they keep within. Hiding it also keeps floats out.
+static bool ContainsItsContents(Element* element)
+{
+	const ComputedValues& computed = element->GetComputedValues();
+	const bool hides_overflow = (computed.overflow_x() == Style::Overflow::Hidden && computed.overflow_y() == Style::Overflow::Hidden);
+	return hides_overflow ||
+		(computed.overflow_x() == Style::Overflow::Visible && computed.overflow_y() == Style::Overflow::Visible &&
+			computed.height().type != Style::Height::Auto && !IsOverflowing(element) && IsClearOfFloats(element));
+}
+
+// Whether the element can be laid out by itself, as long as its size comes out the same.
+static bool CanLayOutAlone(Element* element, const Element* document)
+{
+	if (!ContainsItsContents(element) || element->IsReplaced() || !IsWidthIndependentOfContents(element, document))
+		return false;
+
+	const ComputedValues& computed = element->GetComputedValues();
+	const bool percentage_height = (computed.height().type == Style::Height::Percentage ||
+		computed.min_height().type == Style::MinHeight::Percentage || computed.max_height().type == Style::MaxHeight::Percentage);
+	if (percentage_height && !IsHeightDefinite(element->GetParentNode(), document))
+		return false;
+
+	return !HasOutOfFlowDescendant(element);
+}
+
+bool ElementDocument::UpdatePartialLayout()
+{
+	RMLUI_ZoneScoped;
+
+	// Find every part before formatting any, so that nothing is done twice when the whole document needs it anyway.
+	ElementList parts;
+	for (const ObserverPtr<Element>& observer : layout_dirty_within)
+	{
+		Element* element = observer.get();
+		// Taken out of the document since: that made its previous parent dirty.
+		if (!element || element->GetOwnerDocument() != this)
+			continue;
+
+		while (element && element != this && !CanLayOutAlone(element, this))
+			element = element->GetParentNode();
+
+		if (!element || element == this)
+			return false;
+
+		if (std::find(parts.begin(), parts.end(), element) == parts.end())
+			parts.push_back(element);
+	}
+
+	for (Element* element : parts)
+	{
+		Element* container = element->GetParentNode();
+
+		// Laid out with a part around it.
+		bool nested = false;
+		for (Element* ancestor = container; ancestor && !nested; ancestor = ancestor->GetParentNode())
+			nested = (std::find(parts.begin(), parts.end(), ancestor) != parts.end());
+		if (nested)
+			continue;
+
+		const Box previous_box = element->GetBox();
+		LayoutEngine::FormatElement(element, Math::Max(container->GetBox().GetSize(), Vector2f(0.f)));
+
+		if (element->GetBox() != previous_box || !ContainsItsContents(element))
+			return false;
+	}
+
+	layout_dirty_within.clear();
+	return true;
 }
 
 void ElementDocument::UpdatePosition()
@@ -543,6 +722,25 @@ void ElementDocument::DirtyPosition()
 void ElementDocument::DirtyLayout()
 {
 	layout_dirty = true;
+}
+
+void ElementDocument::DirtyLayoutWithin(Element* container)
+{
+	if (layout_dirty)
+		return;
+
+	for (const ObserverPtr<Element>& element : layout_dirty_within)
+	{
+		if (element.get() == container)
+			return;
+	}
+
+	// With many changes the whole document is likely the quicker one.
+	static constexpr size_t max_parts = 16;
+	if (layout_dirty_within.size() >= max_parts)
+		layout_dirty = true;
+	else
+		layout_dirty_within.push_back(container->GetObserverPtr());
 }
 
 bool ElementDocument::IsLayoutDirty()

@@ -37,6 +37,8 @@ public:
 		defined_ids.reset((size_t)id);
 	}
 
+	bool operator==(const PropertyIdSet& other) const { return defined_ids == other.defined_ids; }
+
 	bool Empty() const { return defined_ids.none(); }
 	bool Contains(PropertyId id) const { return defined_ids.test((size_t)id); }
 

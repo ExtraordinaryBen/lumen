@@ -559,8 +559,10 @@ gloss {
 	text-overflow: ellipsis;
 }
 
+/* Both are clipped, so a new selection lays out these two lines and not the page (docs/UI.md). */
 #cover-count {
 	font-size: 18dp;
+	overflow: hidden;
 	color: var(--text-soft);
 }
 

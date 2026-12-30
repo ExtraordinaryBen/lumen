@@ -57,13 +57,17 @@ aren't Lumen's. `ASAN_OPTIONS=detect_leaks=0` quietens them.
 
 ## Third-party code
 
-`third_party/` holds, exactly as released:
+`third_party/` holds, exactly as released but for RmlUi:
 
 - Lua 5.4.7: sha256 `9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30`, from lua.org.
 - LuaSocket 3.1.0: the v3.1.0 tag from GitHub.
 - RmlUi 6.3: the 6.3 tag's archive from GitHub, sha256
   `d977298bb6147610e5984d5db85ddf284020d655a8713913f6982074f1dbdede`. CMake builds only its core, with
-  `RMLUI_FONT_ENGINE=none`. It compiles for xsdk unchanged.
+  `RMLUI_FONT_ENGINE=none`. `third_party/rmlui.patch` is what Lumen changed, already applied: an element whose transform or
+  opacity alone is animated computes those two and not all its properties, and new contents that can't change anything
+  around them are laid out alone, not with the whole page (docs/UI.md, "Frame rate"). After an update of RmlUi, apply it again with
+  `patch -p1`, and after a change to RmlUi make it again: `diff -ruN` of the release's `Source` and `Include` against these.
+  `ctest`'s `rmlui` tests both; RmlUi's own unit tests, in the full release, pass with them.
 - SQLite 3.54.1: the amalgamation's sqlite3.c (sha256
   `0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52`) and sqlite3.h (sha256
   `d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c`), from sqlite.org. It's built with
