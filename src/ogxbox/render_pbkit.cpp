@@ -138,7 +138,8 @@ void RenderPbkit::DropSpare()
 void RenderPbkit::WaitIdle()
 {
     while (pb_busy()) {}
-    for (const Block& block : released) {
+    std::vector<Block>& oldest = resting[rest_at];
+    for (const Block& block : oldest) {
         if (spare_bytes + block.bytes <= SPARE_MOST_BYTES) {
             spare.push_back(block);
             spare_bytes += block.bytes;
@@ -146,7 +147,9 @@ void RenderPbkit::WaitIdle()
             MmFreeContiguousMemory(block.data);
         }
     }
-    released.clear();
+    oldest.clear();
+    oldest.swap(released);
+    rest_at = (rest_at + 1) % REST_FRAMES;
 }
 
 template <size_t N> uint32_t RenderPbkit::LoadProgram(const uint32_t (&program)[N])
@@ -207,7 +210,7 @@ RenderPbkit::RenderPbkit(int width, int height) : width(width), height(height)
 RenderPbkit::~RenderPbkit()
 {
     ReleaseTexture((Rml::TextureHandle)white);
-    WaitIdle();
+    for (size_t i = 0; i <= REST_FRAMES; i++) WaitIdle(); // the released ones through their rest
     DropSpare();
 }
 

@@ -9,6 +9,7 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
   less time.
 - Original Xbox: pages draw faster, in every theme.
 - Original Xbox: the cases' and covers' edges are smooth, not stepped.
+- Original Xbox: in xemu, titles' letters no longer come out garbled while moving along the covers.
 - Original Xbox: fixes for nxdk that aren't in it yet: sound that sometimes didn't start, animations timed by a clock that could
   go backwards, and faster reading and writing of files.
 - A start on 3D models in the page, drawn only on a PC so far (docs/UI.md, "3D").

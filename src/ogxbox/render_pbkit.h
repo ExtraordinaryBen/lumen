@@ -57,13 +57,17 @@ private:
     Texture* CreateDxt1(int w, int h, const Rml::byte* blocks);
 
     // Memory the GPU reads, in whole pages. Each allocation is a slow call to the kernel and some are made every frame, so
-    // released ones are kept for the next of their size, up to a limit, once the GPU is done with them.
+    // released ones are kept for the next of their size, up to a limit, once the GPU is done with them and they've rested a
+    // few frames. The rest is for xemu, where reusing them at once garbled titles' first letters, though the memory was right
+    // at each draw. Its Vulkan renderer seems to be why: it updates its copy of memory that changed without waiting for draws
+    // not yet sent that read it, unless it had copied it for them.
     struct Block {
         void* data;
         size_t bytes;
     };
     void* AllocGpu(size_t bytes);
-    void FreeGpu(void* data, size_t bytes); // at the next WaitIdle()
+    void FreeGpu(void* data, size_t bytes); // a few WaitIdle()s later
+    static constexpr size_t REST_FRAMES = 3;
     void DropSpare();
 
     int width, height;
@@ -79,6 +83,8 @@ private:
     uint32_t set_program = 0;
     uint32_t set_clip[2] = {};
     std::vector<Block> released; // since the last WaitIdle()
+    std::vector<Block> resting[REST_FRAMES]; // the ones before those, by frame
+    size_t rest_at = 0; // the frame that has rested longest
     std::vector<Block> spare;
     size_t spare_bytes = 0;
 };
