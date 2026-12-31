@@ -50,7 +50,7 @@ docs/THEMES.md has the classes the shell sets, the palette, and changing the loo
 | `cover-row` | a `div.cell#c<n>` per game, each holding `div.cover#v<n>`, between a `<case>` and a `<gloss>` element while its cover is loaded ("3D", below), which holds an `img` or a `div.blank` with the name (`div.blank.icon`, with an `img` before it, for an icon); the selected cell has `selected` |
 | `cover-title`, `cover-count` | the selected game's name, and "6 of 16" |
 | `hints` | `span.button.<a|b|x|y|bumper|start>` and what each does on this page; the first also has `first` |
-| `version` | "Lumen 0.5.3" (not shown at 480 lines) |
+| `version` | "Lumen 0.5.4" (not shown at 480 lines) |
 | `toasts` | a `div.toast` per notification showing, oldest first |
 | `dialog` | the dialog over the page (`shown` while there's one, `pictured` with a picture, `progress` with a bar), and in it `dialog-title`, `dialog-text` (a `div` a line, `.gap` for an empty one), `dialog-picture`, `dialog-fill` (the bar, its width), `dialog-status` and `dialog-buttons` (`.dialog-button`, the chosen one `.selected`); `footer` has the class `dialog` meanwhile. A page without a `dialog` gets one added |
 

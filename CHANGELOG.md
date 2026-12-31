@@ -2,7 +2,7 @@
 
 What changed in each version, newest first. docs/ROADMAP.md has what's planned; the commit messages have the rest.
 
-## Unreleased
+## 0.5.4: the games as cases in 3D
 - Showcase shows the games as cases in 3D, with rounded edges, a sheen and the title on the spine, turning as you
   move along them. Other themes can have them too (docs/THEMES.md, "Cases in 3D").
 - Moving along the covers is smoother: a new selection lays out its title and covers, not the whole page, and animations take
