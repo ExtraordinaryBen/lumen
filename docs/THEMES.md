@@ -257,6 +257,9 @@ The code lights the sides, the edges and, with a gloss, the cover, by how they'r
 it, so leave room under the covers for the edge and the shadow. The gloss is a see-through layer over every cover, which
 the graphics chip draws one by one: leave it out if a theme is slow.
 
+On the original Xbox, which doesn't smooth edges, a case's outline and its cover's are softened. The `<gloss>` element does
+that, so keep it displayed, even with `case-gloss: 0`. A cover's own edge isn't softened where there's no `case-round`.
+
 A case can't be seen from behind yet: the cover would show through its back. Where cases overlap, give the nearer the
 higher `z-index`, as nothing is sorted by depth. `themes/showcase` has the whole of it.
 

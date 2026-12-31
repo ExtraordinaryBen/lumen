@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <tuple>
+#include <utility>
 
 extern "C" {
 #include "lm_platform.h"
@@ -36,6 +37,8 @@ struct Plane {
 struct {
 	Rml::PropertyId depth, round, gloss, shadow, shell, paper;
 } properties;
+
+bool soft_edges = false;
 
 float length_of(Rml::Element& element, Rml::PropertyId property)
 {
@@ -101,6 +104,16 @@ public:
 	const float depth, round;
 	std::vector<Point> points;
 	std::vector<int> shadow; // its triangles
+	// Where the pieces' points are, each place once, and each point's place there (the shadow's have none).
+	std::vector<Rml::Vector3f> corners;
+	std::vector<int> corner_of;
+	// Where two pieces meet: for each, its first point and those the edge goes from and to, clockwise round it.
+	struct Edge {
+		struct Side {
+			int piece, from, to;
+		} sides[2];
+	};
+	std::vector<Edge> edges;
 	Plane spine;
 	// The case as UI_CASE_SHADER takes it, made when first asked for.
 	Rml::Geometry geometry;
@@ -141,6 +154,8 @@ public:
 		// The cover's backing, solid, so a dimmed case darkens towards its background-color rather than letting what's
 		// behind it through.
 		AddSide({ { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } }, size.x, size.y, BACK, { 0, 0, 0, 0 });
+		if (soft_edges)
+			FindEdges();
 	}
 
 	// The geometry for UI_CASE_SHADER, packed as ui_model.h says.
@@ -170,6 +185,31 @@ private:
 		points.push_back({ plane.origin + across, normal, parts[1], material });
 		points.push_back({ plane.origin + across + down, normal, parts[2], material });
 		points.push_back({ plane.origin + down, normal, parts[3], material });
+	}
+
+	void FindEdges()
+	{
+		corner_of.assign(points.size(), -1);
+		for (size_t i = SHADOW_POINTS; i < points.size(); i++) {
+			size_t at = 0;
+			while (at < corners.size() && (corners[at] - points[i].at).SquaredMagnitude() > 0.0001f)
+				at++;
+			if (at == corners.size())
+				corners.push_back(points[i].at);
+			corner_of[i] = (int)at;
+		}
+		// The pieces close the shape, so each edge is another piece's, the other way.
+		std::map<std::pair<int, int>, Edge::Side> open;
+		for (int piece = SHADOW_POINTS; piece < (int)points.size(); piece += 4) {
+			for (int i = 0; i < 4; i++) {
+				const Edge::Side side = { piece, piece + i, piece + (i + 1) % 4 };
+				const auto other = open.find({ corner_of[side.to], corner_of[side.from] });
+				if (other != open.end())
+					edges.push_back({ { other->second, side } });
+				else
+					open[{ corner_of[side.from], corner_of[side.to] }] = side;
+			}
+		}
 	}
 
 	// The cover's four edges, each a quarter circle in ROUND_STEPS flat strips, their colours blending from one to the
@@ -249,6 +289,25 @@ class Case final : public Rml::Element {
 public:
 	explicit Case(const Rml::String& tag) : Rml::Element(tag) {}
 
+	// The soft edges, over the case and its cover, for the <gloss> to call: along the case's outline, and where the plastic
+	// meets the cover and the spine's paper, one side's colour fades out over a pixel of the other. For where nothing
+	// else smooths them.
+	void DrawEdges(Rml::RenderManager& render)
+	{
+		if (!drawn || !soft_edges)
+			return;
+		if (!edges || !(edges_for == look)) {
+			edges_for = look;
+			Rml::Mesh mesh;
+			BuildEdges(mesh);
+			edges = render.MakeGeometry(std::move(mesh));
+		}
+		const Rml::Matrix4f before = render.GetState().transform;
+		render.SetTransform(nullptr);
+		edges.Render(Rml::Vector2f(0.0f));
+		render.SetTransform(&before);
+	}
+
 protected:
 	// Under the cover, which is the front, in one draw but for the title: a draw for each side cost the original Xbox's
 	// processor half its frame rate. A renderer with UI_CASE_SHADER places and lights the shape itself; for the others it's a
@@ -256,6 +315,7 @@ protected:
 	// chip's perspective.
 	void OnRender() override
 	{
+		drawn = false;
 		Rml::RenderManager* render = GetRenderManager();
 		Look now;
 		now.depth = length_of(*this, properties.depth);
@@ -300,6 +360,7 @@ protected:
 		if (SpineShows())
 			DrawTitle(*render, look.place, shape->spine, look.depth - look.round, look.size.y + look.round * 2);
 		render->SetTransform(&before);
+		drawn = true;
 	}
 
 private:
@@ -374,6 +435,68 @@ private:
 			for (size_t j = 0; j < 4; j++)
 				mesh.vertices.push_back({ corners[j], Shade(points[i + j], light), { 0, 0 } });
 			mesh.indices.insert(mesh.indices.end(), { first, first + 1, first + 2, first, first + 2, first + 3 });
+		}
+	}
+
+	void BuildEdges(Rml::Mesh& mesh) const
+	{
+		// How far a strip starts inside its own side, so no gap shows between them, and how far it goes, in pixels. By the
+		// cover, whose picture RmlUi rounds to whole pixels so it can reach past its place, it's solid from further inside.
+		constexpr float INSIDE = 0.25f, INSIDE_COVER = 1.25f, OUTSIDE = 1.0f;
+		std::array<Rml::Vector2f, 32> at;
+		if (shape->corners.size() > at.size())
+			return;
+		for (size_t i = 0; i < shape->corners.size(); i++)
+			if (!ToScreen(shape->corners[i], at[i]))
+				return;
+		const auto place = [&](int point) { return at[(size_t)shape->corner_of[(size_t)point]]; };
+		const auto faces = [&](int piece) {
+			const Rml::Vector2f a = place(piece + 2) - place(piece), b = place(piece + 3) - place(piece + 1);
+			return a.x * b.y - a.y * b.x > 0;
+		};
+		// Which of two sides in view fades over the other: plastic over paper, and both over the cover.
+		const auto rank = [&](int piece) {
+			const Material material = shape->points[(size_t)piece].material;
+			return material == BACK ? 0 : material == PAPER ? 1 : 2;
+		};
+		const ModelLight light(look.place);
+		for (const CaseShape::Edge& edge : shape->edges) {
+			const CaseShape::Edge::Side *side = &edge.sides[0], *other = &edge.sides[1];
+			const bool other_faces = faces(other->piece);
+			if (faces(side->piece)) {
+				if (other_faces && rank(side->piece) == rank(other->piece))
+					continue;
+				if (other_faces && rank(side->piece) < rank(other->piece))
+					side = other;
+			} else if (other_faces) {
+				side = other;
+			} else {
+				continue;
+			}
+			// The cover's own picture isn't known here; with case-round it never is the outline.
+			if (rank(side->piece) == 0)
+				continue;
+			const CaseShape::Edge::Side& beyond = side == &edge.sides[0] ? edge.sides[1] : edge.sides[0];
+			const bool by_cover = rank(beyond.piece) == 0;
+			const float inside = by_cover ? 0 : INSIDE;
+			const Rml::Vector2f from = place(side->from), to = place(side->to), along = to - from;
+			const float length = along.Magnitude();
+			if (length < 0.5f)
+				continue;
+			const Rml::Vector2f out = Rml::Vector2f(along.y, -along.x) / length;
+			const Rml::ColourbPremultiplied first = Shade(shape->points[(size_t)side->from], light),
+				last = Shade(shape->points[(size_t)side->to], light), none(0, 0, 0, 0);
+			const int i = (int)mesh.vertices.size();
+			mesh.vertices.push_back({ from + out * OUTSIDE, none, { 0, 0 } });
+			mesh.vertices.push_back({ to + out * OUTSIDE, none, { 0, 0 } });
+			mesh.vertices.push_back({ to - out * inside, last, { 0, 0 } });
+			mesh.vertices.push_back({ from - out * inside, first, { 0, 0 } });
+			mesh.indices.insert(mesh.indices.end(), { i, i + 1, i + 2, i, i + 2, i + 3 });
+			if (by_cover) {
+				mesh.vertices.push_back({ to - out * INSIDE_COVER, last, { 0, 0 } });
+				mesh.vertices.push_back({ from - out * INSIDE_COVER, first, { 0, 0 } });
+				mesh.indices.insert(mesh.indices.end(), { i + 3, i + 2, i + 4, i + 3, i + 4, i + 5 });
+			}
 		}
 	}
 
@@ -476,6 +599,10 @@ private:
 	OwnShader own;
 	std::shared_ptr<CaseShape> shape;
 	Rml::Geometry body;
+	// Whether it was drawn this frame; the soft edges, and what they were made for.
+	bool drawn = false;
+	Rml::Geometry edges;
+	Look edges_for;
 	std::vector<Line> title;
 	bool title_made = false;
 	// The title, font, the font's version, the spine's height and the colour it was made for.
@@ -496,6 +623,15 @@ protected:
 		if (!render || !box || box->GetTagName() != "case" || box->GetComputedValues().display() == Rml::Style::Display::None ||
 			length_of(*box, properties.depth) <= 0)
 			return;
+		DrawLight(*render, *box);
+		static_cast<Case*>(box)->DrawEdges(*render);
+	}
+
+private:
+	void DrawLight(Rml::RenderManager& manager, Rml::Element& case_box)
+	{
+		Rml::RenderManager* render = &manager;
+		Rml::Element* box = &case_box;
 		const Rml::Property* property = box->GetProperty(properties.gloss);
 		const float gloss = property ? std::clamp(property->Get<float>(), 0.0f, 1.0f) : 0.0f;
 		const Rml::Vector2f size = GetBox().GetSize(Rml::BoxArea::Border);
@@ -548,7 +684,6 @@ protected:
 		geometry.Render(at);
 	}
 
-private:
 	static constexpr int COLUMNS = 14, ROWS = 2;
 	// In widths of the cover: how much further left the sheen is at the bottom, and its own width.
 	static constexpr float SHEEN_LEAN = 0.3f, SHEEN_WIDTH = 0.13f;
@@ -821,6 +956,11 @@ float ModelLight::Glint(Rml::Vector3f normal) const
 	for (int i = 0; i < 4; i++)
 		x *= x;
 	return x;
+}
+
+void ui_model_soften_edges(bool soften)
+{
+	soft_edges = soften;
 }
 
 void ui_model_register()

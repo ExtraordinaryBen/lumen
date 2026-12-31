@@ -78,4 +78,8 @@ struct ModelLight {
 // Rml::Initialise.
 void ui_model_register();
 
+// Whether cases get soft edges, for a renderer that doesn't smooth what it draws: a strip a pixel wide, fading out, along
+// their outline and the cover's. Off unless set.
+void ui_model_soften_edges(bool soften);
+
 } // namespace lumen

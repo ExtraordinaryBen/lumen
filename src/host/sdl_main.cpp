@@ -19,6 +19,7 @@
 #include "frame_log.h"
 #include "render_sdl.h"
 #include "shell.h"
+#include "ui_model.h"
 
 extern "C" {
 #include "lm_app.h"
@@ -206,6 +207,7 @@ int main(int argc, char** argv)
 	{
 		lumen::RenderSdl render(renderer);
 		lumen::Shell shell;
+		lumen::ui_model_soften_edges(true); // as on the original Xbox, nothing else smooths them
 		if (!shell.Init(render, WIDTH, HEIGHT, app)) {
 			fprintf(stderr, "Lumen's UI didn't start; the log above says why\n");
 			status = 1;

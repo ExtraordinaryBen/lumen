@@ -19,6 +19,7 @@
 #include "osk.h"
 #include "render_pbkit.h"
 #include "shell.h"
+#include "ui_model.h"
 
 extern "C" {
 #include "lm_app.h"
@@ -246,6 +247,7 @@ int main()
 	if (lm_app_init(&app, "D:\\") != 0)
 		show_error("The app did not start (see lumen.log).");
 	static lumen::Shell shell;
+	lumen::ui_model_soften_edges(true); // nothing smooths them here
 	if (!shell.Init(render, width, height, app))
 		show_error("RmlUi, the fonts in ui\\fonts or ui\\shell.rml failed (see lumen.log).");
 	static lumen::Osk osk;

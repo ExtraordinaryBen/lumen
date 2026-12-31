@@ -339,6 +339,11 @@ in 3D through them and stay a part of the page: placed, turned, animated and lay
     the case turns.
 
   Both give the same picture, so a change to one's sums goes in the other too.
+
+  The original Xbox doesn't smooth what it draws, so there a case's outline, and where its plastic meets the cover and the
+  spine, get soft edges: strips a pixel wide that fade out, drawn with the `<gloss>` as they go over the cover
+  (`Case::BuildEdges`, on the processor, made again as the case turns). `ui_model_soften_edges` turns them on, as
+  `lumen_sdl` does too; the Xbox 360 and `lumen_host` smooth everything already. `lumen_host --soft-edges` tries them.
 - **`<model src="x.obj" texture="x.png">`**, any mesh, fitted to the element's box, in its `color` or texture, turned by
   its `transform`: **a start, drawn only by `lumen_host` so far.** Elsewhere it's left out and the log says so. It reads
   Wavefront .obj files (positions, texture points, normals and faces; not materials), up to 65,535 vertices.

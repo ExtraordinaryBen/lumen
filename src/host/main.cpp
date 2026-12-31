@@ -1,6 +1,6 @@
 // lumen_host: Lumen's core on a PC without a window, for tests and for writing plugins. It runs a script of button
 // presses and waits against a simulated clock:
-//   lumen_host --base <folder> [--lua <code>] [--size <width>x<height>] <step>...
+//   lumen_host --base <folder> [--lua <code>] [--size <width>x<height>] [--soft-edges] <step>...
 // The UI is 1280x720 unless --size says otherwise (640x480 is the original Xbox's usual picture).
 // Steps: up, down, left, right, a, b, x, y, lb, rb, start, back (a press, then a frame); wait:<ms> (frames of 16 ms
 // until that much time has passed); real:<ms> (frames for that long by the PC's clock, a frame each 16 ms of it, for
@@ -22,6 +22,7 @@
 
 #include "render_soft.h"
 #include "shell.h"
+#include "ui_model.h"
 
 extern "C" {
 #include "lm_app.h"
@@ -142,7 +143,9 @@ int main(int argc, char** argv)
 				fprintf(stderr, "lumen_host: bad --size %s\n", argv[first_step]);
 				return 2;
 			}
-		} else
+		} else if (strcmp(argv[first_step], "--soft-edges") == 0)
+			lumen::ui_model_soften_edges(true); // which its own renderer doesn't need, to try them
+		else
 			break;
 	}
 	// Absolute, as the console's game:\ is, so the UI can tell game folders from its own files.

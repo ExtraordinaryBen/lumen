@@ -627,6 +627,11 @@ done
 printf 'scan = %s/games\ntheme = showcase\ngames_view = covers\n' "$TH" >"$TH/lumen.ini"
 runth wait:600 pixel:522,400 pixel:524,400
 check "a case's spine is lit paper, and its rounded edge green plastic" bash -c "grep -qE 'pixel 522,400 = FF(8|9|A).(8|9|A)' '$WORK/out' && grep -qE 'pixel 524,400 = FF[3-6].[7-9A].[4-7]' '$WORK/out'"
+# As the original Xbox has it: past the spine's outer edge, some of its colour rather than only the background.
+runth wait:600 pixel:513,400
+edge_without=$(grep '^pixel 513' "$WORK/out")
+runth --soft-edges wait:600 pixel:513,400
+check "--soft-edges fades a case's outline into the background" bash -c "[ '$edge_without' = 'pixel 513,400 = FF1E3E43' ] && grep -qE 'pixel 513,400 = FF4[0-9A-F]5[0-9A-F]5[0-9A-F]' '$WORK/out'"
 printf 'scan = %s/games\ngames_view = covers\n' "$TH" >"$TH/lumen.ini"
 runth wait:600 pixel:522,400
 check "Lumen's own look has no cases" bash -c "! grep -qE 'pixel 522,400 = FF[4-9A-F]' '$WORK/out'"
