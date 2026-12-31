@@ -302,7 +302,7 @@ local function run(auto)
 		show(lines)
 		lumen.notify("Covers: " .. summary)
 	elseif fetched + named > 0 then
-		lumen.notify(("Covers: %d fetched%s"):format(fetched, named > 0 and (", %d games named"):format(named) or ""))
+		lumen.notify(("Covers: %d fetched%s"):format(fetched, named > 0 and (", %d game%s named"):format(named, named == 1 and "" or "s") or ""))
 	end
 	running = false
 	if again then
@@ -326,7 +326,7 @@ end
 lumen.about({ description = "Covers and names for games that have none, from XboxUnity's covers on archive.org, then a cover pack on GitHub", version = lumen.version, author = "Lumen" })
 
 lumen.menu("Fetch covers", function()
-	page = lumen.page({ title = "Covers", items = { running and "Fetching..." or "Starting..." } })
+	page = lumen.page({ title = "Fetch covers", items = { running and "Fetching..." or "Starting..." } })
 	if not running then
 		lumen.spawn(run, false)
 	end

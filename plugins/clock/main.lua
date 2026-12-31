@@ -22,7 +22,7 @@ local chunk = assert(loadfile(lumen.join(PLUGIN.dir, "zones.lua")))
 local zones = chunk()
 
 local settings = lumen.settings({
-	{ key = "at_start", label = "Set the clock when Lumen starts", default = true },
+	{ key = "at_start", label = "Set it when Lumen starts", default = true },
 	{ key = "server", label = "Time server", default = "", max = 80 },
 })
 
@@ -270,7 +270,7 @@ local function choose_zone()
 	local items = {}
 	for i, zone in ipairs(zones) do
 		items[i] = {
-			label = zone.label, detail = (zone == now and "now \u{B7} " or "") .. offset_text(zone.offset),
+			label = zone.label, detail = (zone == now and "in use \u{B7} " or "") .. offset_text(zone.offset),
 			action = function(_, list)
 				local zone_now = lumen.clock().zone
 				-- Summer time turned off stays off, in a zone that has it.
@@ -326,7 +326,7 @@ local function items()
 	-- The Xbox 360's can only be read so far; its own dashboard sets it.
 	list[2] = { label = "Time zone", detail = zone_text, action = clock.can_set_zone and choose_zone or nil }
 	if clock.can_set_zone and zone and zone.summer_on ~= nil then
-		local detail = zone.summer_on and (clock.offset ~= zone.offset and "On, and it's summer time now" or "On") or "Off"
+		local detail = zone.summer_on and (clock.offset ~= zone.offset and "On \u{B7} it's summer time now" or "On") or "Off"
 		list[#list + 1] = { label = "Summer time", detail = detail, action = function()
 			set_zone(zone, not zone.summer_on)
 			show()
@@ -335,7 +335,7 @@ local function items()
 	list[#list + 1] = { label = "Set it from the internet", detail = last, action = function()
 		lumen.spawn(sync, true)
 	end }
-	list[#list + 1] = { label = "Set it when Lumen starts", detail = settings.at_start and "Yes" or "No", action = function()
+	list[#list + 1] = { label = "Set it when Lumen starts", detail = settings.at_start and "On" or "Off", action = function()
 		settings.at_start = not settings.at_start
 		show()
 	end }

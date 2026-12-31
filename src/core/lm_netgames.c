@@ -169,7 +169,7 @@ static void fill_netgame(lm_app *app, lm_page *page)
 	char text[LM_LABEL_BYTES];
 	lm_page_clear(page);
 	if (net == NULL) {
-		lm_page_add(page, "It's no longer on the network", "", LM_ACT_NONE, 0);
+		snprintf(page->empty, sizeof page->empty, "It's no longer on the network. B goes back.");
 		return;
 	}
 	lm_size_text(net->game.size, text, sizeof text);
@@ -309,7 +309,7 @@ static void fill_download(lm_app *app, lm_page *page)
 			else
 				snprintf(text, sizeof text, "%u s", (unsigned)seconds);
 		} else {
-			snprintf(text, sizeof text, "-");
+			snprintf(text, sizeof text, "not known yet");
 		}
 		lm_page_add(page, "Time left", text, LM_ACT_NONE, 0);
 		snprintf(text, sizeof text, "%u", (unsigned)d->seeders);
@@ -524,6 +524,27 @@ void lm_netgames_poll(lm_app *app)
 	}
 }
 
+/* The answer to whether to stop the download; arg is the Download page's id. */
+static void stop_answered(lm_app *app, int answer, int arg)
+{
+	/* It may have finished meanwhile. */
+	if (answer != 2 || !app->download.active)
+		return;
+	lm_gameshare_cancel(app->gameshare);
+	lm_app_notify(app, "Download stopped");
+	if (!app->queue_count)
+		lm_app_close_page(app, arg);
+}
+
+static void ask_stop(lm_app *app, int page_id)
+{
+	char title[LM_LABEL_BYTES], text[LM_LABEL_BYTES + 64];
+	snprintf(title, sizeof title, "Stop downloading %s?", app->download.title[0] ? app->download.title : "this game");
+	snprintf(text, sizeof text, "What's here so far is deleted: %s.", app->download_progress);
+	static const char *const buttons[] = { "Keep downloading", "Stop" };
+	lm_dialog_ask(app, title, text, buttons, 2, 0, stop_answered, page_id);
+}
+
 int lm_netgames_activate(lm_app *app, lm_page *page, const lm_item *item)
 {
 	switch (item->action) {
@@ -564,10 +585,7 @@ int lm_netgames_activate(lm_app *app, lm_page *page, const lm_item *item)
 		return 1;
 	}
 	case LM_ACT_DOWNLOAD_STOP:
-		lm_gameshare_cancel(app->gameshare);
-		lm_app_notify(app, "Download stopped");
-		if (!app->queue_count)
-			lm_app_close_page(app, page->id);
+		ask_stop(app, page->id);
 		return 1;
 	case LM_ACT_DOWNLOAD_UNQUEUE: {
 		if (item->arg < 0 || (size_t)item->arg >= app->queue_count)

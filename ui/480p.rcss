@@ -119,6 +119,16 @@ body {
 	display: none;
 }
 
+#status {
+	margin-left: 10px;
+}
+
+.kind-icon {
+	width: 20px;
+	height: 20px;
+	margin: 8px 9px 0 0;
+}
+
 #toasts {
 	right: 40px;
 	bottom: 60px;
@@ -173,6 +183,25 @@ body {
 	padding: 0 12px;
 	font-size: 16px;
 	line-height: 34px;
+}
+
+#dialog.menu #dialog-box {
+	width: 340px;
+	padding: 14px 14px;
+}
+
+#dialog.menu #dialog-title {
+	margin: 0 10px;
+}
+
+#dialog.menu #dialog-buttons {
+	margin-top: 8px;
+}
+
+#dialog.menu .dialog-button {
+	height: 31px;
+	padding: 0 10px;
+	line-height: 31px;
 }
 
 /* The photo viewer's words. */

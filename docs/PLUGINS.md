@@ -337,6 +337,7 @@ folder), `hdd:\`, `usb0:\` to `usb2:\`, `dvd:\`. `require` finds modules in `lib
 | Method | |
 | --- | --- |
 | `page:set_items(items)` | replaces the items, keeping the selection where it can |
+| `page:set_empty(text)` | changes the text shown when there are no items |
 | `page:set_title(title)` | |
 | `page:set_image(path)` | the page's picture, shown when the selected item has none; nil for none |
 | `page:selected()` | the selected item and its index |
@@ -373,11 +374,13 @@ fit on the screen scroll with up and down, the title and the buttons staying whe
 | `dialog:is_open()`, `dialog:answer()` | whether it's still open, and the answer so far, for a task that's busy meanwhile |
 | `dialog:close()` | closes it without an answer |
 
+docs/HIG.md says how to word a dialog, and the order of its buttons.
+
 It goes by itself when the task that opened it ends, so a plugin that fails doesn't leave the player stuck behind it.
 
 ```lua
 lumen.spawn(function()
-	local dialog = lumen.dialog({ title = "Delete the list?", text = "It can't be brought back.", buttons = { "Keep", "Delete" } })
+	local dialog = lumen.dialog({ title = "Delete the list?", text = "It can't be brought back.", buttons = { "Cancel", "Delete" } })
 	if dialog and dialog:wait() == 2 then
 		lumen.store.remove("list")
 	end

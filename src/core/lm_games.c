@@ -181,14 +181,16 @@ static void fill_game(lm_app *app, lm_page *page)
 	const size_t selected = page->selected;
 	lm_page_clear(page);
 	if (game == NULL) {
-		lm_page_add(page, "It's no longer in the games", "", LM_ACT_NONE, 0);
+		snprintf(page->empty, sizeof page->empty, "It's no longer among the games. B goes back.");
+		lm_page_clamp(page);
+		lm_page_changed(page);
 		return;
 	}
 	const int cd = strcmp(game->path, LM_MUSIC_CD_PATH) == 0;
 	const int disc = game->kind == LM_GAME_DISC || cd;
 	lm_page_add(page, cd ? "Play" : "Start", "", LM_ACT_LAUNCH, (int)(game - app->library.games));
 	if (!disc)
-		lm_page_add(page, "Favorite", game->favorite ? "yes: A takes it off" : "no: A makes it one", LM_ACT_GAME_FAVORITE,
+		lm_page_add(page, "Favorite", game->favorite ? "Yes" : "No", LM_ACT_GAME_FAVORITE,
 			0);
 	if (!cd && game->dir[0])
 		lm_page_add(page, "Open its folder", game->dir, LM_ACT_GAME_FOLDER, 0);

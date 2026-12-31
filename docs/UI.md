@@ -81,7 +81,7 @@ s on a thread of its own; it can't be a favorite. On a PC, `$LUMEN_DISC` names a
 
 A Game Share download comes next in every view while it runs (docs/GAMESHARE.md): its row shows how far it's got, and
 as covers its card has a bar and its percentage, its caption "Downloading · 42% · 3.0 GB of 7.0 GB · 2 of N". A on it
-opens the Download page: its progress, speed, time left and consoles sending, and Stop download. The header shows it
+opens the Download page: its progress, speed, time left and consoles sending, and Stop download, which asks first. The header shows it
 too, on every page, beside the clock. When it's done, the row is the game.
 
 ## Controls elsewhere
@@ -94,7 +94,10 @@ too, on every page, beside the clock. When it's done, the row is the game.
 | A | choose |
 | B | back |
 | X | adding folders and in Files: mark; in the text editor: save |
-| Y | in Files: the actions; in the text editor: a line's actions |
+| Y | in Files: a menu for what's selected or marked; in the text editor: one for the line |
+| Start | in Files: a menu for the folder |
+
+docs/HIG.md has the rules they follow, and pages, dialogs and words with them.
 
 ## System
 
@@ -106,28 +109,50 @@ units: a GB is 1024 MB.
 ## Files
 
 Files, in the Menu, is a file manager (src/core/lm_files.c). It starts at the drives (`hdd:\` and the rest; `/`
-and Lumen's folder on a PC) and lists a folder's folders, then its files with their sizes.
+and Lumen's folder on a PC), each with its free space, and lists a folder's folders, then its files, with their sizes and
+an icon for what each is. The header has the folder's path, a long one without its middle, and the footer how many
+items there are, or are marked or waiting to be pasted, and the drive's free space.
 
 | Button | |
 | --- | --- |
-| A | opens a folder; on a file, its actions |
-| Y | the actions for what's selected, or for every marked entry |
-| X | marks or unmarks an entry |
+| A | opens what's selected: a folder, a picture in the viewer, a text file in the editor; on any other file, Y's menu |
 | B | up a folder, the one left selected; at the drives, closes Files |
+| X | marks or unmarks an entry; marks stay while you go from folder to folder |
+| Y | a menu for every marked entry, or for what's selected when none is |
+| Start | a menu for the folder |
 
-The actions are Open (a folder), Open as text (a file of 256 KB at most with no zero bytes), Start it (a `.xex`), Copy,
-Move, Rename and Delete. Copy and Move put what they're given on a clipboard: open another folder and choose "Paste
-here" at the top of its list. A name taken there gets " (2)", and a folder can't go inside itself. Copying, moving
-and deleting run on a thread of their own (src/core/lm_fileops.c) behind a page showing the files and bytes done, B
-cancelling; a move within a drive is a rename, done at once. Delete asks first, with "Keep it" selected. Rename and
-"New folder" ask for the name with the on-screen keyboard; names follow FATX's rules: 42 characters at most, none of
-`\ / : * ? " < > |`.
+Y's menu has Open, View, Edit as text (a file of 256 KB at most with no zero bytes) or Start it (a `.xex`, or on the
+original Xbox a `.xbe`), whichever fits, then Copy, Move, Rename, Delete and Details: where it is, when it changed, and its
+size, a folder's added up as you watch.
+
+Start's has New folder, Mark all, Unmark all and Sort by (name, size or date), and, once something's been copied or cut,
+"Copy (or Move) ... here" first. What's to be pasted stays until it is, though Files is closed; "Don't copy after all"
+forgets it.
+
+When names are taken in the folder pasted into, a dialog asks once for all of them:
+
+| | |
+| --- | --- |
+| Keep both | the new one gets a number, "name (2)"; selected first |
+| Replace | a file takes the other's place, and a folder is merged into the one there: files of the same name are replaced, the rest stay |
+| Skip | those are left where they are, and the others copied |
+
+A file being replaced stays as it was until the new one is whole (it's written as `~lumen-copy.part` beside it), so one
+cancelled or failed loses nothing. A folder is never replaced by a file, nor a file by a folder, nor a folder by one
+inside it. Something copied into its own folder is always numbered. A copy that won't fit on the drive says so before it
+starts, unless it replaces something.
+
+Copying, moving and deleting run on a thread of their own (src/core/lm_fileops.c), one at a time. One that takes over 0.4 s
+has a dialog with how far it is, its speed and the time left; Hide, or B, puts it away and it carries on, Files being closed
+too, and Start's Show progress brings it back. Meanwhile Lumen won't start a game or exit. A move within a drive is a
+rename, done at once. Delete asks first, with Cancel selected. Rename and New folder ask for the name with the on-screen
+keyboard; names follow FATX's rules: 42 characters at most, none of `\ / : * ? " < > |`.
 
 ### The text editor
 
-Open as text shows a file as its lines (src/core/lm_editor.c). A edits the selected line with the on-screen keyboard,
-Y offers inserting a line above or below it or deleting it, X saves, and B closes, asking first when there are
-unsaved changes (the title has a `*`): save, close without saving, or keep editing. The file's line endings, LF or
+A on a text file shows it as its lines (src/core/lm_editor.c). A edits the selected line with the on-screen keyboard,
+Y has a menu for inserting a line above or below it or deleting it, X saves, and B closes, asking first when there are
+unsaved changes (the title has a `*`): Save, Don't save or Keep editing. The file's line endings, LF or
 CRLF, and whether it ends in one, are kept. Lines over 1000 bytes are shown but can't be edited.
 
 On a PC, `lumen_sdl` takes the text from the PC's keyboard, shown in the window's title (Enter gives it, Escape
@@ -135,7 +160,8 @@ cancels), and `lumen_host` from `type:<text>` and `type-cancel` steps.
 
 ## The Menu
 
-Start on the games opens the Menu, an area a row, then Exit to the Xbox dashboard (src/core/lm_settings.c):
+Start on the games opens the Menu, an area a row, then Exit to the Xbox dashboard, or on the original Xbox, where
+Lumen is the dashboard, Restart the console (src/core/lm_settings.c):
 
 | Row | |
 | --- | --- |
@@ -155,7 +181,7 @@ Each setting is on one page, Games, Game Share or Settings. A on one moves it on
 | --- | --- | --- |
 | Games show as | `games_view = list` or `covers` | the main screen as a list or as covers |
 | Clock | `clock = 24h` or `12h` | "21:05", or "9:05 PM" |
-| Main screen shows | `main_screen = favorites`, `all`, `god`, `arcade`, `xbox` or `folder` | what the main screen starts on, and goes back to when it's changed: the favorites (every game while there are none), every game, or every game of one kind on this console (Games on Demand, Arcade, Original Xbox or Folder games; On the network is only ever reached with LB and RB); a kind the library hasn't shows every game. LB and RB still change it until the next start |
+| Main screen shows | `main_screen = favorites`, `all`, `god`, `arcade`, `xbox` or `folder` | what the main screen starts on, and goes back to when it's changed: the favorites (every game while there are none), every game, or every game of one kind on this console (Games on Demand, Arcade, Original Xbox or Folder games; On the network is only ever reached with LB and RB); a kind the library hasn't shows every game. The original Xbox has only the first two. LB and RB still change it until the next start |
 | Scan for games at start | `scan_at_start = no` or `yes` | scan again at each start, in the background, the games showing from `lumen.db` meanwhile, rather than only when the game folders change |
 
 Theme, on Settings, chooses a layout from `themes/`, and Color scheme the colours over it: presets, and a picker for
@@ -166,8 +192,8 @@ and the setting's default used.
 
 Menu > Games > Game folders lists the folders the games are looked for in, each with how many games it has, and
 "Add folders...", a browser of the drives (`hdd:\`, `usb0:\` and the rest; `/` and Lumen's folder on a PC) that shows
-only folders. A opens a folder and B goes up. "Add this folder" adds the one open; X marks folders, here or anywhere
-else, and "Add N marked folders" adds them all. A on a listed folder asks whether to stop scanning it. Each change is
+only folders. A opens a folder and B goes up. X marks folders, here or anywhere else, and Start's menu adds those marked, or
+the folder open. A on a listed folder has a menu: Open it in Files, or Stop looking in it, which deletes nothing. Each change is
 saved to `lumen.ini`, its other lines left as they were, and the games are scanned again (src/core/lm_folders.c).
 With every folder removed, `lumen.ini` has `scan =`, so the defaults don't come back.
 

@@ -21,7 +21,8 @@
 	padding: 0 14px;
 }
 
-.swatch {
+.swatch,
+.kind-icon {
 	margin-top: 9px;
 }
 
@@ -50,4 +51,9 @@
 
 #hints {
 	padding: 4px 14px;
+}
+
+#status {
+	margin-right: 20px;
+	padding: 4px 0;
 }

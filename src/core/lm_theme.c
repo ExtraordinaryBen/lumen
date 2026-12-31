@@ -406,7 +406,7 @@ static void save(lm_app *app)
 	if (saved)
 		lm_log("config: color: %u colour%s changed (%s)", (unsigned)count, count == 1 ? "" : "s", lm_theme_preset_name(theme));
 	else
-		lm_app_notify(app, "Couldn't save lumen.ini");
+		lm_app_notify(app, LM_NOT_SAVED);
 }
 
 /* A colour changed, or back to its default when it's the default's. The scrollbar follows the accent while it's the
@@ -447,11 +447,11 @@ static void fill_layouts(lm_app *app, lm_page *page)
 {
 	const lm_theme *theme = &app->theme;
 	lm_page_clear(page);
-	lm_page_add(page, "Lumen", theme->layout[0] ? "" : "In use", LM_ACT_LAYOUT, -1);
+	lm_page_add(page, "Lumen", theme->layout[0] ? "" : "in use", LM_ACT_LAYOUT, -1);
 	for (int i = 0; i < theme->found_count; i++) {
 		char label[LM_THEME_NAME];
 		layout_label(theme->found[i], label, sizeof label);
-		lm_page_add(page, label, strcmp(theme->found[i], theme->layout) == 0 ? "In use" : "", LM_ACT_LAYOUT, i);
+		lm_page_add(page, label, strcmp(theme->found[i], theme->layout) == 0 ? "in use" : "", LM_ACT_LAYOUT, i);
 	}
 	if (page->selected >= page->count)
 		page->selected = 0;
@@ -478,7 +478,7 @@ static void fill_presets(lm_app *app, lm_page *page)
 	for (int p = 0; p < PRESET_COUNT; p++) {
 		uint32_t colors[LM_THEME_COLORS];
 		derive(&app->theme, p, colors);
-		add_color(page, PRESETS[p].name, preset_in_use(&app->theme, p) ? "In use" : "", LM_ACT_THEME_PRESET, p,
+		add_color(page, PRESETS[p].name, preset_in_use(&app->theme, p) ? "in use" : "", LM_ACT_THEME_PRESET, p,
 			colors[C_ACCENT]);
 	}
 	if (page->selected >= page->count)
@@ -614,7 +614,7 @@ static void apply_layout(lm_app *app, int index)
 	if (save_layout(app) == 0)
 		lm_log("config: theme = %s", theme->layout);
 	else
-		snprintf(message, sizeof message, "Couldn't save lumen.ini");
+		snprintf(message, sizeof message, LM_NOT_SAVED);
 	refresh(app);
 	lm_app_notify(app, message);
 }

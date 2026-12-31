@@ -109,8 +109,9 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
      counts in decimal GB, Lumen in binary, so Lumen's figures look about 7% smaller). Temperatures say "not
      available" for now.
    - Files: open `hdd:\`, then Lumen's folder. Open `lumen.ini` as text, edit a line with the on-screen keyboard
-     (it should open with the line in it), and save with X. Make a folder with "New folder", copy a game's folder
-     into it (Y, Copy, open the new folder, Paste here) and watch the progress page, then delete the copy. Send the
+     (it should open with the line in it), and save with X. Make a folder (Start, New folder), copy a game's folder
+     into it (Y, Copy, open the new folder, Start, Copy ... here), hide its progress and bring it back (Start, Show
+     progress), then delete the copy. Send the
      log's `files:` and `editor:` lines, and say how fast the copy went.
    - Settings: change each setting once. The clock at the top right turns to "9:05 PM" style; the log has
      `config: <key> = <value>` for each; on the next start the games show as you set it.

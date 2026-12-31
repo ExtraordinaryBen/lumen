@@ -129,7 +129,8 @@ local function refresh()
 		{ label = running and "Running..." or (#results > 0 and "Run the checks again" or "Run the checks"), action = function() if not running then lumen.spawn(run_all) end end },
 	}
 	for _, result in ipairs(results) do
-		items[#items + 1] = { label = (result.ok and "PASS  " or "FAIL  ") .. result.name, detail = result.detail }
+		items[#items + 1] = { label = result.name, detail = (result.ok and "passed" or "failed") ..
+			(result.detail and result.detail ~= "" and " \u{B7} " .. result.detail or "") }
 	end
 	page:set_items(items)
 end

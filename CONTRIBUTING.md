@@ -22,6 +22,7 @@ pull request; if you ran it on a console, say which.
 
 - Read the code beside yours and match it: naming, comments, tabs.
 - The core is C (`src/core/`), the UI C++ (`src/ui/`). Keep console-only code in `src/xbox/`.
+- Anything on screen follows docs/HIG.md: what the buttons do, when to ask, how to word it.
 - Docs live in `docs/` and are part of the change. Update the one for what you touched.
 - Don't store the same data in two places.
 

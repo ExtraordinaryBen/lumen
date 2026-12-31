@@ -15,7 +15,7 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
    - **Games on the network**: the games other consoles share that this one hasn't got, with their sizes and how many
      consoles have each. Choose one, then **Download to this console**.
    - The download's page shows how far it's got, its speed, the time left and how many consoles are sending.
-     **Stop download** stops it and deletes what had come. Backing out leaves it running.
+     **Stop download**, once you've said so, stops it and deletes what had come. Backing out leaves it running.
    - A game chosen while a download runs offers **Download next**: it waits its turn behind it, and starts by itself
      when the one before ends. The Download page lists those waiting after the download, in turn; A on one takes it
      out of the queue. Up to 32 wait.
@@ -24,7 +24,7 @@ one is going: nothing is shared or downloaded during play, so games run as fast 
    - When it's done, however it was started, the games are scanned again and a notification says so: the game is
      there at once when where it went is one of Menu > Games > Game folders; if not, the notification says which to add.
      A download that fails says why.
-   - **Consoles on the network**, **My shared games**, and **Rescan my shared games** for games put in the game
+   - **Consoles on the network**, **My shared games**, and **Scan my shared games** for games put in the game
      folders by hand.
 
 3. Or browse them on the main screen: **On the network**, a category of the games after every kind (LB and RB) while

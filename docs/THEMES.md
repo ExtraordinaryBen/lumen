@@ -112,7 +112,7 @@ nothing else.
 | `--background-end` | `#0e1420` | the screen's bottom: the background fades into it from the top, so set apart from `--background` it makes a gradient; the same colour for none (Settings > Color scheme, "Background, bottom") |
 | `--text` | `#dfe6ee` | text, the clock, the page you're on in the path |
 | `--text-dim` | `#8a97a8` | the path's other pages, rows' details, an empty page's text |
-| `--text-soft` | `#a9b6c6` | the footer's hints, "6 of 16" under the covers |
+| `--text-soft` | `#a9b6c6` | the footer's hints and status, "6 of 16" under the covers |
 | `--text-faint` | `#6f7d8f` | the version |
 | `--accent` | `#4fc3b0` | the selected row and cover, the edge of a card without a cover and of a notification, and the logo |
 | `--accent-soft` | `#4fc3b0a0` | the scrollbar; a see-through `--accent`, kept apart as RCSS can't add alpha to a variable |
@@ -308,12 +308,15 @@ page must have", lists them. The code also sets these classes, which the stylesh
 | `far3` to `far6` | `.cell.far` | that many places from it, to stack covers that overlap |
 | `before` | `.cell` | a cover to the left of the selected one |
 | `disc` | `.row`, `.cell` | the game in the disc drive |
+| `status` | `#footer` | the page has a status: `#status` shows in `#version`'s place |
+| `menu`, `wordless` | `#dialog` | a menu, its `.dialog-button`s one under another; a dialog without words |
 | `covers`, `player`, `empty` | `#content` | the games as covers; Now Playing; a page without items |
 | `here` | a `span` in `#path` | the page you're on |
 | `button` with `a`, `b`, `x`, `y`, `bumper` or `start` | a `span` in `#hints` | a button's name; `bumper` for LB RB and the d-pad, `start` for Start and Back |
 | `first` | the first `.button` | so it has no space before it |
 | `blank`, `blank icon` | in a `.cover` | a game without a cover: its name, with its title's icon above when there's one |
 | `toast` | in `#toasts` | a notification |
+| `kind-icon` | a `span` at the start of a `.label` in Files, with a class for what the row is: `drive`, `folder`, `file`, `text`, `image`, `music`, `program`, `archive` or `mark` | white pictures, coloured by `image-color` |
 | `swatch` | a `span` at the start of a `.label` | a colour, the Color scheme page's; the code sets its `background-color` |
 | `download` | `.cell`, and the `.blank` card in it | Game Share's download on the games; the card holds `div.download-bar` with `div.download-fill#card-fill`, whose width the code sets, and `div.download-percent#card-percent` |
 | `active` | `#download` | a download runs: the header's bar and line show |

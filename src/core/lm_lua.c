@@ -418,6 +418,8 @@ static int c_page_set(lua_State *L)
 		return 0;
 	if (lua_isstring(L, 2))
 		snprintf(page->title, sizeof page->title, "%s", lua_tostring(L, 2));
+	if (lua_isstring(L, 4))
+		snprintf(page->empty, sizeof page->empty, "%s", lua_tostring(L, 4));
 	lm_page_changed(page);
 	if (lua_istable(L, 3)) {
 		set_rows(L, 3, page);
@@ -1514,8 +1516,9 @@ void lm_lua_close(struct lm_lua *lua)
 {
 	if (lua == NULL)
 		return;
-	/* The dialog is a plugin's: nothing would be left to answer. */
-	lm_dialog_close(lua->app, lua->app->dialog.id);
+	/* A plugin's dialog: nothing would be left to answer. */
+	if (lua->app->dialog.done == NULL)
+		lm_dialog_close(lua->app, lua->app->dialog.id);
 	if (lua->L)
 		lua_close(lua->L);
 	free(lua->answer);

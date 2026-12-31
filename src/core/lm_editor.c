@@ -1,5 +1,6 @@
 #include "lm_editor.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,7 +8,7 @@
 #include "lm_files.h"
 #include "lm_platform.h"
 
-/* What a line's actions page offers, as its items' args. */
+/* What a line's menu offers, in its order. */
 typedef enum lm_edit_action {
 	EDIT_INSERT_ABOVE,
 	EDIT_INSERT_BELOW,
@@ -24,7 +25,7 @@ typedef struct lm_editor {
 	int crlf;
 	int final_newline;
 	int modified;
-	/* The line a line's actions page is for. */
+	/* The line its menu is for. */
 	size_t line;
 } lm_editor;
 
@@ -163,6 +164,14 @@ void lm_editor_open(lm_app *app, const char *path)
 	lm_log("editor: %s, %u lines", path, (unsigned)e->count);
 }
 
+/* Told with the system's reason, while errno still has it. */
+static void cant_save(lm_app *app)
+{
+	char text[LM_LABEL_BYTES];
+	snprintf(text, sizeof text, "Can't save %s: %s", name_of(app->editor->path), strerror(errno));
+	lm_app_notify(app, text);
+}
+
 /* Written beside the file, then renamed over it; 0 on success. */
 static int save(lm_app *app)
 {
@@ -171,7 +180,7 @@ static int save(lm_app *app)
 	snprintf(temp, sizeof temp, "%s.new", e->path);
 	FILE *out = fopen(temp, "wb");
 	if (out == NULL) {
-		lm_app_notify(app, "Can't write it here");
+		cant_save(app);
 		return -1;
 	}
 	const char *eol = e->crlf ? "\r\n" : "\n";
@@ -181,14 +190,14 @@ static int save(lm_app *app)
 			fputs(eol, out);
 	}
 	if (fclose(out) != 0) {
+		cant_save(app);
 		remove(temp);
-		lm_app_notify(app, "Couldn't save it");
 		return -1;
 	}
 	/* FATX won't rename over a file. */
 	remove(e->path);
 	if (rename(temp, e->path) != 0) {
-		lm_app_notify(app, "Couldn't save it");
+		cant_save(app);
 		return -1;
 	}
 	e->modified = 0;
@@ -237,6 +246,7 @@ static void new_line_typed(lm_app *app, const char *text, int arg, const char *p
 
 int lm_editor_activate(lm_app *app, lm_page *page, const lm_item *item)
 {
+	(void)page;
 	lm_editor *e = app->editor;
 	switch (item->action) {
 	case LM_ACT_EDIT_LINE: {
@@ -251,38 +261,27 @@ int lm_editor_activate(lm_app *app, lm_page *page, const lm_item *item)
 		lm_app_ask_text(app, title, e->lines[item->arg], LM_EDITOR_LINE_BYTES + 1, line_typed, item->arg, NULL);
 		return 1;
 	}
-	case LM_ACT_EDIT_DO: {
-		lm_app_close_page(app, page->id);
-		if (e == NULL)
-			return 1;
-		if (item->arg == EDIT_DELETE) {
-			delete_line(e, e->line);
-			e->modified = 1;
-			lm_page *editor = editor_page(app);
-			if (editor)
-				fill_editor(e, editor);
-		} else {
-			const size_t at = item->arg == EDIT_INSERT_ABOVE ? e->line : (e->count ? e->line + 1 : 0);
-			lm_app_ask_text(app, "New line", "", LM_EDITOR_LINE_BYTES + 1, new_line_typed, (int)at, NULL);
-		}
-		return 1;
-	}
-	case LM_ACT_EDIT_SAVE_CLOSE:
-		lm_app_close_page(app, page->id);
-		if (e && save(app) == 0) {
-			lm_app_close_page(app, e->page_id);
-			editor_free(app);
-		}
-		return 1;
-	case LM_ACT_EDIT_DISCARD:
-		lm_app_close_page(app, page->id);
-		if (e) {
-			lm_app_close_page(app, e->page_id);
-			editor_free(app);
-		}
-		return 1;
 	default:
 		return 0;
+	}
+}
+
+/* A line's action chosen from its menu: arg more than its place, for a menu with fewer. */
+static void line_action(lm_app *app, int answer, int arg)
+{
+	lm_editor *e = app->editor;
+	if (e == NULL || answer == 0)
+		return;
+	const int action = answer - 1 + arg;
+	if (action == EDIT_DELETE) {
+		delete_line(e, e->line);
+		e->modified = 1;
+		lm_page *editor = editor_page(app);
+		if (editor)
+			fill_editor(e, editor);
+	} else {
+		const size_t at = action == EDIT_INSERT_ABOVE ? e->line : (e->count ? e->line + 1 : 0);
+		lm_app_ask_text(app, "New line", "", LM_EDITOR_LINE_BYTES + 1, new_line_typed, (int)at, NULL);
 	}
 }
 
@@ -301,19 +300,29 @@ int lm_editor_line_actions(lm_app *app, lm_page *page)
 	if (page->kind != LM_PAGE_EDITOR || e == NULL)
 		return 0;
 	e->line = page->count ? page->selected : 0;
-	char title[LM_TITLE_BYTES];
-	snprintf(title, sizeof title, e->count ? "Line %u" : "Empty file", (unsigned)(e->line + 1));
-	lm_page *menu = lm_app_push_page(app, title, 0);
-	if (menu == NULL)
+	if (e->count == 0) {
+		static const char *const add[] = { "Add a line" };
+		lm_dialog_menu(app, "Empty file", add, 1, 0, line_action, EDIT_INSERT_BELOW);
 		return 1;
-	if (e->count) {
-		lm_page_add(menu, "Insert a line above", "", LM_ACT_EDIT_DO, EDIT_INSERT_ABOVE);
-		lm_page_add(menu, "Insert a line below", "", LM_ACT_EDIT_DO, EDIT_INSERT_BELOW);
-		lm_page_add(menu, "Delete this line", "", LM_ACT_EDIT_DO, EDIT_DELETE);
-	} else {
-		lm_page_add(menu, "Add a line", "", LM_ACT_EDIT_DO, EDIT_INSERT_BELOW);
 	}
+	char title[LM_TITLE_BYTES];
+	snprintf(title, sizeof title, "Line %u", (unsigned)(e->line + 1));
+	static const char *const options[] = { [EDIT_INSERT_ABOVE] = "Insert a line above",
+		[EDIT_INSERT_BELOW] = "Insert a line below", [EDIT_DELETE] = "Delete this line" };
+	lm_dialog_menu(app, title, options, 3, 0, line_action, 0);
 	return 1;
+}
+
+/* The answer to "Save the changes?". */
+static void closing(lm_app *app, int answer, int arg)
+{
+	(void)arg;
+	enum { DONT_SAVE = 2, SAVE = 3 };
+	lm_editor *e = app->editor;
+	if (e == NULL || (answer != DONT_SAVE && answer != SAVE) || (answer == SAVE && save(app) != 0))
+		return;
+	lm_app_close_page(app, e->page_id);
+	editor_free(app);
 }
 
 int lm_editor_back(lm_app *app, lm_page *page)
@@ -326,14 +335,10 @@ int lm_editor_back(lm_app *app, lm_page *page)
 		editor_free(app);
 		return 1;
 	}
-	char label[LM_LABEL_BYTES];
-	snprintf(label, sizeof label, "Save %s", name_of(e->path));
-	lm_page *ask = lm_app_push_page(app, "Unsaved changes", 0);
-	if (ask == NULL)
-		return 1;
-	lm_page_add(ask, label, "", LM_ACT_EDIT_SAVE_CLOSE, 0);
-	lm_page_add(ask, "Close without saving", "", LM_ACT_EDIT_DISCARD, 0);
-	lm_page_add(ask, "Keep editing", "", LM_ACT_CLOSE, 0);
+	char title[LM_LABEL_BYTES];
+	snprintf(title, sizeof title, "Save the changes to %s?", name_of(e->path));
+	static const char *const buttons[] = { "Keep editing", "Don't save", "Save" };
+	lm_dialog_ask(app, title, "Without saving, they're lost.", buttons, 3, 2, closing, 0);
 	return 1;
 }
 

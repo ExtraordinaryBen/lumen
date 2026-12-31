@@ -52,6 +52,7 @@ lm_item *lm_page_add(lm_page *page, const char *label, const char *detail, lm_ac
 	item->arg = arg;
 	item->swatch = 0;
 	item->has_swatch = 0;
+	item->icon = LM_ICON_NONE;
 	item->image = 0;
 	page->version++;
 	return item;
@@ -351,6 +352,10 @@ static void handle(lm_app *app, uint32_t pressed)
 	}
 	else if ((pressed & LM_IN_START) && app->depth == 1)
 		lm_settings_open(app);
+	else if (pressed & LM_IN_START) {
+		if (!lm_folders_menu(app, page))
+			lm_files_menu(app, page);
+	}
 	else if ((pressed & LM_IN_BACK) && app->depth == 1)
 		lm_music_open(app);
 	else if ((pressed & LM_IN_X) && page->kind == LM_PAGE_BROWSE)
@@ -487,6 +492,12 @@ int lm_app_launch(lm_app *app, const char *path, char *error, size_t error_bytes
 		lm_log("launch: %s, once the Guide closes", path);
 		return 0;
 	}
+	/* Ending Lumen would leave a copy half done. */
+	if (lm_files_busy(app)) {
+		snprintf(error, error_bytes, "files are being copied, moved or deleted. Wait for that, or cancel it in Files");
+		lm_log("launch: %s refused, as Files is busy", path);
+		return -1;
+	}
 	if (lm_gameshare_busy(app->gameshare) &&
 		(strcmp(app->confirm_launch, path) != 0 || app->now_ms >= app->confirm_until_ms)) {
 		snprintf(app->confirm_launch, sizeof app->confirm_launch, "%s", path);
@@ -536,6 +547,10 @@ void lm_app_exit(lm_app *app)
 		lm_log("exit: once the Guide closes");
 		return;
 	}
+	if (lm_files_busy(app)) {
+		lm_app_notify(app, "Files are being copied, moved or deleted. Wait for that, or cancel it in Files");
+		return;
+	}
 	lm_log("exit: to the Xbox dashboard");
 	lm_app_gameshare_stop(app);
 	lm_app_ftp_stop(app);
@@ -550,6 +565,10 @@ int lm_app_power(lm_app *app, int restart, char *error, size_t error_bytes)
 	}
 	if (lm_ftp_busy(app->ftp)) {
 		snprintf(error, error_bytes, "a file is being copied over FTP");
+		return -1;
+	}
+	if (lm_files_busy(app)) {
+		snprintf(error, error_bytes, "files are being copied, moved or deleted");
 		return -1;
 	}
 	lm_log("power: %s", restart ? "starting the console again" : "turning the console off");

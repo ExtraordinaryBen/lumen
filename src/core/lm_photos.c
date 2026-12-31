@@ -303,7 +303,7 @@ static void cycle_interval(lm_app *app)
 	snprintf(text, sizeof text, "%d", next);
 	const char *value = text;
 	if (lm_config_write(app->base, "photo_interval", &value, 1, "The slideshow's seconds a picture: 3, 5, 10 or 30.") != 0)
-		lm_app_notify(app, "Couldn't save lumen.ini");
+		lm_app_notify(app, LM_NOT_SAVED);
 	snprintf(text, sizeof text, "Slideshow: %d s a picture", next);
 	lm_app_notify(app, text);
 	lm_log("photos: %s", text);

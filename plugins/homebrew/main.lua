@@ -334,9 +334,9 @@ local function show()
 		local receipt = receipt_of(app)
 		local detail = app.category_name .. " \u{B7} " .. format.size(app.package.size)
 		if has_update(app, receipt) then
-			detail = "Update to " .. app.version
+			detail = "update to " .. app.version
 		elseif receipt then
-			detail = "Installed"
+			detail = "installed"
 		elseif app.own then
 			detail = detail .. " \u{B7} Lumen's list"
 		end
@@ -610,9 +610,10 @@ local function app_dialog(app)
 	if (update or not receipt) and is_text(app.changes) then
 		lines[#lines + 1] = "New: " .. app.changes
 	end
-	local buttons = not receipt and { "Install", "Close" } or update and { "Update", "Start", "Remove", "Close" } or
-		{ "Start", "Remove", "Close" }
-	local dialog = lumen.dialog({ title = app.name, text = table.concat(lines, "\n"), buttons = buttons,
+	-- What's likeliest is on the right, and selected (docs/HIG.md).
+	local buttons = not receipt and { "Close", "Install" } or update and { "Close", "Remove", "Start", "Update" } or
+		{ "Close", "Remove", "Start" }
+	local dialog = lumen.dialog({ title = app.name, text = table.concat(lines, "\n"), buttons = buttons, selected = #buttons,
 		image = has_shot(app) and exists(shot_path(app)) and shot_path(app) or nil })
 	if not dialog then
 		return
@@ -643,7 +644,7 @@ open_app = function(app)
 end
 
 lumen.menu("Get homebrew", function()
-	page = lumen.page({ title = "Homebrew", empty = "Fetching the catalogue..." })
+	page = lumen.page({ title = "Get homebrew", empty = "Fetching the catalogue..." })
 	local mine = page
 	lumen.spawn(function()
 		lumen.mkdir(work)
@@ -656,7 +657,7 @@ lumen.menu("Get homebrew", function()
 		end
 		local own = read_own()
 		if not list and not own then
-			page:set_items({ { label = "Can't get the catalogue", detail = "" }, { label = tostring(err), detail = "" } })
+			page:set_empty("Can't get the catalogue: " .. tostring(err))
 			return
 		end
 		if err then

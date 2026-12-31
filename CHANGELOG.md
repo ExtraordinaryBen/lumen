@@ -2,6 +2,23 @@
 
 What changed in each version, newest first. docs/ROADMAP.md has what's planned; the commit messages have the rest.
 
+## Unreleased
+- Files is a fuller file manager: icons, each drive's free space, a menu for what's selected (Y) and one for the folder
+  (Start), sorting by name, size or date, Mark all, and Details, which adds up a folder's size. A opens a text file at once.
+- Files: when a name is taken where something is pasted, Lumen asks whether to keep both, replace or skip. Replacing merges
+  folders, and a file being replaced stays until the new one is whole.
+- Files: a long copy shows its speed and the time left, and can be hidden to carry on while you do something else. A copy
+  that won't fit says so before it starts.
+- Questions are dialogs now, not pages: deleting, unsaved changes and removing a folder. Stopping a download asks first.
+- Add folders works as Files does: folders only, the path at the top, and Start to add the one open or those marked. A on
+  a game or music folder can open it in Files.
+- The footer shows A only where it does something, and long names with an icon end in "..." instead of being cut.
+- The original Xbox: Restart the console, which is what it does, instead of Exit to the Xbox dashboard, and Main screen
+  shows has only what that console can.
+- Wording is the same throughout: "in use", what couldn't be saved and why, and pages that say why they're empty.
+- Plugins: `page:set_empty(text)`.
+- docs/HIG.md: guidelines for Lumen's interface, for its own pages and plugins'.
+
 ## 0.5.4: the games as cases in 3D
 - Showcase shows the games as cases in 3D, with rounded edges, a sheen and the title on the spine, turning as you
   move along them. Other themes can have them too (docs/THEMES.md, "Cases in 3D").

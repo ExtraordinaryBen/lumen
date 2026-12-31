@@ -8,12 +8,18 @@
 #include <sys/stat.h>
 
 #include "lm_config.h"
+#include "lm_files.h"
 #include "lm_music.h"
 #include "lm_platform.h"
 
 /* The kinds of folders: the games' (lumen.ini's scan lines) and the music's (its music lines). An item's arg holds its
  * kind and an index as kind * KIND_STEP + index. */
 enum { KIND_GAMES, KIND_MUSIC, KIND_COUNT, KIND_STEP = 1000 };
+
+/* Added to that for the menu of a folder that isn't there. */
+enum { GONE = 1000000 };
+
+static const char BROWSE_TITLE[] = "Add folders";
 
 typedef struct folder_kind {
 	const char *title;
@@ -57,8 +63,8 @@ typedef struct lm_browse {
 
 static int same_path(const char *a, const char *b)
 {
-	/* FATX's names ignore case. */
-	return strcmp(lm_platform_name, "xbox360") == 0 ? strcasecmp(a, b) == 0 : strcmp(a, b) == 0;
+	/* FATX's names, on both consoles, ignore case. */
+	return strcmp(lm_platform_name, "host") != 0 ? strcasecmp(a, b) == 0 : strcmp(a, b) == 0;
 }
 
 static int by_name(const void *a, const void *b)
@@ -164,31 +170,49 @@ void lm_folders_open_music(lm_app *app)
 	open_kind(app, KIND_MUSIC);
 }
 
-static void ask_remove(lm_app *app, int arg)
+/* A folder's own name, for a menu's title, which a path is too long for; a drive's is the whole of it. */
+static const char *folder_name(const char *path)
 {
-	const int kind = arg / KIND_STEP, index = arg % KIND_STEP;
-	size_t *count, max;
-	char(*roots)[LM_PATH_BYTES] = roots_of(app, kind, &count, &max);
-	if (index < 0 || (size_t)index >= *count)
-		return;
-	lm_page *page = lm_app_push_page(app, "Remove folder", 0);
-	if (page == NULL)
-		return;
-	char label[LM_LABEL_BYTES];
-	snprintf(label, sizeof label, "Stop looking in %s", roots[index]);
-	lm_page_add(page, label, "", LM_ACT_FOLDER_REMOVE, arg);
-	lm_page_add(page, "Keep it", "", LM_ACT_CLOSE, 0);
-	page->selected = 1;
+	const char *last = strrchr(path, lm_sep);
+	return last && last[1] ? last + 1 : path;
 }
 
-static void remove_folder(lm_app *app, lm_page *page, int arg)
+/* A listed folder's menu; one that isn't there can only be left out. */
+static void folder_answered(lm_app *app, int answer, int arg);
+
+static void open_folder_menu(lm_app *app, int arg)
 {
 	const int kind = arg / KIND_STEP, index = arg % KIND_STEP;
 	size_t *count, max;
 	char(*roots)[LM_PATH_BYTES] = roots_of(app, kind, &count, &max);
-	lm_app_close_page(app, page->id);
 	if (index < 0 || (size_t)index >= *count)
 		return;
+	DIR *dir = opendir(roots[index]);
+	if (dir)
+		closedir(dir);
+	/* No question after it: nothing's deleted, and Add folders puts it back. */
+	static const char *const options[] = { "Open it in Files", "Stop looking in it" };
+	lm_dialog_menu(app, folder_name(roots[index]), dir ? options : options + 1, dir ? 2 : 1, 0, folder_answered, dir ? arg : arg + GONE);
+}
+
+static void folder_answered(lm_app *app, int answer, int arg)
+{
+	/* One that's gone has only the second option. */
+	if (arg >= GONE) {
+		arg -= GONE;
+		answer = answer ? 2 : 0;
+	}
+	if (answer == 0)
+		return;
+	const int kind = arg / KIND_STEP, index = arg % KIND_STEP;
+	size_t *count, max;
+	char(*roots)[LM_PATH_BYTES] = roots_of(app, kind, &count, &max);
+	if (index < 0 || (size_t)index >= *count)
+		return;
+	if (answer == 1) {
+		lm_files_open_at(app, roots[index]);
+		return;
+	}
 	char text[LM_LABEL_BYTES];
 	snprintf(text, sizeof text, "No longer looking in %s", roots[index]);
 	memmove(roots[index], roots[index + 1], (*count - (size_t)index - 1) * sizeof roots[0]);
@@ -282,25 +306,29 @@ static void fill_browse(lm_app *app, lm_page *page, const char *select)
 {
 	lm_browse *b = app->browse;
 	lm_page_clear(page);
-	char label[LM_LABEL_BYTES];
-	if (b->mark_count) {
-		snprintf(label, sizeof label, "Add %u marked folder%s", (unsigned)b->mark_count, b->mark_count == 1 ? "" : "s");
-		lm_page_add(page, label, "", LM_ACT_BROWSE_ADD_MARKED, 0);
-	}
-	if (b->path[0])
-		lm_page_add(page, "Add this folder", b->path, LM_ACT_BROWSE_ADD_HERE, 0);
-	/* The first folder, unless select names another. */
-	page->selected = b->entry_count ? page->count : 0;
+	page->at_drives = b->path[0] == '\0';
+	page->selected = 0;
 	for (size_t i = 0; i < b->entry_count; i++) {
 		char full[LM_PATH_BYTES];
 		entry_path(b, i, full, sizeof full);
-		lm_page_add(page, b->entries[i], is_marked(b, full, NULL) ? "marked" : "", LM_ACT_BROWSE_ENTER, (int)i);
+		const int marked = is_marked(b, full, NULL);
+		lm_item *item = lm_page_add(page, b->entries[i], marked ? "marked" : "", LM_ACT_BROWSE_ENTER, (int)i);
+		if (item)
+			item->icon = marked ? LM_ICON_MARK : b->path[0] ? LM_ICON_FOLDER : LM_ICON_DRIVE;
 		if (select && strcmp(b->entries[i], select) == 0)
 			page->selected = page->count - 1;
 	}
-	if (page->count && page->selected >= page->count)
-		page->selected = page->count - 1;
-	snprintf(page->empty, sizeof page->empty, "No folders here. B goes up.");
+	lm_page_clamp(page);
+	if (b->path[0])
+		lm_files_short_path(b->path, page->title, sizeof page->title);
+	else
+		snprintf(page->title, sizeof page->title, "%s", BROWSE_TITLE);
+	if (b->mark_count)
+		snprintf(page->status, sizeof page->status, "%u marked", (unsigned)b->mark_count);
+	else
+		page->status[0] = '\0';
+	snprintf(page->empty, sizeof page->empty, "No folders in this one. Start adds it, B goes up.");
+	lm_page_changed(page);
 }
 
 static void open_browse(lm_app *app, int kind)
@@ -310,7 +338,7 @@ static void open_browse(lm_app *app, int kind)
 	if (app->browse == NULL)
 		return;
 	app->browse->kind = kind >= 0 && kind < KIND_COUNT ? kind : KIND_GAMES;
-	lm_page *page = lm_app_push_page(app, "Add folders", 0);
+	lm_page *page = lm_app_push_page(app, BROWSE_TITLE, 0);
 	if (page == NULL) {
 		browse_free(app);
 		return;
@@ -370,7 +398,7 @@ static void browse_add(lm_app *app, lm_page *page, int marked)
 	browse_free(app);
 	char text[LM_LABEL_BYTES];
 	if (added == 0) {
-		lm_app_notify(app, "Those folders are looked in already");
+		lm_app_notify(app, "Lumen looks there already");
 		return;
 	}
 	snprintf(text, sizeof text, "Added %u folder%s", (unsigned)added, added == 1 ? "" : "s");
@@ -397,10 +425,62 @@ void lm_folders_mark(lm_app *app, lm_page *page)
 		b->marks = more;
 		snprintf(b->marks[b->mark_count++], LM_PATH_BYTES, "%s", full);
 	}
-	/* The same folder stays selected, though the "Add marked" item may come or go above it. */
 	char name[LM_PATH_BYTES];
 	snprintf(name, sizeof name, "%s", b->entries[index]);
 	fill_browse(app, page, name);
+}
+
+/* What Start's menu in the browser has, in its order. */
+enum { ADD_MARKED = 1, ADD_HERE = 2, UNMARK = 4 };
+
+/* arg: which of those were offered. */
+static void browse_answered(lm_app *app, int answer, int arg)
+{
+	lm_page *page = app->browse ? lm_app_find_page(app, app->browse->page_id) : NULL;
+	if (page == NULL || answer == 0)
+		return;
+	for (int option = ADD_MARKED; option <= UNMARK; option *= 2) {
+		if ((arg & option) == 0 || --answer > 0)
+			continue;
+		if (option != UNMARK) {
+			browse_add(app, page, option == ADD_MARKED);
+			return;
+		}
+		free(app->browse->marks);
+		app->browse->marks = NULL;
+		app->browse->mark_count = 0;
+		char name[LM_LABEL_BYTES] = "";
+		if (page->count)
+			snprintf(name, sizeof name, "%s", page->items[page->selected].label);
+		fill_browse(app, page, name);
+		return;
+	}
+}
+
+int lm_folders_menu(lm_app *app, lm_page *page)
+{
+	const lm_browse *b = app->browse;
+	if (page->kind != LM_PAGE_BROWSE || b == NULL)
+		return 0;
+	const char *options[3];
+	char marked[48];
+	int count = 0, offered = 0;
+	if (b->mark_count) {
+		snprintf(marked, sizeof marked, "Add %u marked folder%s", (unsigned)b->mark_count, b->mark_count == 1 ? "" : "s");
+		options[count++] = marked;
+		offered |= ADD_MARKED;
+	}
+	if (b->path[0]) {
+		options[count++] = "Add this folder";
+		offered |= ADD_HERE;
+	}
+	if (b->mark_count) {
+		options[count++] = "Unmark all";
+		offered |= UNMARK;
+	}
+	if (count)
+		lm_dialog_menu(app, b->path[0] ? folder_name(b->path) : page->title, options, count, 0, browse_answered, offered);
+	return 1;
 }
 
 int lm_folders_back(lm_app *app, lm_page *page)
@@ -434,25 +514,13 @@ int lm_folders_activate(lm_app *app, lm_page *page, const lm_item *item)
 		lm_folders_open(app);
 		return 1;
 	case LM_ACT_FOLDER:
-		ask_remove(app, item->arg);
-		return 1;
-	case LM_ACT_FOLDER_REMOVE:
-		remove_folder(app, page, item->arg);
+		open_folder_menu(app, item->arg);
 		return 1;
 	case LM_ACT_FOLDER_ADD:
 		open_browse(app, item->arg);
 		return 1;
 	case LM_ACT_BROWSE_ENTER:
 		browse_enter(app, page, item->arg);
-		return 1;
-	case LM_ACT_BROWSE_ADD_HERE:
-		browse_add(app, page, 0);
-		return 1;
-	case LM_ACT_BROWSE_ADD_MARKED:
-		browse_add(app, page, 1);
-		return 1;
-	case LM_ACT_CLOSE:
-		lm_app_close_page(app, page->id);
 		return 1;
 	default:
 		return 0;

@@ -30,7 +30,8 @@ void lm_system_open(lm_app *app)
 		return;
 	char text[LM_LABEL_BYTES];
 	lm_page_add(page, "Lumen", LM_VERSION, LM_ACT_NONE, 0);
-	lm_page_add(page, "Platform", lm_platform_name, LM_ACT_NONE, 0);
+	lm_page_add(page, "Running on", strcmp(lm_platform_name, "xbox360") == 0 ? "Xbox 360" :
+		strcmp(lm_platform_name, "xbox") == 0 ? "original Xbox" : "a PC", LM_ACT_NONE, 0);
 	lm_kernel_version(text, sizeof text);
 	lm_page_add(page, "Kernel", text, LM_ACT_NONE, 0);
 	uint64_t free_bytes = 0, total_bytes = 0;
@@ -68,13 +69,12 @@ void lm_system_open(lm_app *app)
 	else if (disc.kind == LM_DISC_OTHER)
 		snprintf(text, sizeof text, "a disc that isn't a game");
 	else if (disc.kind == LM_DISC_AUDIO)
-		snprintf(text, sizeof text, "a music CD, %d track%s", disc.track_count, disc.track_count == 1 ? "" : "s");
+		snprintf(text, sizeof text, "a music CD \xC2\xB7 %d track%s", disc.track_count, disc.track_count == 1 ? "" : "s");
 	else
-		snprintf(text, sizeof text, "%s game, %08X", disc.kind == LM_DISC_360 ? "an Xbox 360" : "an original Xbox",
+		snprintf(text, sizeof text, "%s game \xC2\xB7 %08X", disc.kind == LM_DISC_360 ? "an Xbox 360" : "an original Xbox",
 			(unsigned)disc.title_id);
 	lm_page_add(page, "Disc drive", text, LM_ACT_NONE, 0);
 	/* Each drive plugged in, and on a PC the one Lumen's folder is on. */
-	int first = 1;
 	for (size_t i = 0; i <= lm_drive_count; i++) {
 		const char *drive = i < lm_drive_count ? lm_drives[i] : app->base;
 		if (i == lm_drive_count && strcmp(lm_platform_name, "xbox360") == 0)
@@ -82,16 +82,15 @@ void lm_system_open(lm_app *app)
 		if (drive_text(drive, text, sizeof text) != 0)
 			continue;
 		char label[LM_LABEL_BYTES];
-		snprintf(label, sizeof label, "%s%s", first ? "Drives: " : "", drive);
+		snprintf(label, sizeof label, "Drive %s", drive);
 		lm_page_add(page, label, text, LM_ACT_NONE, 0);
-		first = 0;
 	}
 	lm_page_add(page, "Lumen's folder", app->base, LM_ACT_NONE, 0);
 	const long titles = app->db ? lm_db_title_count(app->db) : 0;
 	if (app->db)
-		snprintf(text, sizeof text, "lumen.db, %ld title%s known", titles, titles == 1 ? "" : "s");
+		snprintf(text, sizeof text, "lumen.db \xC2\xB7 %ld game%s known", titles, titles == 1 ? "" : "s");
 	else
-		snprintf(text, sizeof text, "not open: games are scanned at each start");
+		snprintf(text, sizeof text, "not open \xC2\xB7 games are scanned at each start");
 	lm_page_add(page, "Database", text, LM_ACT_NONE, 0);
 	/* The plugins' entries for it: the netcheck plugin's Network check. */
 	lm_settings_add_entries(app, page, LM_AREA_SYSTEM);

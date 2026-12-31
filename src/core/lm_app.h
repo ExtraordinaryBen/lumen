@@ -72,36 +72,21 @@ typedef enum lm_action {
 	LM_ACT_PLUGIN_SETTINGS,
 	LM_ACT_SYSTEM,
 	LM_ACT_EXIT,
-	/* The scan folders (lm_folders.c): their page; one of them, arg its index, asked whether to remove it; removing
-	 * it; the browser; a folder in the browser, arg its index; adding the browser's folder, or its marked ones. */
+	/* The scan folders (lm_folders.c): their page; one of them, arg its index, asked whether to remove it; the browser; a folder in the browser, arg its index; adding the browser's folder, or its marked ones. */
 	LM_ACT_FOLDERS,
 	LM_ACT_FOLDER,
-	LM_ACT_FOLDER_REMOVE,
 	LM_ACT_FOLDER_ADD,
 	LM_ACT_BROWSE_ENTER,
-	LM_ACT_BROWSE_ADD_HERE,
-	LM_ACT_BROWSE_ADD_MARKED,
-	/* Closes the page it's on. */
-	LM_ACT_CLOSE,
 	/* The Menu (lm_settings.c), which Start opens; a setting, arg its lm_setting_id, moved on to its next value; one of
 	 * the Menu's areas' pages, arg which. */
 	LM_ACT_SETTINGS,
 	LM_ACT_SETTING,
 	LM_ACT_AREA,
-	/* The file manager (lm_files.c): its page; an entry, arg its index; pasting the clipboard; a new folder; one of a
-	 * file's actions, arg its lm_file_action; deleting, once confirmed. */
+	/* The file manager (lm_files.c): its page; an entry, arg its index. */
 	LM_ACT_FILES,
 	LM_ACT_FILE,
-	LM_ACT_FILE_PASTE,
-	LM_ACT_FILE_NEW_FOLDER,
-	LM_ACT_FILE_DO,
-	LM_ACT_FILE_DELETE,
-	/* The text editor (lm_editor.c): a line, arg its index; one of a line's actions, arg its lm_edit_action; saving
-	 * and closing; closing without saving. */
+	/* The text editor (lm_editor.c): a line, arg its index. */
 	LM_ACT_EDIT_LINE,
-	LM_ACT_EDIT_DO,
-	LM_ACT_EDIT_SAVE_CLOSE,
-	LM_ACT_EDIT_DISCARD,
 	/* Music (lm_music.c): its page; an album's, arg its index; playing the open album from a track, arg its index;
 	 * shuffled; Now Playing. */
 	LM_ACT_MUSIC,
@@ -153,6 +138,21 @@ typedef enum lm_action {
 	LM_ACT_GAME_ACTION,
 } lm_action;
 
+/* A small picture before an item's label, saying what it is (ui/images/icons, docs/HIG.md). */
+typedef enum lm_icon {
+	LM_ICON_NONE,
+	LM_ICON_DRIVE,
+	LM_ICON_FOLDER,
+	LM_ICON_FILE,
+	LM_ICON_TEXT,
+	LM_ICON_PICTURE,
+	LM_ICON_MUSIC,
+	LM_ICON_PROGRAM,
+	LM_ICON_ARCHIVE,
+	/* A marked entry's, in place of its own. */
+	LM_ICON_MARK,
+} lm_icon;
+
 typedef struct lm_item {
 	char label[LM_LABEL_BYTES];
 	char detail[LM_LABEL_BYTES];
@@ -161,6 +161,7 @@ typedef struct lm_item {
 	/* A colour shown before the label (the theme editor's), 0xRRGGBBAA, when has_swatch is set. */
 	uint32_t swatch;
 	int has_swatch;
+	lm_icon icon;
 	/* A picture shown beside the list while it's selected (a plugin's item's image): 1 + its index in the page's
 	 * images, 0 for none. */
 	int image;
@@ -172,10 +173,8 @@ typedef enum lm_page_kind {
 	LM_PAGE_GAMES,
 	/* The folder browser: X marks a folder, B goes up. */
 	LM_PAGE_BROWSE,
-	/* The file manager: X marks, Y offers actions, B goes up. */
+	/* The file manager: X marks, Y offers an entry's actions and Start the folder's, B goes up. */
 	LM_PAGE_FILES,
-	/* A copy, move or delete running: B cancels it. */
-	LM_PAGE_PROGRESS,
 	/* The text editor: A edits a line, Y offers a line's actions, X saves, B closes. */
 	LM_PAGE_EDITOR,
 	/* Now Playing: A pauses, LB and RB change track, left and right move within it, X shuffles, Y stops. */
@@ -194,11 +193,15 @@ typedef struct lm_page {
 	int lua;
 	char title[LM_TITLE_BYTES];
 	char empty[LM_EMPTY_BYTES];
+	/* A few words on the page as a whole, at the footer's right: "12 items · 4.1 GB free". Empty for none. */
+	char status[LM_TITLE_BYTES];
+	/* Files and the folder browser at the drives, above which there's nothing. */
+	int at_drives;
 	lm_item *items;
 	size_t count;
 	size_t capacity;
 	size_t selected;
-	/* Goes up whenever the title, the empty text or the items change, so the UI knows to remake the page. */
+	/* Goes up whenever the title, the empty text, the status or the items change, so the UI knows to remake the page. */
 	uint32_t version;
 	/* The pictures its items show (lm_page_add_image), and the one shown beside the list when the selected item has
 	 * none, "" for none: image files, by full path. */
@@ -405,6 +408,9 @@ void lm_app_set_triggers(lm_app *app, int left, int right);
 void lm_app_free(lm_app *app);
 
 /* For lm_lua.c and tests. */
+/* What's told of a setting that couldn't be kept: it's in effect all the same. */
+#define LM_NOT_SAVED "Can't write lumen.ini, so this lasts only until Lumen closes"
+
 /* Returns the toast's slot, for one kept showing (as Game Share's start is) by moving its until_ms on. */
 size_t lm_app_notify(lm_app *app, const char *text);
 lm_page *lm_app_push_page(lm_app *app, const char *title, int lua);

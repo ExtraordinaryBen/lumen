@@ -596,6 +596,11 @@ function Page:set_items(items)
 	C.page_set(self.id, nil, rows)
 end
 
+-- What the page says while it has no items.
+function Page:set_empty(text)
+	C.page_set(self.id, nil, nil, tostring(text or ""))
+end
+
 function Page:set_title(title)
 	C.page_set(self.id, tostring(title), nil)
 end

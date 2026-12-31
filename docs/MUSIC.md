@@ -20,7 +20,8 @@ Tracks play in their files' name order, and show as their names without the trac
 Files that aren't music (cover art, playlists) are left out.
 
 The music folders are chosen on screen too: **Music folders**, last on the Music page, lists them with how many albums
-each has; **Add folders...** opens the folder browser (as Menu > Games > Game folders does), and A on a folder removes it.
+each has; **Add folders...** opens the folder browser (as Menu > Games > Game folders does), and A on a folder has a menu
+to open it in Files or stop looking in it.
 `lumen.ini`'s `music =` lines are written again, and the albums looked for again at once.
 
 ### Tags

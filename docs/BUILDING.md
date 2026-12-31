@@ -9,8 +9,8 @@ cmake -S . -B build/host -G Ninja && cmake --build build/host
 ctest --test-dir build/host --output-on-failure -j6
 ```
 
-The host tests (`tests/run_host.sh`) are four ctest tests, `host_main`, `host_discs`, `host_network` and
-`host_music`, so `-j` runs them side by side: about two minutes in all, `host_network` the longest. The script still
+The host tests (`tests/run_host.sh`) are a ctest test for each part (`host_main`, `host_files`, `host_network` and
+the rest, in CMakeLists.txt), so `-j` runs them side by side: about four minutes for the whole suite. The script still
 runs whole on its own, or one part with `LUMEN_HOST_PART=<part>`.
 
 For the sanitizers: add `-DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-fsanitize=address,undefined"

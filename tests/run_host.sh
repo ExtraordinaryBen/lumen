@@ -38,7 +38,7 @@ run() {
 }
 
 # Parts, each a ctest test of its own so they run side by side (CMakeLists.txt): those that wait on real time,
-# and the rest, main. LUMEN_HOST_PART names the one to run; without it, all of them run, in this order.
+# Files, the pages after it, and the rest, main. LUMEN_HOST_PART names the one to run; without it, all of them run, in this order.
 part() { [ -z "${LUMEN_HOST_PART:-}" ] || [ "$LUMEN_HOST_PART" = "$1" ]; }
 MAKE_XEX="python3 $(dirname "$0")/make_xex.py"
 MAKE_STFS="python3 $(dirname "$0")/make_stfs.py"
@@ -166,15 +166,15 @@ check "and with none left, the next start shows every game again" bash -c "grep 
 
 # A game's page, which Y opens: Start, Favorite, its folder, the plugins' actions for it, and what it is.
 run y screen
-check "Y on a game opens its page" bash -c "grep -qx '|All games > alpha' '$WORK/out' && grep -qE '^\|> Start' '$WORK/out' && grep -qE '^\|  Favorite +no: A makes it one' '$WORK/out' && grep -qE '^\|  Open its folder +$WORK/base/games/alpha' '$WORK/out' && grep -qE '^\|  Kind +Folder game' '$WORK/out' && grep -qE '^\|  File +$WORK/base/games/alpha/default.xex' '$WORK/out'"
+check "Y on a game opens its page" bash -c "grep -qx '|All games > alpha' '$WORK/out' && grep -qE '^\|> Start' '$WORK/out' && grep -qE '^\|  Favorite +No' '$WORK/out' && grep -qE '^\|  Open its folder +$WORK/base/games/alpha' '$WORK/out' && grep -qE '^\|  Kind +Folder game' '$WORK/out' && grep -qE '^\|  File +$WORK/base/games/alpha/default.xex' '$WORK/out'"
 check "with the plugins' actions that apply to it" bash -c "grep -qE '^\|  Say its name' '$WORK/out' && ! grep -qF 'Only Zeta' '$WORK/out'"
 run down y screen
 check "an action can apply to some games, with text beside it" bash -c "grep -qE '^\|  Only Zeta +just Zeta' '$WORK/out'"
 run y down a screen down down a
-check "Favorite makes it one, from its page" bash -c "grep -qF 'notify: alpha is a favorite' '$WORK/out' && grep -qE '^\|> Favorite +yes: A takes it off' '$WORK/out'"
+check "Favorite makes it one, from its page" bash -c "grep -qF 'notify: alpha is a favorite' '$WORK/out' && grep -qE '^\|> Favorite +Yes' '$WORK/out'"
 check "a plugin's action runs with the game" has "notify: action on alpha true"
 run y down a down a screen
-check "Open its folder opens Files there" bash -c "grep -qF 'notify: alpha is no longer a favorite' '$WORK/out' && grep -qF '> alpha > Files' '$WORK/out'"
+check "Open its folder opens Files there" bash -c "grep -qF 'notify: alpha is no longer a favorite' '$WORK/out' && grep -qF '> alpha > $WORK/base/games/alpha' '$WORK/out'"
 check "showing the game's files" last_screen_has default.xex
 run y a
 check "Start starts it" has "launched: $WORK/base/games/alpha/default.xex"
@@ -239,8 +239,8 @@ check "480p: the footer is at the bottom" has "pixel 44,446 = FF5CC25C"
 check "480p: its last button is on the same line" has "pixel 463,446 = FFC3CEDB"
 check "480p: and nothing wraps below" has "pixel 44,462 = FF0E1420"
 check "480p: its stylesheet loads, without RmlUi errors or warnings" bash -c "! grep -qE '480p.rcss|rml: (error|warning)' '$WORK/out'"
-run --size 640x480 start pick:System wait:300 pixel:44,446
-check "480p: a long list leaves the footer where it is" has "pixel 44,446 = FF5CC25C"
+run --size 640x480 start wait:300 pixel:44,446 pick:System wait:300 pixel:44,446
+check "480p: a long list leaves the footer where it is, with A in it only on a row that does something" bash -c "[ \"\$(grep '^pixel' '$WORK/out' | tr '\n' ,)\" = 'pixel 44,446 = FF5CC25C,pixel 44,446 = FFDF5555,' ]"
 # With 20 games the triggers scroll too, which there isn't room to say: the footer ends after its last whole hint.
 MANY="$WORK/many"
 for n in $(seq 1 20); do mkdir -p "$MANY/games/Game$n"; touch "$MANY/games/Game$n/default.xex"; done
@@ -322,12 +322,12 @@ check "the next start reads lumen.db rather than scanning" has "library: 4 games
 check "so a game added since isn't listed yet" lacks "Added Later"
 runlib start pick:Games pick:"Scan for games" b b screen
 check "Scan for games finds it" last_screen_has "Added Later"
-check "the System page counts the titles known" bash -c "'$HOST' --base '$LIB' start pick:System screen 2>/dev/null | grep -qE 'Database +lumen.db, 3 titles known'"
+check "the System page counts the titles known" bash -c "'$HOST' --base '$LIB' start pick:System screen 2>/dev/null | grep -qE 'Database +lumen.db · 3 games known'"
 "$HOST" --base "$LIB" start pick:System screen >"$WORK/out" 2>&1
 check "System shows the kernel" bash -c "grep -qE '^\|  Kernel +Linux ' '$WORK/out'"
 check "and memory free of the machine's" bash -c "grep -qE '^\|  Memory +[0-9.]+ [MG]B free of [0-9.]+ [MG]B' '$WORK/out'"
 check "and says when temperatures can't be read" bash -c "grep -qE '^\|  Temperatures +not available' '$WORK/out'"
-check "and each drive's free space" bash -c "grep -qE '^\|  Drives: / +[0-9.]+ [MG]B free of [0-9.]+ [MG]B' '$WORK/out'"
+check "and each drive's free space" bash -c "grep -qE '^\|  Drive / +[0-9.]+ [MG]B free of [0-9.]+ [MG]B' '$WORK/out'"
 
 # A changed .xex is read again on the next scan; one unchanged isn't.
 sleep 1
@@ -459,10 +459,10 @@ runfold start pick:Games screen pick:"Game folders" screen
 check "Games shows how many game folders there are" has "Game folders                             1 folder"
 check "Game folders lists each, with its games" bash -c "grep -qF 'Add folders...' '$WORK/out' && grep -qE '$FOLD/games +1 game' '$WORK/out'"
 # The browser: the drives (/ and Lumen's folder on a PC), then Lumen's folder, then more/, where X marks one and two.
-runfold start pick:Games pick:"Game folders" a screen down a screen down down a x down x screen lb a screen b screen
+runfold start pick:Games pick:"Game folders" a screen pick:"$FOLD" screen pick:more x down x screen start screen a screen b screen
 check "the browser starts at the drives" bash -c "grep -qE '^\|> /\$' '$WORK/out' || grep -qE '^\|> / +\$' '$WORK/out'"
-check "a folder lists its folders, with Add this folder first" bash -c "grep -qE 'Add this folder +$FOLD\$' '$WORK/out' && grep -qE '^\|> games' '$WORK/out'"
-check "X marks folders, and an item adds those marked" bash -c "grep -qE '^\|  one +marked' '$WORK/out' && grep -qE '^\|> two +marked' '$WORK/out' && grep -qF 'Add 2 marked folders' '$WORK/out'"
+check "a folder lists its folders, its path as the title" bash -c "grep -qE '^\|All games.* > $FOLD\$' '$WORK/out' && grep -qE '^\|> games' '$WORK/out'"
+check "X marks folders, and Start has a menu to add them" bash -c "grep -qE '^\|  one +marked' '$WORK/out' && grep -qE '^\|> two +marked' '$WORK/out' && grep -qF '|_ 2 marked' '$WORK/out' && grep -qF '|[ >Add 2 marked folders Add this folder Unmark all' '$WORK/out'"
 check "they're added and the games scanned" bash -c "grep -qF 'notify: Added 2 folders' '$WORK/out' && grep -qF 'library: 3 games scanned' '$WORK/out'"
 check "Game folders shows them" bash -c "grep -qE '$FOLD/more/one +1 game' '$WORK/out' && grep -qE '$FOLD/more/two +1 game' '$WORK/out'"
 check "and Games' count follows" has "Game folders                             3 folders"
@@ -470,17 +470,22 @@ check "lumen.ini gets the scan lines, the rest as it was" bash -c "[ \"\$(grep -
 runfold screen
 check "the next start has the folders' games" has "library: 3 games from lumen.db"
 # B goes up a folder, selecting the one it came from, then to the drives, then closes the browser.
-runfold start pick:Games pick:"Game folders" a down a down down a b screen b screen b screen
+runfold start pick:Games pick:"Game folders" a pick:"$FOLD" pick:more b screen b screen b screen
 check "B goes up, the folder it came from selected" bash -c "grep -qE '^\|> more' '$WORK/out'"
 check "then to the drives, Lumen's folder selected" bash -c "grep -qE '^\|> $FOLD +\$' '$WORK/out' || grep -qE '^\|> $FOLD\$' '$WORK/out'"
 check "and at the drives B closes the browser" bash -c "awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out' | grep -q 'Games > Game folders\$'"
-runfold start pick:Games pick:"Game folders" a down a a up a
-check "a folder scanned already isn't added again" has "notify: Those folders are looked in already"
-# Removing: A on a folder asks, Keep it selected; up and A removes it.
-runfold start pick:Games pick:"Game folders" down down down a screen up a screen
-check "removing a folder asks first" bash -c "grep -qF 'Stop looking in $FOLD/more/two' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
+runfold start pick:Games pick:"Game folders" a pick:"$FOLD" pick:games start screen a
+check "a folder scanned already isn't added again" has "notify: Lumen looks there already"
+# A listed folder's menu: opened in Files, or no longer looked in; one that's gone has only that.
+runfold start pick:Games pick:"Game folders" down down down a screen a screen
+check "A on a folder has a menu, opening it in Files first" bash -c "grep -qF '|[ >Open it in Files Stop looking in it' '$WORK/out' && grep -qE '^\|> g2 +folder' '$WORK/out' && grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
+mv "$FOLD/more/two" "$FOLD/more/away"
+runfold start pick:Games pick:"Game folders" down down down screen a screen b screen
+check "one that isn't there says so, and can only be left out" bash -c "grep -qE '$FOLD/more/two +not there' '$WORK/out' && grep -qF '|[ >Stop looking in it' '$WORK/out' && grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
+mv "$FOLD/more/away" "$FOLD/more/two"
+runfold start pick:Games pick:"Game folders" down down down a pick:"Stop looking" screen
 check "and removes it, saved" bash -c "grep -qF 'notify: No longer looking in $FOLD/more/two' '$WORK/out' && ! grep -qF 'scan = $FOLD/more/two' '$FOLD/lumen.ini'"
-runfold start pick:Games pick:"Game folders" down a up a a up a screen
+runfold start pick:Games pick:"Game folders" down a pick:"Stop looking" a pick:"Stop looking" screen
 check "with every folder removed, lumen.ini says so" bash -c "grep -qxF 'scan =' '$FOLD/lumen.ini' && ! grep -q '^scan = ' '$FOLD/lumen.ini'"
 runfold start pick:Games screen
 check "and the defaults don't come back at the next start" bash -c "grep -qF 'Game folders                             0 folders' '$WORK/out' && ! grep -qF 'library: $FOLD/games:' '$WORK/out'"
@@ -585,7 +590,7 @@ check "a typed code sets the colour" bash -c "grep -qE '^\|> Accent +#c2562c' '$
 runth start pick:Settings pick:Color down down down down down down down a down down down down a b screen
 check "the picker's default puts a colour back" bash -c "grep -qE '^\|> Accent +#4fc3b0' '$WORK/out' && ! grep -q '^color = accent ' '$TH/lumen.ini'"
 runth start pick:Settings pick:Color a down down down down down down down a screen
-check "a preset sets the whole palette" bash -c "grep -qE '^\|> Daylight +In use' '$WORK/out' && grep -qx 'color = background #eef1f5ff' '$TH/lumen.ini' && grep -qF 'notify: Color scheme: Daylight'  '$WORK/out'"
+check "a preset sets the whole palette" bash -c "grep -qE '^\|> Daylight +in use' '$WORK/out' && grep -qx 'color = background #eef1f5ff' '$TH/lumen.ini' && grep -qF 'notify: Color scheme: Daylight'  '$WORK/out'"
 runth start wait:100 pixel:600,140 pixel:5,5 pick:Settings screen
 check "the next start draws it" bash -c "grep -qF 'pixel 600,140 = FF2A7DE1' '$WORK/out' && grep -qF 'pixel 5,5 = FFEEF1F5' '$WORK/out' && grep -qE '^\|  Color scheme +Daylight' '$WORK/out'"
 check "a theme draws without RmlUi's warnings" bash -c "! grep -qF 'rml: warning' '$WORK/out' && ! grep -qF 'rml: error' '$WORK/out'"
@@ -607,8 +612,8 @@ printf '# mine\nscan = %s/games\n' "$TH" >"$TH/lumen.ini"
 mkdir -p "$TH/themes/no-sheet" "$TH/themes/red-bar"
 printf '.row.selected { background-color: #ff0000; decorator: none; }\nbody { --accent: #00ff00; }\n' >"$TH/themes/red-bar/theme.rcss"
 runth start pick:Settings pick:Theme screen pick:Red wait:100 screen pixel:600,240 b pick:Color screen
-check "Theme lists the themes there are, and Lumen's own look" bash -c "grep -qE '^\|> Lumen +In use' '$WORK/out' && grep -qE '^\|  Glass' '$WORK/out' && grep -qE '^\|  Showcase' '$WORK/out' && ! grep -qi 'no.sheet' '$WORK/out'"
-check "one chosen is in use, drawn at once and saved" bash -c "grep -qE '^\|> Red bar +In use' '$WORK/out' && grep -qF 'pixel 600,240 = FFFF0000' '$WORK/out' && grep -qx 'theme = red-bar' '$TH/lumen.ini'"
+check "Theme lists the themes there are, and Lumen's own look" bash -c "grep -qE '^\|> Lumen +in use' '$WORK/out' && grep -qE '^\|  Glass' '$WORK/out' && grep -qE '^\|  Showcase' '$WORK/out' && ! grep -qi 'no.sheet' '$WORK/out'"
+check "one chosen is in use, drawn at once and saved" bash -c "grep -qE '^\|> Red bar +in use' '$WORK/out' && grep -qF 'pixel 600,240 = FFFF0000' '$WORK/out' && grep -qx 'theme = red-bar' '$TH/lumen.ini'"
 check "its palette is the color scheme's defaults" grep -qE '^\|  Accent +#00ff00' "$WORK/out"
 printf 'color = accent #ff7a45ff\n' >>"$TH/lumen.ini"
 runth wait:300 pixel:600,140 pixel:70,64
@@ -651,10 +656,12 @@ for theme in gone ../ui; do
 	check "without the theme named ($theme), it's Lumen's own look" bash -c "grep -qF 'pixel 600,140 = FF4FC3B0' '$WORK/out' && grep -qE \"no themes/gone/theme.rcss|isn't a theme's name\" '$WORK/out'"
 done
 
-# Files: the file manager and the text editor. Each group starts from a fresh folder. Menu > Files opens it, and
-# "down a" Lumen's folder, where games is selected and below it come stuff,
-# tool, big.txt, data.bin, empty.txt, lumen.db, notes.txt and plain.txt. Text is typed with type: steps.
+fi
+if part files; then
+# Files: the file manager and the text editor. Each group starts from a fresh folder. $AT opens it there: Menu > Files,
+# then Lumen's folder. Its menus' options are picked by name, and text is typed with type: steps.
 FM="$WORK/files"
+AT="start pick:Files pick:$FM"
 mkfm() {
 	rm -rf "$FM"
 	mkdir -p "$FM/games" "$FM/stuff/sub" "$FM/tool"
@@ -666,59 +673,140 @@ mkfm() {
 	echo hi >"$FM/stuff/sub/a.txt"
 	echo bee >"$FM/stuff/b.txt"
 	touch "$FM/tool/default.xex"
+	touch -d 2020-01-02T03:04:05Z "$FM/plain.txt"
 }
 runfm() { HOST_BASE="$FM" runlib_base "$@"; }
 mkfm
-runfm start pick:Files screen down a screen
-check "Files starts at the drives" bash -c "grep -qE '^\|> / +folder' '$WORK/out'"
-check "a folder lists its folders, then its files with their sizes" bash -c "grep -qE '^\|> games +folder' '$WORK/out' && grep -qE '^\|  notes.txt +30 bytes' '$WORK/out' && grep -qE '^\|  big.txt +293 KB' '$WORK/out' && grep -qF 'New folder' '$WORK/out'"
-runfm start pick:Files down a down down down down a screen
-check "a file that isn't text isn't offered as text" bash -c "grep -qE '^\|> Copy' '$WORK/out' && ! grep -qF 'Open as text' '$WORK/out'"
-runfm start pick:Files down a down down down a screen
-check "nor is one too big to edit" lacks "Open as text"
+runfm start pick:Files screen pick:"$FM" screen
+check "Files starts at the drives, with their free space" bash -c "grep -qE '^\|> / +[0-9.]+ [MG]B free of [0-9.]+ [MG]B' '$WORK/out'"
+check "a folder lists its folders, then its files with their sizes" bash -c "grep -qE '^\|> games +folder' '$WORK/out' && grep -qE '^\|  notes.txt +30 bytes' '$WORK/out' && grep -qE '^\|  big.txt +293 KB' '$WORK/out'"
+check "its status counts them, with the free space" bash -c "grep -qE '^\|_ [0-9]+ items · [0-9.]+ [MG]B free' '$WORK/out'"
+runfm $AT pick:data.bin screen b pick:big.txt screen
+check "A on a file nothing opens has its menu, without Edit as text, nor on one too big to" bash -c "[ \"\$(grep -c '^|\[ >Copy Move Rename Delete Details' '$WORK/out')\" = 2 ] && ! grep -qF 'Edit as text' '$WORK/out'"
 # The editor: plain.txt's first line edited and saved, then its second deleted and saved.
-runfm start pick:Files down a down down down down down down down down a screen a screen a type:uno x down y down down a x screen
+runfm $AT pick:plain.txt screen a type:uno x down y pick:Delete x screen
 check "a text file opens as its lines" bash -c "grep -qE '^\|> one +1' '$WORK/out' && grep -qE '^\|  two +2' '$WORK/out'"
 check "A edits a line through the keyboard" has "asked: Line 1 [one]"
 check "X saves, keeping the file's endings" bash -c "[ \"\$(cat '$FM/plain.txt')\" = uno ] && ! grep -q \$'\r' '$FM/plain.txt'"
 check "Y deletes a line" bash -c "[ \"\$(wc -l <'$FM/plain.txt')\" = 0 ]"
-runfm start pick:Files down a down down down down down down down a a a type:changed x
+runfm $AT select:notes.txt y pick:"Edit as text" a type:changed x
 printf 'changed\r\n\tindented\r\nthird\r\n' >"$WORK/expected"
 check "a CRLF file stays CRLF, its last newline kept" cmp -s "$FM/notes.txt" "$WORK/expected"
 mkfm
-runfm start pick:Files down a down down down down down down down a a a type:changed b screen down a
-check "B with changes asks first" bash -c "grep -qF 'Unsaved changes' '$WORK/out' && grep -qF 'Close without saving' '$WORK/out'"
+runfm $AT pick:notes.txt a type:changed b screen b screen b pick:"Don't save" screen
+check "B with changes asks first, B again going on editing" bash -c "grep -qF 'Save the changes to notes.txt?' '$WORK/out' && grep -qF \"|[ Keep editing Don't save >Save\" '$WORK/out' && [ \"\$(grep -c 'notes.txt \*\$' '$WORK/out')\" = 2 ]"
 check "closing without saving leaves the file" bash -c "head -1 '$FM/notes.txt' | grep -q '^first line'"
-runfm start pick:Files down a down down down down down a a y a type:hello x
+runfm $AT pick:notes.txt a type:changed b a screen
+check "and Save saves and closes" bash -c "head -1 '$FM/notes.txt' | grep -q '^changed' && grep -qE '^\|> notes.txt' '$WORK/out'"
+runfm $AT pick:empty.txt y a type:hello x
 check "Y adds a line to an empty file" bash -c "[ \"\$(cat '$FM/empty.txt')\" = hello ]"
 # Rename, cancelled then done; a new folder.
-runfm start pick:Files down a down down down down down down down a down down down a type-cancel a down down down a type:renamed.txt screen
+runfm $AT select:notes.txt y pick:Rename type-cancel y pick:Rename type:renamed.txt screen
 check "a cancelled rename changes nothing, a done one renames" bash -c "grep -qE '^\|> renamed.txt' '$WORK/out' && test -f '$FM/renamed.txt' && ! test -e '$FM/notes.txt'"
-runfm start pick:Files down a up a type:made screen
-check "New folder makes one and selects it" bash -c "grep -qE '^\|> made +folder' '$WORK/out' && test -d '$FM/made'"
-# Copy into the same folder: a name taken gets " (2)"; then that moved into games; then tool deleted.
+runfm $AT select:plain.txt y pick:Rename type:renamed.txt
+check "a name that's taken isn't given" bash -c "grep -qF \"notify: There's one of that name already\" '$WORK/out' && test -f '$FM/plain.txt'"
+runfm $AT start pick:"New folder" type:made screen
+check "Start, New folder makes one and selects it" bash -c "grep -qE '^\|> made +folder' '$WORK/out' && test -d '$FM/made'"
+# Copied into its own folder it gets " (2)", with nothing asked; that moved into games; then tool deleted.
 mkfm
-runfm start pick:Files down a down x y a lb a real:800 screen
-check "X marks, Y offers its actions, Copy and Paste here copy it" bash -c "grep -qF 'notify: Copied 2 files' '$WORK/out' && cmp -s '$FM/stuff/b.txt' '$FM/stuff (2)/b.txt' && test -f '$FM/stuff (2)/sub/a.txt'"
-check "a name that's taken gets (2)" bash -c "grep -qE '^\|  stuff \(2\) +folder' '$WORK/out'"
-runfm start pick:Files down a down down x y down a up up a lb a real:800
-check "Move and Paste here move it" bash -c "grep -qF 'notify: Moved 2 files' '$WORK/out' && test -f '$FM/games/stuff (2)/b.txt' && ! test -e '$FM/stuff (2)'"
-runfm start pick:Files down a down down y down down down down a screen up a real:800
-check "deleting asks first, Keep it selected" bash -c "grep -qF 'it can'\''t be undone' '$WORK/out' && grep -qE '^\|> Keep it' '$WORK/out'"
-check "and then deletes" bash -c "grep -qF 'notify: Deleted 1 file' '$WORK/out' && ! test -e '$FM/tool'"
+runfm $AT select:stuff x screen y pick:Copy screen start screen a real:600 screen
+check "X marks, and the status says so" bash -c "grep -qE '^\|> stuff +folder · marked' '$WORK/out' && grep -qF '|_ 1 marked' '$WORK/out' && grep -qF '|_ 1 to copy' '$WORK/out'"
+check "Copy, then Start's first option, copies it" bash -c "grep -qF '|[ >Copy stuff here' '$WORK/out' && grep -qF 'notify: Copied 2 files' '$WORK/out' && cmp -s '$FM/stuff/b.txt' '$FM/stuff (2)/b.txt' && test -f '$FM/stuff (2)/sub/a.txt'"
+check "beside itself, a copy gets (2)" bash -c "grep -qE '^\|. stuff \(2\) +folder' '$WORK/out'"
+runfm $AT select:"stuff (2)" y pick:Move start a pick:games start a real:600
+check "Move puts it in another folder, and does nothing in its own" bash -c "grep -qF \"notify: They're in this folder already\" '$WORK/out' && grep -qF 'notify: Moved 2 files' '$WORK/out' && test -f '$FM/games/stuff (2)/b.txt' && ! test -e '$FM/stuff (2)'"
+runfm $AT select:tool y pick:Delete screen a wait:100 y pick:Delete right a real:600
+check "deleting asks first, Cancel selected" bash -c "grep -qF 'Delete tool?' '$WORK/out' && grep -qF \"This can't be undone\" '$WORK/out' && grep -qF '|[ >Cancel Delete' '$WORK/out'"
+check "and then deletes" bash -c "[ \"\$(grep -cF 'notify: Deleted 1 file' '$WORK/out')\" = 1 ] && ! test -e '$FM/tool'"
+# A name that's taken: games/stuff has a b.txt of its own, one file stuff hasn't, and a folder where it has a file.
+clash() {
+	mkfm
+	mkdir -p "$FM/games/stuff"
+	echo old >"$FM/games/stuff/b.txt"
+	echo mine >"$FM/games/stuff/mine.txt"
+	echo old >"$FM/games/plain.txt"
+}
+clash
+runfm $AT select:stuff x select:plain.txt x select:notes.txt x y pick:Copy pick:games start a screen a real:600
+check "a name that's taken is asked about, Keep both selected" bash -c "grep -qF '|[ 2 items are here already' '$WORK/out' && grep -qF '|[ Cancel Skip >Keep both Replace' '$WORK/out'"
+check "Keep both numbers the new ones" bash -c "[ \"\$(cat '$FM/games/plain.txt')\" = old ] && cmp -s '$FM/plain.txt' '$FM/games/plain (2).txt' && test -f '$FM/games/stuff (2)/b.txt' && test -f '$FM/games/notes.txt'"
+clash
+runfm $AT select:stuff x select:plain.txt x select:notes.txt x y pick:Copy pick:games start a pick:Skip real:600
+check "Skip leaves those out, and copies the rest" bash -c "grep -qF 'notify: Copied 1 file, 2 items skipped' '$WORK/out' && [ \"\$(cat '$FM/games/stuff/b.txt')\" = old ] && test -f '$FM/games/notes.txt' && [ \$(ls '$FM/games' | wc -l) = 3 ]"
+for how in Copy Move; do
+	clash
+	runfm $AT select:stuff x select:plain.txt x y pick:$how pick:games start a pick:Replace real:600
+	check "$how: Replace replaces files, and merges folders" bash -c "[ \"\$(cat '$FM/games/plain.txt')\" = \$'one\ntwo' ] && [ \"\$(cat '$FM/games/stuff/b.txt')\" = bee ] && [ \"\$(cat '$FM/games/stuff/mine.txt')\" = mine ] && test -f '$FM/games/stuff/sub/a.txt' && [ -z \"\$(find '$FM' -name '*.part')\" ]"
+done
+check "Move leaves nothing behind" bash -c "! test -e '$FM/stuff' && ! test -e '$FM/plain.txt'"
+clash
+rm "$FM/games/stuff/b.txt"
+mkdir "$FM/games/stuff/b.txt"
+runfm $AT select:stuff y pick:Move pick:games start a pick:Replace real:600 screen
+check "a file never replaces a folder: it stops, says so, and loses nothing" bash -c "grep -qF 'Moving stuff stopped' '$WORK/out' && grep -qF 'is a folder, not a file' '$WORK/out' && test -f '$FM/stuff/b.txt' && test -d '$FM/games/stuff/b.txt'"
+# Replacing the folder it's in with a folder inside it would take both: it's kept beside it.
 mkfm
-runfm start pick:Files down a down x y a a lb a real:800
-check "a folder can't be copied into itself" has "notify: Stopped: can't put $FM/stuff inside itself"
-runfm start pick:Files down a down down a a down a
-check "a .xex can be started from its actions" has "launched: $FM/tool/default.xex"
-# On a PC, deleting a link to a folder deletes the link, never what it points to. It lists after games, as a folder.
+mkdir -p "$FM/stuff/stuff"
+echo deep >"$FM/stuff/stuff/deep.txt"
+runfm $AT pick:stuff select:stuff y pick:Move b start a pick:Replace real:600
+check "a folder doesn't replace the one it's in" bash -c "[ \"\$(cat '$FM/stuff (2)/deep.txt')\" = deep ] && test -f '$FM/stuff/b.txt'"
+mkfm
+runfm $AT select:stuff y pick:Copy pick:stuff start a real:600 screen
+check "a folder can't be copied into itself" bash -c "grep -qF 'Copying stuff stopped' '$WORK/out' && grep -qF \"can't put $FM/stuff inside itself\" '$WORK/out'"
+runfm $AT pick:tool a screen a
+check "a .xex can be started from its menu" bash -c "grep -qF '|[ >Start it Copy' '$WORK/out' && grep -qF 'launched: $FM/tool/default.xex' '$WORK/out'"
+# A pipe is a file that takes as long as whoever writes it: the copy's dialog, hidden, then its end; and one cancelled.
+slow_file() {
+	mkfifo "$FM/slow.bin"
+	timeout 20 bash -c 'exec 3>"$1"; sleep "$2"; echo data >&3' _ "$FM/slow.bin" "$1" &
+}
+slow_file 3
+runfm $AT select:slow.bin y pick:Copy pick:games start a real:900 screen a screen b b b pick:Exit screen pick:Files until:"Copied 1 file"
+check "a longer copy has a dialog with how far it is, Hide selected" bash -c "grep -qF '|[ Copying slow.bin' '$WORK/out' && grep -qF 'To $FM/games' '$WORK/out' && grep -qF '|[ Cancel >Hide' '$WORK/out'"
+check "hidden, it carries on, Files closed too, and finishes" bash -c "grep -qF 'notify: Copied 1 file' '$WORK/out' && [ \"\$(cat '$FM/games/slow.bin')\" = data ]"
+check "Lumen doesn't end during it" has "notify: Files are being copied, moved or deleted"
+wait
+rm -f "$FM/slow.bin" "$FM/games/slow.bin"
+echo old >"$FM/games/slow.bin"
+slow_file 2
+runfm $AT select:slow.bin y pick:Copy pick:games start a pick:Replace real:900 pick:Cancel until:"Cancelled after"
+check "cancelled, what it was to replace is as it was" bash -c "[ \"\$(cat '$FM/games/slow.bin')\" = old ] && [ -z \"\$(find '$FM' -name '*.part')\" ]"
+wait
+rm -f "$FM/slow.bin"
+# Details, sorting, and marking all.
+runfm $AT select:stuff y pick:Details real:300 screen b select:plain.txt y pick:Details real:300 screen
+check "Details adds up a folder" bash -c "grep -qF 'Folder in $FM' '$WORK/out' && grep -qF 'Size: 7 bytes' '$WORK/out' && grep -qF 'Holds: 2 files, 1 folder' '$WORK/out'"
+check "and says when a file changed" bash -c "grep -qE 'Changed: 2020-01-0[123] ' '$WORK/out'"
+runfm $AT start pick:"Sort by" pick:Size screen start pick:"Sort by" pick:Date screen
+check "sorted by size, the biggest file is first" bash -c "awk '/^\+-/{n++} n==1' '$WORK/out' | grep -A1 -E 'ui +folder|tool +folder' | grep -qE 'big.txt|lumen.db'"
+check "sorted by date, the dates show, the oldest last" bash -c "awk '/^\+-/{n++} n==2' '$WORK/out' | grep -E '^\|[ >] ' | tail -1 | grep -qE 'plain.txt +2020-01-0'"
+runfm $AT start pick:"Mark all" screen start pick:"Unmark all" screen
+check "Mark all marks every entry, and Unmark all none" bash -c "grep -qE '^\|_ 9 marked' '$WORK/out' && ! awk '/^\+-/{n++} n==2' '$WORK/out' | grep -q marked"
+# On a PC, deleting a link to a folder deletes the link, never what it points to.
 ln -s "$FM/stuff" "$FM/linkdir"
-runfm start pick:Files down a down y down down down down a up a real:800
+runfm $AT select:linkdir y pick:Delete pick:Delete real:600
 check "deleting a link to a folder leaves the folder" bash -c "! test -e '$FM/linkdir' && test -f '$FM/stuff/b.txt'"
 rm -f "$FM/linkdir"
-runfm start pick:Files down a down a b screen b screen b screen
+runfm $AT pick:stuff b screen b screen b screen
 check "B goes up, the folder it came from selected, then to the drives, then closes" bash -c "grep -qE '^\|> stuff +folder' '$WORK/out' && last_screen() { awk '/^\+-/{buf=\"\"} {buf=buf \$0 \"\n\"} END{printf \"%s\", buf}' '$WORK/out'; }; last_screen | grep -qx '|All games > Menu' "
+# Two notifications reach as high as a dialog's buttons at 480p: the dialog is over them, so Hide is still seen.
+rm -f "$FM/slow.bin" "$FM/games/slow.bin"
+cp -r "$DIST/ui" "$FM/"
+slow_file 2
+runfm --size 640x480 $AT select:plain.txt y pick:Copy select:slow.bin y pick:Copy pick:games start a real:900 pixel:560,314 b until:"Copied 1 file"
+check "480p: notifications don't hide a dialog's buttons" has "pixel 560,314 = FF4FC3B0"
+wait
+rm -f "$FM/slow.bin"
+# Drawn: a menu over the page, at 480p too, and put away.
+cp -r "$DIST/ui" "$FM/"
+for size in 1280x720 640x480; do
+	at=$([ $size = 1280x720 ] && echo 500,300 || echo 330,235)
+	runfm --size $size $AT wait:200 pixel:$at y wait:200 pixel:$at b wait:200 pixel:$at
+	check "a menu is drawn over the page at $size, and put away" bash -c "p=(\$(sed -n 's/^pixel.*= //p' '$WORK/out')); [ \"\${p[0]}\" != \"\${p[1]}\" ] && [ \"\${p[0]}\" = \"\${p[2]}\" ] && ! grep -E 'rml: (error|warning)' '$WORK/out'"
+done
 
+fi
+if part main; then
 # The Guide: ending Lumen under it hangs the console, so a launch or an exit waits for it to close. guide-open and
 # guide-close stand in for it; a plugin's lumen.launch, from a timer, is held the same way.
 GUIDE="$WORK/guide"
@@ -751,7 +839,7 @@ check "and shows with the favorites too" bash -c "awk '/^\|Favorites/,/^\+\$/' '
 rundisc real:2500 a
 check "A starts the disc's game" has "launched: $DISC/default.xex"
 rundisc real:2500 start pick:System screen
-check "System says what's in the drive" bash -c "grep -qE 'Disc drive +an Xbox 360 game, 4D53DD01' '$WORK/out'"
+check "System says what's in the drive" bash -c "grep -qE 'Disc drive +an Xbox 360 game · 4D53DD01' '$WORK/out'"
 check "the disc isn't kept in the cache" bash -c "python3 -c \"import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); sys.exit(c.execute('select count(*) from games where kind = ?', ('disc',)).fetchone()[0] != 0)\" '$DISCB/lumen.db'"
 rundisc real:2500 wait:100 pixel:600,140
 check "it's highlighted in amber, not teal" has "pixel 600,140 = FFE8A33C"
@@ -776,7 +864,7 @@ open(sys.argv[1], "wb").write(xbe)
 ' "$DISC/default.xbe"
 rundisc real:2500 screen start pick:System screen
 check "an original Xbox disc gives its name" bash -c "grep -qF 'notify: Disc: Halo Test' '$WORK/out' && grep -qE '^\|> Halo Test +Disc · 4D530064' '$WORK/out'"
-check "and System says so" bash -c "grep -qE 'Disc drive +an original Xbox game, 4D530064' '$WORK/out'"
+check "and System says so" bash -c "grep -qE 'Disc drive +an original Xbox game · 4D530064' '$WORK/out'"
 
 fi
 
@@ -981,7 +1069,7 @@ end)' real:1500
 	runauto screen real:7000 screen
 	check "covers names a game nothing else names, by itself, from its listing" bash -c "grep -qF '[covers] 415607E1 named Locked Away' '$WORK/out' && grep -qE '^\|  Locked Away' '$WORK/out'"
 	check "and fetches its cover" bash -c "grep -qF '[covers] 415607E1 locked fetched cover 3' '$WORK/out' && test -s '$AUTO/covers/415607E1.png'"
-	check "telling what came" has "notify: Covers: 1 fetched, 1 games named"
+	check "telling what came" has "notify: Covers: 1 fetched, 1 game named"
 	check "a title the copy has nothing for is noted" bash -c "grep -qE '^4C410099 [0-9]+$' '$AUTO/covers/misses.txt'"
 	runauto real:7000
 	check "and isn't asked about again on the next start" lacks "4C410099"
@@ -1098,14 +1186,14 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 	check "the network's games, by title, with their sizes and consoles" bash -c "grep -qE 'Big Game +22.9 MB · 1 console' '$WORK/out' && grep -qE 'Small Game +2.9 MB · 1 console' '$WORK/out'"
 	check "the other console sees this one, and sees it go" bash -c "grep -qF 'peer beside' '$GS/seed.log' && grep -qF 'peer beside left' '$GS/seed.log'"
 
-	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Big Game" a a until:"Downloading: " real:1500 screen down down down down a until:"Download stopped" real:300 screen
+	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Big Game" a a until:"Downloading: " real:1500 screen down down down down a until:"Stop downloading" pick:Stop until:"Download stopped" real:300 screen
 	check "a download shows its progress" bash -c "grep -qE 'Downloading: [0-9]+% +[0-9.]+ [KM]B of 22.9 MB' '$WORK/out' && grep -qE 'Consoles sending +1$' '$WORK/out'"
 	check "Stop download stops it" has "notify: Download stopped"
 	check "and deletes what had come" bash -c "! ls -A '$GS/share' | grep -q ."
 
 	# The download on the main screen: its row on the games, with its progress, which A opens as the Download page,
 	# where Stop download stops it.
-	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Big Game" a a until:"Downloading:" b b b b until:"% · " screen a until:"All games > Download" real:300 screen down down down down down a until:"Download stopped" real:300 screen
+	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Big Game" a a until:"Downloading:" b b b b until:"% · " screen a until:"All games > Download" real:300 screen down down down down down a until:"Stop downloading" pick:Stop until:"Download stopped" real:300 screen
 	check "a download is on the games while it runs, with its progress" bash -c "grep -qE '^\|> Big Game +([0-9]+% · [0-9.]+ [KMG]?B of [0-9.]+ [MG]B|Looking for consoles)' '$WORK/out'"
 	check "A on it opens the Download page" bash -c "grep -qF 'All games > Download' '$WORK/out' && grep -qE 'Consoles sending +[0-9]' '$WORK/out' && grep -qF 'Stop download' '$WORK/out'"
 	check "where Stop download stops it, deleting what had come" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && grep -qF 'gameshare: download cancelled' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
@@ -1116,7 +1204,7 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 	rungs real:300 rb until:"Big Game" screen a until:"Consoles sharing it" screen
 	check "On the network lists the other consoles' games" bash -c "grep -qF '|On the network' '$WORK/out' && grep -qE '^\|> Big Game +23 MB · Folder game · 1 console' '$WORK/out' && grep -qE 'Small Game +3 MB · Folder game · 1 console' '$WORK/out'"
 	check "A opens a game's page, which offers it with the space there is" bash -c "grep -qF 'On the network > Big Game' '$WORK/out' && grep -qE 'Consoles sharing it +1' '$WORK/out' && grep -qE '^\|> Download to this console +[0-9.]+ [MG]B free' '$WORK/out'"
-	rungs real:300 rb until:"Big Game" a until:"Download to this console" a until:"Downloading Big Game" real:500 screen a until:"On the network > Download" real:300 down down down down down a until:"Download stopped" real:300
+	rungs real:300 rb until:"Big Game" a until:"Download to this console" a until:"Downloading Big Game" real:500 screen a until:"On the network > Download" real:300 down down down down down a until:"Stop downloading" pick:Stop until:"Download stopped" real:300
 	check "Download to this console starts it, on the games first" bash -c "grep -qF 'notify: Downloading Big Game' '$WORK/out' && grep -qE '^\|> Big Game +([0-9]+% · |Looking)' '$WORK/out'"
 	check "and the Download page stops it" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
 	# Asked for during a download, a game waits its turn: Download next on its page, listed on the Download page,
@@ -1129,7 +1217,7 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 		LGS_PIDS="$!"
 	}
 	gs_seed 120
-	rungs real:300 rb until:"Big Game" a until:"Download to this console" a until:"Downloading Big Game" down a until:"Download next" screen a until:"1 more waiting" until:"waiting to download" screen up a until:"Next: Small Game" screen down down down down down down a until:"taken out of the queue" until-not:"Next: Small Game" screen a until:"Download stopped" real:300
+	rungs real:300 rb until:"Big Game" a until:"Download to this console" a until:"Downloading Big Game" down a until:"Download next" screen a until:"1 more waiting" until:"waiting to download" screen up a until:"Next: Small Game" screen down down down down down down a until:"taken out of the queue" until-not:"Next: Small Game" screen a until:"Stop downloading" pick:Stop until:"Download stopped" real:300
 	check "a game asked for during a download is offered to download next" bash -c "grep -qE '^\|> Download next +after Big Game' '$WORK/out'"
 	check "and waits its turn" bash -c "grep -qF 'notify: Small Game waits its turn: 1 ahead of it' '$WORK/out' && grep -qF 'gameshare: queued Small Game, 1 waiting' '$WORK/out'"
 	check "On the network says so, and the download's row how many wait" bash -c "grep -qE 'Small Game +3 MB · waiting to download' '$WORK/out' && grep -qE 'Big Game +.*· 1 more waiting' '$WORK/out'"
@@ -1138,7 +1226,7 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 	check "and Stop download stops the download" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && ! ls -A '$GS/share' | grep -q ."
 	# The same through the gameshare plugin's pages: Download next, and the Download page listing it, where A takes it
 	# out of the queue.
-	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Big Game" a a until:"Downloading" b until:"Small Game" down a until:"Download next" screen a until:"waits its turn" until:"waiting to download" screen up a until:"Next: Small Game" screen down down down down down a until:"taken out of the queue" until-not:"Next: Small Game" screen a until:"Download stopped" real:300
+	rungs start pick:"Game Share" real:300 pick:"Games on the network" until:"Big Game" a a until:"Downloading" b until:"Small Game" down a until:"Download next" screen a until:"waits its turn" until:"waiting to download" screen up a until:"Next: Small Game" screen down down down down down a until:"taken out of the queue" until-not:"Next: Small Game" screen a until:"Stop downloading" pick:Stop until:"Download stopped" real:300
 	check "the plugin offers a game to download next during a download" bash -c "grep -qE '^\|> Download next +after the download running' '$WORK/out' && grep -qF 'notify: Small Game waits its turn: 1 ahead of it' '$WORK/out'"
 	check "its Games on the network says it's waiting" bash -c "grep -qE 'Small Game +2.9 MB · waiting to download' '$WORK/out'"
 	check "and its Download page lists it next, where A takes it out" bash -c "grep -qE 'Next: Small Game +2.9 MB · A takes it out' '$WORK/out' && grep -qF 'notify: Small Game taken out of the queue' '$WORK/out'"
@@ -1148,7 +1236,7 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 	rungs real:300 rb until:"Big Game" a until:"Download to this console" a until:"Downloading Big Game" real:2500
 	check "Lumen's end stops a download, noting where it got to" bash -c "grep -qE 'gameshare: download stopped at [1-9][0-9]* of 92 chunks' '$WORK/out' && [ -f '$GS/share/.$BIG.progress' ]"
 	check "and lumen.db keeps it, to carry on with" bash -c "[ \$(python3 -c \"import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from downloads').fetchone()[0])\" '$GS/lumen.db') -eq 1 ]"
-	rungs real:4000 screen a until:"All games > Download" real:300 down down down down down a until:"Download stopped" real:300
+	rungs real:4000 screen a until:"All games > Download" real:300 down down down down down a until:"Stop downloading" pick:Stop until:"Download stopped" real:300
 	check "the next start carries on with it" bash -c "grep -qF 'gameshare: carrying on with 1 download' '$WORK/out' && grep -qE 'gameshare: carrying on: [1-9][0-9]* of 92 chunks had come before' '$WORK/out'"
 	check "on the games at once" bash -c "grep -qE '^\|> Big Game +([0-9]+% · |Looking for consoles)' '$WORK/out'"
 	check "and stopped, it's gone from lumen.db and its folder with its note" bash -c "grep -qF 'notify: Download stopped' '$WORK/out' && ! ls -A '$GS/share' | grep -q . && [ \$(python3 -c \"import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from downloads').fetchone()[0])\" '$GS/lumen.db') -eq 0 ]"
@@ -1157,7 +1245,7 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 	check "Game Share's page has its name and where it downloads to, while it's on" bash -c "grep -qE 'Name +beside' '$WORK/out' && grep -qE 'Downloads to +$GS/share' '$WORK/out'"
 	check "a name typed is saved and shared at once" bash -c "grep -qx 'gameshare_name = Den 360' '$GS/lumen.ini' && grep -qF 'notify: Game Share'\''s name: Den 360' '$WORK/out' && grep -qF 'gameshare: sharing 1 game folder(s) as Den 360' '$WORK/out' && grep -qE '^\\|> Name +Den 360' '$WORK/out'"
 	rungs start pick:"Game Share" pick:"Downloads to" real:300 screen a real:1500
-	check "the download folder's page offers the game folders, saying which is chosen" bash -c "grep -qF 'Game Share > Downloads to' '$WORK/out' && grep -qE 'The first game folder' '$WORK/out' && grep -qF '$GS/elsewhere' '$WORK/out' && grep -qE '$GS/share +chosen; not a game folder' '$WORK/out'"
+	check "the download folder's page offers the game folders, saying which is chosen" bash -c "grep -qF 'Game Share > Downloads to' '$WORK/out' && grep -qE 'The first game folder' '$WORK/out' && grep -qF '$GS/elsewhere' '$WORK/out' && grep -qE '$GS/share +in use · not a game folder' '$WORK/out'"
 	check "choosing one saves it and shares from it at once" bash -c "grep -qx 'gameshare_folder =' '$GS/lumen.ini' && grep -qF 'notify: Game Share downloads to the first game folder' '$WORK/out' && grep -qF 'gameshare: sharing 1 game folder(s) as Den 360; downloads to $GS/elsewhere' '$WORK/out'"
 	gs_ini "$GS/elsewhere" on >"$GS/lumen.ini"
 	gs_seed 30
@@ -1471,14 +1559,14 @@ PY
 	check "as covers, it shows as a CD" has "ui: cover ui/images/music-cd.png: made from 300x420"
 	rm -f "$MU/lumen.ini"
 	runcd real:2500 start pick:System screen
-	check "System says a music CD is in the drive" bash -c "grep -qE 'Disc drive +a music CD, 2 tracks' '$WORK/out'"
+	check "System says a music CD is in the drive" bash -c "grep -qE 'Disc drive +a music CD · 2 tracks' '$WORK/out'"
 
 	printf 'music = %s\n' "$MU/music/Empty" >"$MU/lumen.ini"
 	runmu back screen
 	check "no albums says where they're looked for" bash -c "grep -qE '^\|> No albums yet +folders of MP3, FLAC, OGG or WAV files' '$WORK/out' && grep -qE 'Music folders +$MU/music/Empty' '$WORK/out'"
 	rm -f "$MU/lumen.ini"
 	# Music folders, last on the Music page: the folders albums are looked in, removed and added as Game folders are.
-	runmu back up a screen down a screen up a real:300 screen a down a up a real:300 screen
+	runmu back up a screen down a screen pick:"Stop looking" real:300 screen a pick:"$MU" start a real:300 screen
 	check "Music folders lists where albums are looked for, with their albums" bash -c "grep -qF 'Music > Music folders' '$WORK/out' && grep -qE '^\|  $MU/music +2 albums' '$WORK/out'"
 	check "a folder removed is saved, and the albums looked for again" bash -c "grep -qF 'notify: No longer looking in $MU/music' '$WORK/out' && grep -qF 'music: 0 albums in 0 folders' '$WORK/out'"
 	check "a folder added through the browser is saved, its albums found" bash -c "grep -qF 'notify: Added 1 folder' '$WORK/out' && grep -qxF 'music = $MU' '$MU/lumen.ini' && grep -qE '^\|  $MU +2 albums' '$WORK/out'"
@@ -1489,7 +1577,7 @@ fi
 
 fi
 
-if part main; then
+if part pages; then
 
 # Writing plugins: values a plugin saves (lumen.store), its own and lasting across starts; what it says of itself
 # (lumen.about) on the Plugins page; json.encode and format; and reloading the plugins from the Plugins page. A folder

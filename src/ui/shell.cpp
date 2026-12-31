@@ -25,6 +25,7 @@
 extern "C" {
 #include "lm_app.h"
 #include "lm_db.h"
+#include "lm_files.h"
 #include "lm_platform.h"
 #include "lm_visual.h"
 }
@@ -237,6 +238,8 @@ struct Shell::State {
 	// The dialog shown, and whether its words are more than fit, so up and down scroll them.
 	int dialog_id = 0;
 	bool dialog_scrolls = false;
+	// A menu's option chosen, to be brought into view once it's laid out.
+	bool dialog_settle = false;
 	time_t minute = 0;
 	bool clock_12h = false;
 	uint32_t clock_version = 0;
@@ -302,9 +305,16 @@ struct Shell::State {
 	void ShowPath()
 	{
 		Rml::String rml;
-		for (size_t i = 0; i < app->depth; i++) {
+		// A folder's path has only the page it was opened from before it, and on a 480p screen nothing, or its end, which
+		// matters most, would be cut off.
+		size_t first = 0;
+		if (app->depth && (app->stack[app->depth - 1]->kind == LM_PAGE_FILES || app->stack[app->depth - 1]->kind == LM_PAGE_BROWSE)) {
+			const size_t shown = small || app->depth < 2 ? 1 : 2;
+			first = app->depth - shown;
+		}
+		for (size_t i = first; i < app->depth; i++) {
 			const bool top = i + 1 == app->depth;
-			if (i)
+			if (i > first)
 				rml += " \xE2\x80\xBA ";
 			rml += top ? "<span class=\"here\">" + escape(app->stack[i]->title) + "</span>" : escape(app->stack[i]->title);
 		}
@@ -329,10 +339,10 @@ struct Shell::State {
 		if (app->dialog.id) {
 			hint("a", "A", "choose");
 			if (app->dialog.button_count > 1)
-				hint("bumper", "Left Right", "change");
-			if (dialog_scrolls)
+				hint("bumper", app->dialog.menu ? "Up Down" : "Left Right", app->dialog.menu ? "move" : "change");
+			if (dialog_scrolls && !app->dialog.menu)
 				hint("bumper", "Up Down", "scroll");
-			hint("b", "B", "cancel");
+			hint("b", "B", escape(app->dialog.back).c_str());
 			SetText("hints", rml);
 			return;
 		}
@@ -348,15 +358,18 @@ struct Shell::State {
 			hint("bumper", bumpers, "category");
 			hint("start", "Start", "menu");
 			hint("start", "Back", "music");
-		} else if (page.kind == LM_PAGE_BROWSE) {
-			hint("a", "A", "open");
-			hint("b", "B", "up");
-			hint("x", "X", "mark");
-		} else if (page.kind == LM_PAGE_FILES) {
-			hint("a", "A", "open");
-			hint("b", "B", "up");
-			hint("x", "X", "mark");
-			hint("y", "Y", "actions");
+		} else if (page.kind == LM_PAGE_BROWSE || page.kind == LM_PAGE_FILES) {
+			const bool files = page.kind == LM_PAGE_FILES, drives = page.at_drives != 0;
+			if (page.count)
+				hint("a", "A", "open");
+			hint("b", "B", drives ? "back" : "up");
+			// In Files drives are only opened; an empty folder has only its own menu.
+			if (page.count && !(files && drives))
+				hint("x", "X", "mark");
+			if (page.count && files && !drives)
+				hint("y", "Y", "actions");
+			if (files ? !drives || lm_files_busy(app) : !drives || page.status[0])
+				hint("start", "Start", !files ? "add" : drives ? "progress" : "folder");
 		} else if (page.kind == LM_PAGE_PLAYER) {
 			hint("a", "A", "pause");
 			hint("bumper", bumpers, "track");
@@ -366,12 +379,14 @@ struct Shell::State {
 			hint("x", "X", "shuffle");
 			hint("y", "Y", "stop");
 			hint("b", "B", "back");
-		} else if (page.kind == LM_PAGE_PROGRESS) {
-			hint("b", "B", "cancel");
 		} else if (page.kind == LM_PAGE_COLOR) {
-			hint("a", "A", "choose");
-			hint("bumper", "Left Right", "change");
-			hint("bumper", bumpers, "more");
+			// The sliders move; the rest are chosen.
+			if (page.selected < page.count && page.items[page.selected].action == LM_ACT_THEME_HSL) {
+				hint("bumper", "Left Right", "change");
+				hint("bumper", bumpers, "more");
+			} else {
+				hint("a", "A", "choose");
+			}
 			hint("b", "B", "done");
 		} else if (page.kind == LM_PAGE_EDITOR) {
 			hint("a", "A", "edit line");
@@ -379,21 +394,27 @@ struct Shell::State {
 			hint("x", "X", "save");
 			hint("y", "Y", "line");
 		} else {
-			hint("a", "A", "select");
+			// Not on a row that only says something.
+			if (page.selected < page.count && page.items[page.selected].action != LM_ACT_NONE)
+				hint("a", "A", "choose");
 			if (app->depth > 1)
 				hint("b", "B", "back");
 		}
 		// The triggers, on any list long enough to want them.
 		const bool lists = page.kind == LM_PAGE_GAMES || page.kind == LM_PAGE_LIST || page.kind == LM_PAGE_BROWSE ||
 			page.kind == LM_PAGE_FILES;
-		if (lists && page.count >= LM_FAST_MIN_ITEMS && !(small && page.kind == LM_PAGE_GAMES))
+		if (lists && page.count >= LM_FAST_MIN_ITEMS && !(small && (page.kind == LM_PAGE_GAMES || page.kind == LM_PAGE_FILES)))
 			hint("bumper", "LT RT", "scroll");
 		SetText("hints", rml);
 	}
 
-	// A row's label, after its colour's swatch when it has one.
+	// A row's label, after its icon or its colour's swatch when it has one.
 	static Rml::String LabelRml(const lm_item& item)
 	{
+		// By lm_icon: the classes ui/shell.rcss gives their pictures.
+		static const char* const icons[] = { "", "drive", "folder", "file", "text", "image", "music", "program", "archive", "mark" };
+		if (item.icon != LM_ICON_NONE)
+			return Rml::String("<span class=\"kind-icon ") + icons[item.icon] + "\"></span>" + escape(item.label);
 		if (!item.has_swatch)
 			return escape(item.label);
 		char style[64];
@@ -933,17 +954,24 @@ struct Shell::State {
 				SetText("dialog-title", escape(dialog.title));
 				SetText("dialog-text", LinesRml(dialog.text));
 				element->SetClass("progress", dialog.progress >= 0);
+				element->SetClass("menu", dialog.menu != 0);
+				element->SetClass("wordless", !dialog.text[0] && !dialog.picture[0]);
 				if (Rml::Element* fill = Get("dialog-fill"))
 					fill->SetProperty("width", std::to_string((float)std::max(dialog.progress, 0) * 100.0f / (float)LM_DIALOG_FULL) + "%");
 				SetText("dialog-status", escape(dialog.status));
 				Rml::String rml;
 				for (int i = 0; i < dialog.button_count; i++)
-					rml += Rml::String("<div class=\"dialog-button") + (i == dialog.selected ? " selected" : "") + "\">" +
-						escape(dialog.buttons[i]) + "</div>";
-				if (rml != dialog_buttons) {
+					rml += "<div class=\"dialog-button\">" + escape(dialog.buttons[i]) + "</div>";
+				// Another dialog's are made again even when they're the same, so its menu starts at its top.
+				if (rml != dialog_buttons || dialog.id != dialog_id) {
 					dialog_buttons = rml;
+					SetText("dialog-buttons", "");
 					SetText("dialog-buttons", rml);
 				}
+				if (Rml::Element* buttons = Get("dialog-buttons"))
+					for (int i = 0; i < buttons->GetNumChildren(); i++)
+						buttons->GetChild(i)->SetClass("selected", i == dialog.selected);
+				dialog_settle = dialog.menu != 0;
 			}
 		}
 		// Its words scrolled, two lines a press, when they're more than fit: known once they've been laid out.
@@ -1466,6 +1494,10 @@ struct Shell::State {
 				SetText("cover-count", "");
 			}
 			SetText("empty", escape(page.empty));
+			// The page's status takes the version's place in the footer.
+			SetText("status", escape(page.status));
+			if (Rml::Element* footer = Get("footer"))
+				footer->SetClass("status", page.status[0] != '\0');
 		}
 		if (remade || page.selected != selected)
 			Select(page, page.selected, remade);
@@ -1510,6 +1542,13 @@ struct Shell::State {
 	// After a remake's layout: the list's scroll back where it was, or the row centred, with the selection in view.
 	void Settle()
 	{
+		if (dialog_settle) {
+			dialog_settle = false;
+			Rml::Element* buttons = Get("dialog-buttons");
+			if (Rml::Element* option = buttons ? buttons->GetChild(app->dialog.selected) : nullptr)
+				option->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest,
+					Rml::ScrollBehavior::Instant, Rml::ScrollParentage::Closest));
+		}
 		if (!settle)
 			return;
 		settle = false;

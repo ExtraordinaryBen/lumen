@@ -112,7 +112,7 @@ static void gameshare_save(lm_app *app, const char *key, const char *value, cons
 	if (lm_config_write(app->base, key, &value, value[0] ? 1 : 0, comment) == 0)
 		lm_log("config: %s = %s", key, value);
 	else
-		lm_app_notify(app, "Couldn't save lumen.ini");
+		lm_app_notify(app, LM_NOT_SAVED);
 	lm_app_gameshare_restart(app);
 	lm_settings_refresh(app);
 }
@@ -148,17 +148,17 @@ static void fill_folders(lm_app *app, lm_page *page)
 {
 	lm_page_clear(page);
 	const char *chosen = app->gameshare_config.folder;
-	lm_page_add(page, "The first game folder", chosen[0] ? "" : "chosen", LM_ACT_GAMESHARE_FOLDER, -1);
+	lm_page_add(page, "The first game folder", chosen[0] ? "" : "in use", LM_ACT_GAMESHARE_FOLDER, -1);
 	for (size_t i = 0; i < app->library.root_count; i++)
-		lm_page_add(page, app->library.roots[i], strcmp(chosen, app->library.roots[i]) == 0 ? "chosen" : "",
+		lm_page_add(page, app->library.roots[i], strcmp(chosen, app->library.roots[i]) == 0 ? "in use" : "",
 			LM_ACT_GAMESHARE_FOLDER, (int)i);
 	/* A folder lumen.ini names that isn't a game folder, shown so it can be left. */
 	int listed = !chosen[0];
 	for (size_t i = 0; i < app->library.root_count && !listed; i++)
 		listed = strcmp(chosen, app->library.roots[i]) == 0;
 	if (!listed)
-		lm_page_add(page, chosen, "chosen; not a game folder", LM_ACT_NONE, 0);
-	snprintf(page->empty, sizeof page->empty, "No game folders: Menu > Games > Game folders adds them.");
+		lm_page_add(page, chosen, "in use \xC2\xB7 not a game folder", LM_ACT_NONE, 0);
+	snprintf(page->empty, sizeof page->empty, "No game folders. Menu > Games > Game folders adds them.");
 }
 
 /* The Menu, which Start opens from the games, and its areas' pages. */
@@ -213,7 +213,8 @@ static void fill_menu(lm_app *app, lm_page *page)
 	lm_page_add(page, "Plugins", text, LM_ACT_AREA, PAGE_PLUGINS);
 	lm_page_add(page, "Settings", lm_theme_preset_name(&app->theme), LM_ACT_AREA, PAGE_SETTINGS);
 	lm_page_add(page, "System", "", LM_ACT_SYSTEM, 0);
-	lm_page_add(page, "Exit to the Xbox dashboard", "", LM_ACT_EXIT, 0);
+	/* On the original Xbox Lumen is the dashboard, so ending it starts the console again (lm_exit). */
+	lm_page_add(page, strcmp(lm_platform_name, "xbox") == 0 ? "Restart the console" : "Exit to the Xbox dashboard", "", LM_ACT_EXIT, 0);
 }
 
 /* Games: scanning and the folders, how the games show, and the plugins' entries for them. */
@@ -330,12 +331,14 @@ static void cycle(lm_app *app, int id)
 	if (id < 0 || id >= LM_SETTING_COUNT)
 		return;
 	const setting_def *def = &SETTINGS[id];
-	app->settings[id] = (app->settings[id] + 1) % def->count;
+	/* The original Xbox has none of the kinds of game that come after "All games". */
+	const int count = id == LM_SET_MAIN_SCREEN && strcmp(lm_platform_name, "xbox") == 0 ? 2 : def->count;
+	app->settings[id] = (app->settings[id] + 1) % count;
 	const char *value = def->values[app->settings[id]];
 	if (lm_config_write(app->base, def->key, &value, 1, def->comment) == 0)
 		lm_log("config: %s = %s", def->key, value);
 	else
-		lm_app_notify(app, "Couldn't save lumen.ini");
+		lm_app_notify(app, LM_NOT_SAVED);
 	if (id == LM_SET_GAMES_VIEW)
 		app->covers = app->settings[id] == 1;
 	else if (id == LM_SET_GAMESHARE)
@@ -367,7 +370,7 @@ static void ftp_typed(lm_app *app, const char *text, int arg, const char *path)
 	if (lm_config_write(app->base, key, &text, 1, arg ? COMMENT_PASSWORD : COMMENT_USER) == 0)
 		lm_log("config: %s saved", key);
 	else
-		lm_app_notify(app, "Couldn't save lumen.ini");
+		lm_app_notify(app, LM_NOT_SAVED);
 	lm_app_ftp_restart(app);
 	lm_settings_refresh(app);
 }
@@ -413,7 +416,7 @@ int lm_settings_activate(lm_app *app, lm_page *page, const lm_item *item)
 			NULL);
 		return 1;
 	case LM_ACT_GAMESHARE_NAME:
-		lm_app_ask_text(app, "Game Share name: how the other consoles see this one", app->gameshare_config.name,
+		lm_app_ask_text(app, "Name: how the other consoles see this one", app->gameshare_config.name,
 			sizeof app->gameshare_config.name, name_typed, 0, NULL);
 		return 1;
 	case LM_ACT_GAMESHARE_FOLDERS: {

@@ -101,7 +101,8 @@ doesn't start without. A native plugin is the place for that, once xsdk loads th
      games and highlighted amber), and launches and exits held while the Guide is open, as ending under it hangs the
      console.
    - Done on a PC, console run pending: a file manager (Files): copy, move, rename, delete and new folders, several
-     at once, the copying on a thread of its own with its progress shown; and a text editor, line by line through
+     at once, the copying on a thread of its own with its progress shown, and after 0.5.4 menus, what to do about names
+     already taken, sorting and details, in dialogs (docs/HIG.md); and a text editor, line by line through
      the on-screen keyboard.
    - Done on a PC, console run pending: system information on the System page: the kernel's version, memory free,
      and each drive's free space. Temperatures (and the console's model) need the SMC, through `HalSendSMCMessage`,

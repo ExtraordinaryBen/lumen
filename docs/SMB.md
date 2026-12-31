@@ -71,7 +71,7 @@ Decides the server half cheaply.
   threads), with an API the pages call and poll: connect, list a folder, stat, read at an offset, and later write, make a
   folder, delete, rename. Errors come back as text for the page.
 - **A remote-file source for the copy code.** `lm_fileops.c`'s `copy_file` reads with `fopen`; it takes a source that's
-  either a local path or a share's file, so Files' copy and move work from a share to a drive, with its progress page.
+  either a local path or a share's file, so Files' copy and move work from a share to a drive, with its progress.
   About 17 file-system calls live in that file.
 - **Pages** (Menu > Files, beside the drives): Network shares, listing the ones saved, with **Add a share**. Adding asks
   for the server (an address or a DNS name), the share, the user and the password, with the on-screen keyboard, one after

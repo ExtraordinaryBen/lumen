@@ -478,7 +478,7 @@ if(NOT XSDK AND NOT NXDK)
 	add_test(NAME homebrew COMMAND bash ${CMAKE_SOURCE_DIR}/tests/homebrew/run.sh $<TARGET_FILE:lumen_host> ${DIST})
 	set_tests_properties(homebrew PROPERTIES SKIP_RETURN_CODE 77)
 	# In parts that run side by side (ctest -j), those waiting on real time apart from the rest.
-	foreach(part main discs network music ftp clock)
+	foreach(part main files pages discs network music ftp clock)
 		add_test(NAME host_${part} COMMAND bash ${CMAKE_SOURCE_DIR}/tests/run_host.sh $<TARGET_FILE:lumen_host> ${DIST}
 			${CMAKE_BINARY_DIR}/native $<TARGET_FILE:lgsd>)
 		set_tests_properties(host_${part} PROPERTIES ENVIRONMENT LUMEN_HOST_PART=${part})

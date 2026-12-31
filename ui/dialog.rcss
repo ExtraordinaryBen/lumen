@@ -3,6 +3,8 @@
    and one that has rules for them wins. */
 
 #dialog {
+	/* Over the notifications, which would hide its buttons. */
+	z-index: 10;
 	display: none;
 	position: absolute;
 	left: 0;
@@ -142,8 +144,47 @@
 	font-weight: bold;
 }
 
+/* Without words, no room for them. */
+#dialog.wordless #dialog-body {
+	display: none;
+}
+
+/* A menu: its options one under another, scrolling when there are more than fit. */
+#dialog.menu #dialog-box {
+	width: 480dp;
+	padding: 24dp 20dp 20dp 20dp;
+}
+
+#dialog.menu #dialog-title {
+	margin: 0 12dp;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#dialog.menu #dialog-buttons {
+	display: block;
+	flex: 0 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	margin-top: 14dp;
+}
+
+#dialog.menu .dialog-button {
+	margin-left: 0;
+	padding: 0 12dp;
+	background-color: transparent;
+	text-align: left;
+	color: var(--text);
+}
+
+#dialog.menu .dialog-button.selected {
+	background-color: var(--accent);
+	color: var(--on-accent);
+}
+
 /* The footer says what the dialog's buttons do, so it isn't dimmed with the page. */
 #footer.dialog {
 	position: relative;
-	z-index: 1;
+	z-index: 11;
 }

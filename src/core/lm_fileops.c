@@ -8,8 +8,10 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
+#include "lm_app.h"
 #include "lm_platform.h"
 
 enum {
@@ -19,8 +21,12 @@ enum {
 	NAME_MAX_BYTES = 42,
 };
 
+/* A file on its way into the place of another, in the same folder until it's whole. */
+static const char PART_NAME[] = "~lumen-copy.part";
+
 struct lm_fileop {
 	lm_fileop_kind kind;
+	lm_fileop_clash clash;
 	char (*sources)[LM_PATH_BYTES];
 	size_t count;
 	char destination[LM_PATH_BYTES];
@@ -87,6 +93,9 @@ static void count(lm_fileop *op, const char *path)
 		pthread_mutex_unlock(&op->lock);
 		return;
 	}
+	pthread_mutex_lock(&op->lock);
+	op->progress.folders_total++;
+	pthread_mutex_unlock(&op->lock);
 	DIR *dir = opendir(path);
 	if (dir == NULL)
 		return;
@@ -101,7 +110,7 @@ static void count(lm_fileop *op, const char *path)
 	closedir(dir);
 }
 
-static int copy_file(lm_fileop *op, const char *from, const char *to)
+static int copy_bytes(lm_fileop *op, const char *from, const char *to)
 {
 	working_on(op, from);
 	FILE *in = fopen(from, "rb");
@@ -144,6 +153,56 @@ static int copy_file(lm_fileop *op, const char *from, const char *to)
 	return 0;
 }
 
+/* The whole file at part put in place of the one at to, which goes only now. FATX won't rename over a file. */
+static int swap_in(lm_fileop *op, const char *part, const char *to)
+{
+	if (remove(to) != 0)
+		return fail(op, "can't replace %s: %s", to);
+	if (rename(part, to) != 0)
+		return fail(op, "can't replace %s: %s", to);
+	return 0;
+}
+
+static int part_beside(const char *path, char *out, size_t out_bytes)
+{
+	char folder[LM_PATH_BYTES];
+	return lm_path_parent(path, folder, sizeof folder, NULL, 0) == 0 && lm_path_join(out, out_bytes, folder, PART_NAME) == 0 ? 0 : -1;
+}
+
+/* Says why when what's at to can't make way for a file or, with dir, take a folder's files. */
+static int types_differ(lm_fileop *op, const struct stat *there, int dir, const char *to)
+{
+	if (!S_ISDIR(there->st_mode) == !dir)
+		return 0;
+	char text[LM_PATH_BYTES + 64];
+	snprintf(text, sizeof text, dir ? "%s is a file, not a folder" : "%s is a folder, not a file", to);
+	fail_with(op, text);
+	return 1;
+}
+
+static int copy_file(lm_fileop *op, const char *from, const char *to)
+{
+	struct stat there;
+	char part[LM_PATH_BYTES];
+	if (stat(to, &there) != 0)
+		return copy_bytes(op, from, to);
+	if (types_differ(op, &there, 0, to))
+		return -1;
+	if (part_beside(to, part, sizeof part) != 0) {
+		fail_with(op, "a path is too long");
+		return -1;
+	}
+	if (copy_bytes(op, from, part) != 0)
+		return -1;
+	if (swap_in(op, part, to) != 0) {
+		/* Kept if the old one has gone already: it's the only one then. */
+		if (stat(to, &there) == 0)
+			remove(part);
+		return -1;
+	}
+	return 0;
+}
+
 static int copy_tree(lm_fileop *op, const char *from, const char *to)
 {
 	struct stat info;
@@ -151,8 +210,13 @@ static int copy_tree(lm_fileop *op, const char *from, const char *to)
 		return fail(op, "can't read %s: %s", from);
 	if (!S_ISDIR(info.st_mode))
 		return copy_file(op, from, to);
-	if (mkdir(to, 0755) != 0 && errno != EEXIST)
+	struct stat there;
+	if (stat(to, &there) == 0) {
+		if (types_differ(op, &there, 1, to))
+			return -1;
+	} else if (mkdir(to, 0755) != 0) {
 		return fail(op, "can't make %s: %s", to);
+	}
 	DIR *dir = opendir(from);
 	if (dir == NULL)
 		return fail(op, "can't read %s: %s", from);
@@ -189,7 +253,7 @@ static int stat_entry(const char *path, struct stat *info)
 #endif
 }
 
-static int delete_tree(lm_fileop *op, const char *path)
+static int delete_tree(lm_fileop *op, const char *path, int counted)
 {
 	struct stat info;
 	if (stat_entry(path, &info) != 0)
@@ -198,7 +262,8 @@ static int delete_tree(lm_fileop *op, const char *path)
 	if (!S_ISDIR(info.st_mode)) {
 		if (remove(path) != 0)
 			return fail(op, "can't delete %s: %s", path);
-		add_done(op, 1, (uint64_t)info.st_size);
+		if (counted)
+			add_done(op, 1, (uint64_t)info.st_size);
 		return 0;
 	}
 	DIR *dir = opendir(path);
@@ -215,7 +280,7 @@ static int delete_tree(lm_fileop *op, const char *path)
 			break;
 		}
 		if (lm_path_join(child, sizeof child, path, entry->d_name) == 0)
-			result = delete_tree(op, child);
+			result = delete_tree(op, child, counted);
 	}
 	closedir(dir);
 	if (result == 0 && rmdir(path) != 0)
@@ -250,62 +315,219 @@ static int destination_for(lm_fileop *op, const char *source, char *out, size_t 
 	return -1;
 }
 
+int lm_fileop_same_path(const char *a, const char *b)
+{
+	return strcmp(lm_platform_name, "host") != 0 ? strcasecmp(a, b) == 0 : strcmp(a, b) == 0;
+}
+
+/* Whether path is folder or something in it. */
+static int within(const char *path, const char *folder)
+{
+	const size_t length = strlen(folder);
+	const int same = strcmp(lm_platform_name, "host") != 0 ? strncasecmp(path, folder, length) == 0 :
+		strncmp(path, folder, length) == 0;
+	return same && (path[length] == '\0' || path[length] == lm_sep || (length && folder[length - 1] == lm_sep));
+}
+
+/* Where source goes by its own name, whether something is there, and whether that's source itself. */
+static int place_of(const char *source, const char *destination, char *out, size_t out_bytes, int *taken, int *itself)
+{
+	const char *slash = strrchr(source, lm_sep);
+	struct stat info;
+	*taken = *itself = 0;
+	if (lm_path_join(out, out_bytes, destination, slash && slash[1] ? slash + 1 : source) != 0)
+		return -1;
+	*itself = lm_fileop_same_path(source, out);
+	*taken = stat(out, &info) == 0;
+	return 0;
+}
+
+size_t lm_fileop_clashes(const char (*sources)[LM_PATH_BYTES], size_t count, const char *destination, size_t *first)
+{
+	size_t clashes = 0;
+	for (size_t i = 0; i < count; i++) {
+		char place[LM_PATH_BYTES];
+		int taken, itself;
+		if (place_of(sources[i], destination, place, sizeof place, &taken, &itself) != 0 || !taken || itself)
+			continue;
+		if (clashes++ == 0 && first)
+			*first = i;
+	}
+	return clashes;
+}
+
+/* Whether the destination's drive has room for bytes more; it says so when it hasn't. Unknown counts as room. */
+static int room_for(lm_fileop *op, uint64_t bytes)
+{
+	struct statvfs info;
+	if (statvfs(op->destination, &info) != 0 || info.f_blocks == 0)
+		return 1;
+	const uint64_t room = (uint64_t)info.f_bavail * (info.f_frsize ? info.f_frsize : info.f_bsize);
+	if (bytes <= room)
+		return 1;
+	char need[32], have[32], text[128];
+	lm_size_text(bytes, need, sizeof need);
+	lm_size_text(room, have, sizeof have);
+	snprintf(text, sizeof text, "not enough room: it takes %s, and %s is free", need, have);
+	fail_with(op, text);
+	return 0;
+}
+
+/* The files and bytes under path counted as done, before a rename moves them all at once. */
+static void tally(const char *path, size_t *files, uint64_t *bytes)
+{
+	struct stat info;
+	if (stat(path, &info) != 0)
+		return;
+	if (!S_ISDIR(info.st_mode)) {
+		(*files)++;
+		*bytes += (uint64_t)info.st_size;
+		return;
+	}
+	DIR *dir = opendir(path);
+	if (dir == NULL)
+		return;
+	struct dirent *entry;
+	char child[LM_PATH_BYTES];
+	while ((entry = readdir(dir)) != NULL)
+		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0 &&
+			lm_path_join(child, sizeof child, path, entry->d_name) == 0)
+			tally(child, files, bytes);
+	closedir(dir);
+}
+
+/* from moved to to: a rename within a drive, a copy and a delete to another. A folder that's there is merged into, and a
+ * file there replaced. */
+static int move_tree(lm_fileop *op, const char *from, const char *to)
+{
+	struct stat info, there;
+	if (stat(from, &info) != 0)
+		return fail(op, "can't read %s: %s", from);
+	const int dir = S_ISDIR(info.st_mode) != 0;
+	working_on(op, from);
+	size_t files = 0;
+	uint64_t bytes = 0;
+	if (stat(to, &there) != 0) {
+		tally(from, &files, &bytes);
+		if (rename(from, to) == 0) {
+			add_done(op, files, bytes);
+			return 0;
+		}
+		/* To another drive. */
+		return room_for(op, bytes) && copy_tree(op, from, to) == 0 ? delete_tree(op, from, 0) : -1;
+	}
+	if (types_differ(op, &there, dir, to))
+		return -1;
+	if (!dir) {
+		char part[LM_PATH_BYTES];
+		if (part_beside(to, part, sizeof part) != 0) {
+			fail_with(op, "a path is too long");
+			return -1;
+		}
+		remove(part);
+		if (rename(from, part) != 0)
+			return copy_file(op, from, to) == 0 ? delete_tree(op, from, 0) : -1;
+		if (swap_in(op, part, to) != 0) {
+			/* Back where it was. */
+			rename(part, from);
+			return -1;
+		}
+		add_done(op, 1, (uint64_t)info.st_size);
+		return 0;
+	}
+	DIR *entries = opendir(from);
+	if (entries == NULL)
+		return fail(op, "can't read %s: %s", from);
+	int result = 0;
+	struct dirent *entry;
+	char child_from[LM_PATH_BYTES], child_to[LM_PATH_BYTES];
+	while (result == 0 && (entry = readdir(entries)) != NULL) {
+		if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+			continue;
+		if (stopping(op)) {
+			result = -1;
+		} else if (lm_path_join(child_from, sizeof child_from, from, entry->d_name) != 0 ||
+			lm_path_join(child_to, sizeof child_to, to, entry->d_name) != 0) {
+			fail_with(op, "a path is too long");
+			result = -1;
+		} else {
+			result = move_tree(op, child_from, child_to);
+		}
+	}
+	closedir(entries);
+	if (result == 0 && rmdir(from) != 0)
+		return fail(op, "can't delete %s: %s", from);
+	return result;
+}
+
+/* One source copied or moved. */
+static int put(lm_fileop *op, const char *source)
+{
+	char target[LM_PATH_BYTES], text[LM_PATH_BYTES + 32];
+	int taken = 0, itself = 0;
+	if (within(op->destination, source)) {
+		snprintf(text, sizeof text, "can't put %s inside itself", source);
+		fail_with(op, text);
+		return -1;
+	}
+	int placed = place_of(source, op->destination, target, sizeof target, &taken, &itself);
+	if (placed == 0 && itself && op->kind == LM_FILEOP_MOVE) {
+		size_t files = 0;
+		uint64_t bytes = 0;
+		tally(source, &files, &bytes);
+		add_done(op, files, bytes);
+		return 0;
+	}
+	if (placed == 0 && taken) {
+		struct stat from, there;
+		/* Replaced only like by like, and never the folder the source is in. */
+		const int replace = op->clash == LM_CLASH_REPLACE && !itself && stat(source, &from) == 0 && stat(target, &there) == 0 &&
+			!S_ISDIR(from.st_mode) == !S_ISDIR(there.st_mode) && !within(source, target);
+		if (!replace)
+			placed = destination_for(op, source, target, sizeof target);
+	}
+	if (placed != 0) {
+		snprintf(text, sizeof text, "no free name for %s there", source);
+		fail_with(op, text);
+		return -1;
+	}
+	return op->kind == LM_FILEOP_MOVE ? move_tree(op, source, target) : copy_tree(op, source, target);
+}
+
+/* Whether a source is left out, its name being taken. */
+static int left_out(const lm_fileop *op, const char *source)
+{
+	return op->clash == LM_CLASH_SKIP && op->destination[0] &&
+		lm_fileop_clashes((const char(*)[LM_PATH_BYTES])source, 1, op->destination, NULL) != 0;
+}
+
 static void *run(void *arg)
 {
 	lm_fileop *op = arg;
+	/* Those left out go first, so they're neither counted nor, once something of their name is made, looked at again. */
+	size_t kept = 0;
+	for (size_t i = 0; i < op->count; i++) {
+		if (left_out(op, op->sources[i]))
+			continue;
+		if (kept != i)
+			memcpy(op->sources[kept], op->sources[i], sizeof op->sources[0]);
+		kept++;
+	}
+	pthread_mutex_lock(&op->lock);
+	op->progress.skipped = op->count - kept;
+	pthread_mutex_unlock(&op->lock);
+	op->count = kept;
 	for (size_t i = 0; i < op->count && !stopping(op); i++)
 		count(op, op->sources[i]);
 	pthread_mutex_lock(&op->lock);
 	op->progress.counting = 0;
+	const uint64_t total = op->progress.bytes_total;
 	pthread_mutex_unlock(&op->lock);
-	for (size_t i = 0; i < op->count && !stopping(op); i++) {
-		const char *source = op->sources[i];
-		if (op->kind == LM_FILEOP_DELETE) {
-			if (delete_tree(op, source) != 0)
-				break;
-			continue;
-		}
-		/* Not into itself. */
-		const size_t length = strlen(source);
-		if (strncmp(op->destination, source, length) == 0 &&
-			(op->destination[length] == '\0' || op->destination[length] == lm_sep)) {
-			char text[LM_PATH_BYTES + 32];
-			snprintf(text, sizeof text, "can't put %s inside itself", source);
-			fail_with(op, text);
+	/* Replacing may give back as much as it takes, so only the drive can say then. */
+	const int fits = op->kind != LM_FILEOP_COPY || op->clash == LM_CLASH_REPLACE || room_for(op, total);
+	for (size_t i = 0; fits && op->kind != LM_FILEOP_MEASURE && i < op->count && !stopping(op); i++)
+		if ((op->kind == LM_FILEOP_DELETE ? delete_tree(op, op->sources[i], 1) : put(op, op->sources[i])) != 0)
 			break;
-		}
-		char target[LM_PATH_BYTES];
-		if (destination_for(op, source, target, sizeof target) != 0) {
-			char text[LM_PATH_BYTES + 32];
-			snprintf(text, sizeof text, "no free name for %s there", source);
-			fail_with(op, text);
-			break;
-		}
-		if (op->kind == LM_FILEOP_MOVE && rename(source, target) == 0) {
-			/* Within a drive: done at once, its files counted as done. */
-			pthread_mutex_lock(&op->lock);
-			op->progress.files_done = op->progress.files_total;
-			op->progress.bytes_done = op->progress.bytes_total;
-			pthread_mutex_unlock(&op->lock);
-			continue;
-		}
-		if (copy_tree(op, source, target) != 0)
-			break;
-		if (op->kind == LM_FILEOP_MOVE) {
-			/* The copy's files were counted; the deleting isn't. */
-			pthread_mutex_lock(&op->lock);
-			const size_t files = op->progress.files_done;
-			const uint64_t bytes = op->progress.bytes_done;
-			pthread_mutex_unlock(&op->lock);
-			const int deleted = delete_tree(op, source);
-			pthread_mutex_lock(&op->lock);
-			op->progress.files_done = files;
-			op->progress.bytes_done = bytes;
-			pthread_mutex_unlock(&op->lock);
-			if (deleted != 0)
-				break;
-		}
-	}
 	pthread_mutex_lock(&op->lock);
 	op->progress.cancelled = op->stop;
 	op->progress.done = 1;
@@ -314,11 +536,11 @@ static void *run(void *arg)
 }
 
 lm_fileop *lm_fileop_start(lm_fileop_kind kind, const char (*sources)[LM_PATH_BYTES], size_t count, const char *destination,
-	char *error, size_t error_bytes)
+	lm_fileop_clash clash, char *error, size_t error_bytes)
 {
 	lm_fileop *op = calloc(1, sizeof *op);
 	if (op == NULL || count == 0 || (op->sources = calloc(count, sizeof *op->sources)) == NULL ||
-		(kind != LM_FILEOP_DELETE && (op->buffer = malloc(CHUNK_BYTES)) == NULL)) {
+		((kind == LM_FILEOP_COPY || kind == LM_FILEOP_MOVE) && (op->buffer = malloc(CHUNK_BYTES)) == NULL)) {
 		snprintf(error, error_bytes, count ? "out of memory" : "nothing to do");
 		if (op) {
 			free(op->sources);
@@ -327,6 +549,7 @@ lm_fileop *lm_fileop_start(lm_fileop_kind kind, const char (*sources)[LM_PATH_BY
 		return NULL;
 	}
 	op->kind = kind;
+	op->clash = clash;
 	op->count = count;
 	memcpy(op->sources, sources, count * sizeof *op->sources);
 	snprintf(op->destination, sizeof op->destination, "%s", destination ? destination : "");

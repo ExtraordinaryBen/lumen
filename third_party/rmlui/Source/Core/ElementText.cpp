@@ -497,7 +497,14 @@ void ElementText::GenerateGeometry(RenderManager& render_manager, const FontFace
 			opacity, text_shaping_context, mesh_list);
 	}
 
-	const auto text_overflows_on_line = [&](const Line& line) { return line.position.x + line.width > text_overflow.overflow_width; };
+	// Lumen: lines are placed from this element's own start, which isn't its parent's when something is before the text on
+	// the line, such as a row's icon.
+	const float text_start = text_overflow.enabled && GetParentNode()
+		? GetAbsoluteOffset(BoxArea::Content).x - GetParentNode()->GetAbsoluteOffset(BoxArea::Content).x + GetParentNode()->GetScrollLeft()
+		: 0.f;
+	const auto text_overflows_on_line = [&](const Line& line) {
+		return text_start + line.position.x + line.width > text_overflow.overflow_width;
+	};
 	if (text_overflow.enabled && std::any_of(lines.begin(), lines.end(), text_overflows_on_line))
 	{
 		mesh_list.clear();

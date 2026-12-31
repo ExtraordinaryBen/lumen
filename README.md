@@ -34,6 +34,7 @@ Lumen is for homebrew on a console you own. It includes no games, keys or Micros
 | Photos: pictures from the photo folders, full screen, with a slideshow (a gallery planned) | `src/core/lm_photos.c`, `lm_exif.c`, `src/ui/ui_photos.cpp` | [docs/PHOTOS.md](docs/PHOTOS.md) |
 | FTP server: the console's drives to an FTP client on the LAN | `src/core/lm_ftp.c` | [docs/FTP.md](docs/FTP.md) |
 | UI: the page, its look, the shell, font engine, renderers | `ui/`, `src/ui/`, `src/*/render_*` | [docs/UI.md](docs/UI.md) |
+| Interface guidelines: buttons, dialogs, words, looks | `src/core/lm_dialog.c`, `ui/` | [docs/HIG.md](docs/HIG.md) |
 | Themes: a first theme, the palette, gradients and bevels, recipes, contributing a look | `ui/` | [docs/THEMES.md](docs/THEMES.md) |
 | Lua 5.4.7, LuaSocket 3.1.0, RmlUi 6.3, SQLite 3.54.1, miniz 3.1.2, stb (stb_image patched for reduced-size JPEG decode), libwebp 1.5.0 (decoder and demuxer); curl and Mbed TLS (xenosworks' ports) | `third_party/` | THIRD_PARTY_NOTICES.md |
 | LuaSocket and Lua on xsdk | `port/` | [docs/BUILDING.md](docs/BUILDING.md) |

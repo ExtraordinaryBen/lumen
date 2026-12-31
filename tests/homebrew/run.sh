@@ -249,7 +249,7 @@ rm -r "$BASE/homebrew/shots" "$WWW/shots.log"
 run $OPEN until:"Tools ·" real:150 b pick:Get until:"Tools ·" real:1800
 check "the page closed and opened again fetches each picture once" bash -c "[ \$(sort '$WWW/shots.log' | uniq -d | wc -l) = 0 ] && ls '$BASE/homebrew/shots/' | grep -qE '^[0-9a-f]{16}\.png$' && ! grep -q 'no screenshot' '$WORK/out'"
 run $OPEN until:"Tools ·" pick:Alpha screen b b b screen
-check "an app's dialog says what it is and needs" bash -c "grep -qF 'What it is.' '$WORK/out' && grep -qF 'Needs: A thing' '$WORK/out' && grep -qF '|[ >Install Close' '$WORK/out'"
+check "an app's dialog says what it is and needs" bash -c "grep -qF 'What it is.' '$WORK/out' && grep -qF 'Needs: A thing' '$WORK/out' && grep -qF '|[ Close >Install' '$WORK/out'"
 run $OPEN until:"Tools ·" pick:Alpha a until:"is installed" screen b b b b screen
 check "Install downloads, checks and unpacks it" bash -c "grep -qF 'alpha 0.1 installed' '$WORK/out' && test -s '$G/alpha/alpha.xex' && test -s '$G/alpha/data/deep/a.bin' && test -s '$G/alpha/old/gone.bin'"
 check "with a receipt, nothing half-written, and the zip gone" bash -c "grep -q '\"version_number\": *1' '$G/alpha/app.json' && [ -z \"\$(find '$BASE' -name '*.part' -o -name '*.zip')\" ]"
@@ -263,19 +263,19 @@ check "a download shows how far it is, and Cancel stops it" bash -c "grep -qE '^
 
 echo mine >"$G/alpha/data/save.dat"
 make 6 "$WORK/key.pem" --v2 --spoil package
-run $OPEN until:"Update to 0.2" pick:Alpha screen a until:"Can't install" screen
-check "an update is offered" has "|[ >Update Start Remove Close"
+run $OPEN until:"update to 0.2" pick:Alpha screen a until:"Can't install" screen
+check "an update is offered" has "|[ Close Remove Start >Update"
 check "a package that isn't the one signed is refused, the app left as it was" bash -c "grep -qF 'its checksum differs' '$WORK/out' && tail -c1 '$G/alpha/alpha.xex' | grep -q 1 && test -s '$G/alpha/old/gone.bin'"
 make 7 "$WORK/key.pem" --v2 --spoil file
-run $OPEN until:"Update to 0.2" pick:Alpha a until:"Can't install" screen
+run $OPEN until:"update to 0.2" pick:Alpha a until:"Can't install" screen
 check "so is a file in it" bash -c "grep -qF \"alpha.xex isn't the file it should be\" '$WORK/out' && tail -c1 '$G/alpha/alpha.xex' | grep -q 1 && [ -z \"\$(find '$G' -name '*.part')\" ]"
 make 8 "$WORK/key.pem" --v2
-run $OPEN until:"Update to 0.2" pick:Alpha a until:"is updated"
+run $OPEN until:"update to 0.2" pick:Alpha a until:"is updated"
 check "an update puts the new files in and takes the old one's away" bash -c "tail -c1 '$G/alpha/alpha.xex' | grep -q 2 && test -s '$G/alpha/data/new.bin' && test ! -e '$G/alpha/old' && grep -q mine '$G/alpha/data/save.dat'"
 
 make 9 "$WORK/other.pem"
 run $OPEN until:"Tools ·" screen
-check "a catalogue signed with another key isn't used, the last good one is" bash -c "grep -qF \"the signature isn't the key's\" '$WORK/out' && grep -qE '^\|. Alpha +Installed' '$WORK/out'"
+check "a catalogue signed with another key isn't used, the last good one is" bash -c "grep -qF \"the signature isn't the key's\" '$WORK/out' && grep -qE '^\|. Alpha +installed' '$WORK/out'"
 make 9 "$WORK/key.pem" --spoil signature
 run $OPEN until:"Tools ·"
 check "nor one changed since it was signed" has "the signature isn't the key's"
@@ -288,10 +288,10 @@ run $OPEN until:"Can't get" screen
 check "with none kept, the page says why there's nothing" bash -c "grep -qE \"^\|.*the signature isn't\" '$WORK/out'"
 make 8 "$WORK/key.pem" --v2
 
-run $OPEN until:"Tools ·" pick:Alpha right a until:"Remove Alpha?" screen right a real:300 screen
+run $OPEN until:"Tools ·" pick:Alpha pick:Remove until:"Remove Alpha?" screen right a real:300 screen
 check "Remove asks, then takes away what came with it" bash -c "grep -qF '|[ >Cancel Remove' '$WORK/out' && test ! -e '$G/alpha/alpha.xex' && test ! -e '$G/alpha/app.json' && test ! -e '$G/alpha/data/deep'"
 check "but not what was added" bash -c "grep -q mine '$G/alpha/data/save.dat' && grep -qF 'your files are still in' '$WORK/out'"
-run $OPEN until:"Tools ·" pick:Beta right a until:"Remove Beta?" right a real:300
+run $OPEN until:"Tools ·" pick:Beta pick:Remove until:"Remove Beta?" right a real:300
 check "the folder goes when nothing is left in it" test ! -e "$G/beta"
 
 # Lumen's own list, beside the catalogue
@@ -324,7 +324,7 @@ run $OPEN until:"Tools ·" pick:Late a until:"is by someone" right a until:"KB o
 check "a bare .xex's download cancelled leaves nothing, its folder included" bash -c "grep -qF 'late 0.1 not installed cancelled' '$WORK/out' && test ! -e '$G/late' && [ -z \"\$(find '$G' -name 'lumen-download*')\" ]"
 own --v2
 echo save >"$G/bare/save.dat"
-run $OPEN until:"Update to 0.2" pick:Bare a until:"is updated"
+run $OPEN until:"update to 0.2" pick:Bare a until:"is updated"
 check "a bare .xex is updated in place" bash -c "[ \"\$(cat '$G/bare/bare.xex')\" = 'bare 2' ] && test -s '$G/bare/save.dat' && [ -z \"\$(find '$G' -name '*.part')\" ]"
 run $OPEN until:"Tools ·" pick:Alpha a until:"is installed"
 rm "$BASE/homebrew/catalogue.json"
@@ -333,10 +333,10 @@ make 9 "$WORK/other.pem"
 alpha() { python3 -c "import json, sys; p, v = sys.argv[1:]; l = json.load(open(p)); [a.update(version=v) for a in l['apps'] if a['id'] == 'alpha']; json.dump(l, open(p, 'w'))" "$OWN" "$1"; }
 alpha 0.1
 run $OPEN until:"Lumen's list" screen
-check "an older version in the other list isn't an update" bash -c "grep -qE '^\|. Our Alpha +Installed' '$WORK/out'"
+check "an older version in the other list isn't an update" bash -c "grep -qE '^\|. Our Alpha +installed' '$WORK/out'"
 alpha 0.10
 run $OPEN until:"Lumen's list" screen
-check "a newer one is, 0.10 being after 0.2" bash -c "grep -qE '^\|. Our Alpha +Update to 0.10' '$WORK/out'"
+check "a newer one is, 0.10 being after 0.2" bash -c "grep -qE '^\|. Our Alpha +update to 0.10' '$WORK/out'"
 run $OPEN until:"Lumen's list" screen
 check "without the catalogue, Lumen's list is still there" bash -c "grep -qE '^\|. Packed' '$WORK/out' && ! grep -qE '^\|. Beta' '$WORK/out'"
 # The one Lumen comes with.

@@ -55,7 +55,16 @@ end
 
 -- A page's items while Game Share can't answer, and how soon to ask again.
 local function not_running(err)
-	return { err }, 500
+	return err, 500
+end
+
+-- Items put on a page, or the words it says instead when there are none.
+local function show_items(page, items)
+	if type(items) == "string" then
+		page:set_empty(items)
+		items = {}
+	end
+	page:set_items(items)
 end
 
 -- A page whose items build() makes, inside a task, again every every_ms while it's open, or as soon as build says.
@@ -66,7 +75,7 @@ local function live(page, every_ms, build)
 			if not page:is_open() then
 				return
 			end
-			page:set_items(items)
+			show_items(page, items)
 			lumen.sleep(again_ms or every_ms)
 		end
 	end)
@@ -111,32 +120,45 @@ local function state_items(page, d, waiting)
 			end)
 		end
 	end
+	-- Stopping deletes what may be gigabytes, so it's asked about.
+	local function ask(title, buttons, done)
+		return function()
+			lumen.spawn(function()
+				local dialog = lumen.dialog({ title = title, text = "What's here so far is deleted.", buttons = buttons })
+				if dialog and dialog:wait() == 2 then
+					act("/api/download/cancel", done)()
+				end
+			end)
+		end
+	end
+	local name = d.title or "this game"
+	local ask_stop = ask("Stop downloading " .. name .. "?", { "Keep downloading", "Stop" }, "Download stopped")
 	if d.state == "idle" then
-		return waiting > 0 and {} or { "Nothing is downloading" }
+		return {}
 	elseif d.state == "searching" then
-		return { { label = "Contacting consoles", detail = size(d.size) },
-			{ label = "Stop download", action = act("/api/download/cancel", "Download stopped") } }
+		return { { label = "Looking for consoles that have it", detail = size(d.size) },
+			{ label = "Stop download", action = ask_stop } }
 	elseif ACTIVE[d.state] then
 		return {
-			{ label = d.state == "verifying" and "Verifying" or ("Downloading: %d%%"):format(d.percent),
+			{ label = d.state == "verifying" and "Checking what came" or ("Downloading: %d%%"):format(d.percent),
 				detail = size(d.received) .. " of " .. size(d.size) },
-			{ label = "Speed", detail = d.rate > 0 and size(d.rate) .. "/s" or "--" },
+			{ label = "Speed", detail = d.rate > 0 and size(d.rate) .. "/s" or "not known yet" },
 			{ label = "Time left", detail = duration(d.eta_s) },
 			{ label = "Consoles sending", detail = tostring(d.seeders) },
 			{ label = "Stop download", detail = waiting > 0 and "deletes what's come; the next starts" or
-				"deletes what's come", action = act("/api/download/cancel", "Download stopped") },
+				"deletes what's come", action = ask_stop },
 		}
 	elseif d.state == "done" then
 		return { { label = "Downloaded", detail = size(d.size) }, { label = "Folder", detail = d.path },
 			{ label = "Clear", action = act("/api/download/cancel") } }
 	end
 	return { { label = "Failed", detail = d.error },
-		{ label = "Discard the partial download", action = act("/api/download/cancel", "Discarded") } }
+		{ label = "Delete what came", action = ask("Delete what came of " .. name .. "?", { "Cancel", "Delete" }, "Deleted") } }
 end
 
 -- The download, then those waiting their turn behind it.
 local function download_page()
-	local page = lumen.page({ title = "Download", items = { "Asking Game Share..." } })
+	local page = lumen.page({ title = "Download", empty = "Asking Game Share..." })
 	live(page, 1000, function()
 		local d, err = call("/api/download")
 		if not d then
@@ -147,7 +169,7 @@ local function download_page()
 		for _, item in ipairs(queue_items(waiting)) do
 			items[#items + 1] = item
 		end
-		return items
+		return #items > 0 and items or "Nothing is downloading"
 	end)
 end
 
@@ -187,7 +209,7 @@ local function confirm_page(game, busy)
 end
 
 local function network_page()
-	local page = lumen.page({ title = "Games on the network", items = { "Asking Game Share..." } })
+	local page = lumen.page({ title = "Games on the network", empty = "Asking Game Share..." })
 	live(page, 3000, function()
 		local data, err = call("/api/games")
 		if not data then
@@ -216,16 +238,16 @@ local function network_page()
 		if #items == 0 then
 			local status = call("/api/status")
 			if status and status.peers == 0 then
-				return { "No other console can be seen: is Game Share on there, and a PC's firewall letting it in?" }
+				return "No other console can be seen. Is Game Share on there, and a PC's firewall letting it in?"
 			end
-			return { "No other console is sharing a game this one hasn't got" }
+			return "No other console is sharing a game this one hasn't got."
 		end
 		return items
 	end)
 end
 
 local function consoles_page()
-	local page = lumen.page({ title = "Consoles on the network", items = { "Asking Game Share..." } })
+	local page = lumen.page({ title = "Consoles on the network", empty = "Asking Game Share..." })
 	live(page, 3000, function()
 		local data, err = call("/api/peers")
 		if not data then
@@ -236,7 +258,7 @@ local function consoles_page()
 			items[#items + 1] = { label = peer.name, detail = peer.ip .. " · " .. count(peer.games, "game") }
 		end
 		if #items == 0 then
-			return { "No other console found: is Game Share running on them?" }
+			return "No other console can be seen. Is Game Share on there?"
 		end
 		return items
 	end)
@@ -248,17 +270,17 @@ local function local_items(data)
 		items[#items + 1] = { label = game.title, detail = size(game.size) .. " · " .. count(game.files, "file") }
 	end
 	if #items == 0 then
-		return { "Nothing shared yet: games are folders in Game Share's folder" }
+		return "Nothing shared yet. The games in Menu > Games > Game folders are shared."
 	end
 	return items
 end
 
 local function local_page()
-	local page = lumen.page({ title = "My shared games", items = { "Asking Game Share..." } })
+	local page = lumen.page({ title = "My shared games", empty = "Asking Game Share..." })
 	lumen.spawn(function()
 		local data, err = call("/api/local")
 		if page:is_open() then
-			page:set_items(data and local_items(data) or not_running(err))
+			show_items(page, data and local_items(data) or err)
 		end
 	end)
 end
@@ -278,4 +300,4 @@ lumen.about({ description = "Game Share's pages: the games other consoles on the
 lumen.menu("Games on the network", network_page, { area = "gameshare" })
 lumen.menu("Consoles on the network", consoles_page, { area = "gameshare" })
 lumen.menu("My shared games", local_page, { area = "gameshare" })
-lumen.menu("Rescan my shared games", rescan, { area = "gameshare" })
+lumen.menu("Scan my shared games", rescan, { area = "gameshare" })

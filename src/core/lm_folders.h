@@ -15,6 +15,8 @@ void lm_folders_open_music(lm_app *app);
 int lm_folders_activate(lm_app *app, lm_page *page, const lm_item *item);
 /* X in the browser: marks or unmarks the selected folder. */
 void lm_folders_mark(lm_app *app, lm_page *page);
+/* Start in the browser: a menu to add the folder open, or those marked. 1 when it was the browser's. */
+int lm_folders_menu(lm_app *app, lm_page *page);
 /* B in the browser: up a folder, or the browser closed at the drives. 1 when it was the browser's. */
 int lm_folders_back(lm_app *app, lm_page *page);
 void lm_folders_free(lm_app *app);

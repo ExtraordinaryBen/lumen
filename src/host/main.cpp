@@ -7,7 +7,8 @@
 // what waits on the network); type:<text> and type-cancel (answer the question Lumen is asking for text, as the
 // console's keyboard would); lt:<n> and rt:<n> (a trigger held n of 255 down until the next such step; 0 lets go);
 // pick:<label> and select:<label> (the top page's item with that label, else the first whose
-// label starts with it, selected, and with pick: chosen, as A does; no such item ends the script); guide-open and
+// label starts with it, or an open dialog's button or option, selected, and with pick: chosen, as A does; no such one ends
+// the script); guide-open and
 // guide-close (as if the Guide opened or closed); screen (prints the top page as text: the open pages' titles, its rows
 // with '>' at the selected one, and the notifications showing); shot:<file.png> (the UI drawn in software, saved); and
 // pixel:<x>,<y> (what the UI drew there, as AARRGGBB). The UI starts only for a script with shot: or pixel: steps.
@@ -101,6 +102,8 @@ std::string screen_text()
 			text += std::string(i == dialog.selected ? " >" : " ") + dialog.buttons[i];
 		text += "\n";
 	}
+	if (page->status[0])
+		text += std::string("|_ ") + page->status + "\n";
 	return text + "+\n";
 }
 
@@ -241,6 +244,29 @@ int main(int argc, char** argv)
 			// The top page's item labelled so (else the first whose label starts so) selected, and with pick: chosen,
 			// so the tests name what they go to rather than count rows to it.
 			const char* label = strchr(step, ':') + 1;
+			if (app.dialog.id) {
+				// An open dialog's button or option instead, as it has the controller.
+				lm_dialog& dialog = app.dialog;
+				int button = -1;
+				for (int pass = 0; pass < 2 && button < 0; pass++)
+					for (int j = 0; j < dialog.button_count && button < 0; j++)
+						if (pass == 0 ? strcmp(dialog.buttons[j], label) == 0
+									  : strncmp(dialog.buttons[j], label, strlen(label)) == 0)
+							button = j;
+				if (button < 0) {
+					fprintf(stderr, "lumen_host: %s: no such button on %s\n", step, dialog.title);
+					status = 2;
+					break;
+				}
+				dialog.selected = button;
+				dialog.version++;
+				frame(0);
+				if (step[0] == 'p') {
+					frame(LM_IN_A);
+					frame(0);
+				}
+				continue;
+			}
 			lm_page* page = lm_app_top(&app);
 			size_t found = SIZE_MAX;
 			for (size_t pass = 0; page && pass < 2 && found == SIZE_MAX; pass++)

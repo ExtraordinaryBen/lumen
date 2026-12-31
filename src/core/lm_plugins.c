@@ -16,7 +16,7 @@ int lm_plugins_start(lm_app *app)
 	app->menu_count = 0;
 	app->lua = lm_lua_open(app);
 	if (app->lua == NULL) {
-		lm_app_notify(app, "Lua didn't start: plugins are off");
+		lm_app_notify(app, "Plugins are off: Lua didn't start");
 		return 0;
 	}
 	lm_lua_load_plugins(app->lua);
@@ -97,7 +97,7 @@ void lm_plugins_reload(lm_app *app)
 			failed += !app->plugins[i].ok;
 		char text[LM_LABEL_BYTES];
 		if (failed)
-			snprintf(text, sizeof text, "Plugins reloaded: %u of %u failed (Settings > Plugins says why)", (unsigned)failed,
+			snprintf(text, sizeof text, "Plugins reloaded: %u of %u failed (Menu > Plugins > Manage plugins says why)", (unsigned)failed,
 				(unsigned)app->plugin_count);
 		else
 			snprintf(text, sizeof text, "Plugins reloaded: %u", (unsigned)app->plugin_count);

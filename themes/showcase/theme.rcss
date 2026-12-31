@@ -41,7 +41,8 @@ body {
 	background-color: var(--accent);
 }
 
-.swatch {
+.swatch,
+.kind-icon {
 	margin-top: 11dp;
 }
 
@@ -191,6 +192,10 @@ case {
 	padding: 5dp 20dp;
 	border-radius: 18dp;
 	background-color: var(--surface);
+}
+
+#status {
+	padding: 5dp 0;
 }
 
 #footer {

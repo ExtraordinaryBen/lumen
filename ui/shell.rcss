@@ -315,6 +315,36 @@ body.photo #photo {
 	border-color: var(--on-accent);
 }
 
+/* What a row is, before its label: a white picture in the row's colours. The code gives it its class (LabelRml). */
+.kind-icon {
+	display: inline-block;
+	width: 26dp;
+	height: 26dp;
+	margin: 9dp 14dp 0 0;
+	vertical-align: top;
+	image-color: var(--text-dim);
+}
+
+.kind-icon.drive { decorator: image(images/icons/drive.png contain); }
+.kind-icon.folder { decorator: image(images/icons/folder.png contain); }
+.kind-icon.file { decorator: image(images/icons/file.png contain); }
+.kind-icon.text { decorator: image(images/icons/text.png contain); }
+.kind-icon.image { decorator: image(images/icons/image.png contain); }
+.kind-icon.music { decorator: image(images/icons/music.png contain); }
+.kind-icon.program { decorator: image(images/icons/program.png contain); }
+.kind-icon.archive { decorator: image(images/icons/archive.png contain); }
+.kind-icon.mark { decorator: image(images/icons/mark.png contain); }
+
+.kind-icon.drive,
+.kind-icon.folder,
+.kind-icon.mark {
+	image-color: var(--accent);
+}
+
+.row.selected .kind-icon {
+	image-color: var(--on-accent);
+}
+
 /* The game in the disc drive: amber where the others are teal. */
 .row.disc.selected {
 	background-color: var(--disc);
@@ -617,6 +647,22 @@ gloss {
 
 #version {
 	color: var(--text-faint);
+}
+
+/* A few words on the page, in the version's place: how much is marked, and the room left. */
+#status {
+	display: none;
+	margin-left: 24dp;
+	white-space: nowrap;
+	color: var(--text-soft);
+}
+
+#footer.status #status {
+	display: block;
+}
+
+#footer.status #version {
+	display: none;
 }
 
 /* Notifications, newest at the bottom, over the page's lower right. */
