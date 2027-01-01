@@ -269,10 +269,28 @@ local function consoles_page()
 	end)
 end
 
+-- data's games, each once. An original Xbox game's package is shared as the files inside it too, for original Xboxes, and the
+-- API lists those as a game of their own (boxed): its package's for_xbox says so instead.
+local function shared_games(data)
+	local games, boxed = {}, {}
+	for _, game in ipairs(data.games) do
+		if game.boxed then
+			boxed[game.title] = true
+		else
+			games[#games + 1] = game
+		end
+	end
+	for _, game in ipairs(games) do
+		game.for_xbox = boxed[game.title]
+	end
+	return games
+end
+
 local function local_items(data)
 	local items = {}
-	for _, game in ipairs(by_title(data.games)) do
-		items[#items + 1] = { label = game.title, detail = size(game.size) .. " · " .. count(game.files, "file") }
+	for _, game in ipairs(by_title(shared_games(data))) do
+		items[#items + 1] = { label = game.title, detail = size(game.size) .. " · " .. count(game.files, "file") ..
+			(game.for_xbox and " · original Xbox too" or "") }
 	end
 	if #items == 0 then
 		return "Nothing shared yet. The games in Menu > Games > Game folders are shared."
@@ -294,7 +312,7 @@ end
 local function rescan()
 	lumen.spawn(function()
 		local data, why = call("/api/rescan", "")
-		lumen.notify(data and "Sharing " .. count(#data.games, "game") or why)
+		lumen.notify(data and "Sharing " .. count(#shared_games(data), "game") or why)
 	end)
 end
 

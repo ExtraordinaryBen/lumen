@@ -33,6 +33,8 @@
 #define LGS_GAME_SHARED 0x01u
 #define LGS_GAME_CONTENT 0x02u
 #define LGS_GAME_XBE 0x04u
+/* The files in an original Xbox game's package, which the node shares as the package too: for those that can't use one. */
+#define LGS_GAME_BOXED 0x08u
 
 #define LGS_GAME_ID_LEN 16u
 #define LGS_TITLE_LEN 64u
@@ -123,6 +125,8 @@ int lgs_parse_hello(const uint8_t *buf, size_t len, lgs_header *h,
  * Xbox 360 games or content packages (an original Xbox game's package is in the 360's own format); the others every
  * game, as a 360 starts original Xbox games too and a PC only keeps them. */
 int lgs_game_for(const lgs_game *game, uint16_t system);
+/* Whether it's listed for it: not one it's offered as a package too. */
+int lgs_game_listed(const lgs_game *game, uint16_t system);
 
 size_t lgs_build_inventory(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq,
                            uint8_t page, uint8_t pages,

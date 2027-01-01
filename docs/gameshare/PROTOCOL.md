@@ -35,7 +35,9 @@ A node shares the games in each of its shared folders, found as Lumen's library 
 (`00007000` Games on Demand, `000D0000` arcade, `00005000` original Xbox), in a shared folder or in a folder in one, is
 a content package game, its paths `<title ID>/<type>/...` (the packages and their `.data` folders; the title's DLC,
 title updates and saves aren't in it). Game record flags: bit 0 `SHARED`, set on every game; bit 1 `CONTENT`, a content
-package game; bit 2 `XBE`, a folder game holding a `default.xbe`. A downloaded folder game goes into a folder of the receiver's named after its title; a content package
+package game; bit 2 `XBE`, a folder game holding a `default.xbe`; bit 3 `BOXED`, a folder game whose
+files are on the disc in an original Xbox package (type `00005000`) that the node shares as well. A node that can use packages doesn't
+list a `BOXED` game; an original Xbox does. Its id is that of the same files in a folder, so both serve the same download. A downloaded folder game goes into a folder of the receiver's named after its title; a content package
 game into the receiver's content folder (the console's `Content\0000000000000000`) at its paths, as the console keeps
 packages. A receiver rejects a `CONTENT` game whose paths aren't all in one `<title ID>/<type>` folder of a type above,
 and doesn't overwrite a `<title ID>/<type>` folder it has.

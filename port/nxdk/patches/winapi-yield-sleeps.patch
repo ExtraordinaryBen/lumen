@@ -1,0 +1,22 @@
+diff --git a/lib/winapi/thread.c b/lib/winapi/thread.c
+index 9a10d51..9b2fb48 100644
+--- a/lib/winapi/thread.c
++++ b/lib/winapi/thread.c
+@@ -142,6 +142,17 @@ DWORD GetThreadId (HANDLE Thread)
+ 
+ BOOL SwitchToThread (VOID)
+ {
++    /* The locks that spin (malloc's, SRW locks, InitOnce) wait with this. Yielding only reaches threads of the same or a
++       higher priority while there are any, so two waiting would take turns for good and keep a lower one that holds the
++       lock from ever letting it go. Sleeping now and then lets it run. */
++    static volatile LONG yields = 0;
++    if ((__sync_add_and_fetch(&yields, 1) & 15) == 0) {
++        LARGE_INTEGER duration;
++        duration.QuadPart = -10000; /* 1 ms */
++        KeDelayExecutionThread(KernelMode, FALSE, &duration);
++        return TRUE;
++    }
++
+     if (NtYieldExecution() != STATUS_NO_YIELD_PERFORMED) {
+         return TRUE;
+     } else {

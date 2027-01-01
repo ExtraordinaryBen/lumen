@@ -68,7 +68,7 @@ The games this console shares.
 
 ```json
 {"games":[{"id":"0102...","title":"Some Game","size":7838695424,"files":42,
-           "path":"Hdd:\\Games\\Some Game"}]}
+           "path":"Hdd:\\Games\\Some Game","boxed":false}]}
 ```
 
 ## `GET /api/download`

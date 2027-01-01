@@ -68,7 +68,11 @@ games as packages, which are in the 360's own format. A PC running lgsd is offer
 says what each is. A console with an older Lumen doesn't say, and the original Xbox games it shares aren't
 offered to an original Xbox until it's updated.
 
-An original Xbox game has to be extracted to be shared to both: a folder with the game's own `default.xbe` and its files.
+An original Xbox game kept as a package on an Xbox 360 or a PC is offered to an original Xbox as the folder of files on the disc inside,
+read out of the package as they're sent. The first time, the console reads through each package to tell it from others, one at a
+time while nothing else is using Game Share, so a game can take a while to appear; after that it's remembered.
+
+An ISO has to be extracted to be shared to both: a folder with the game's own `default.xbe` and its files.
 A folder with an `.iso` and a small `default.xbe` that mounts it (Cerbios's attach) is shared too, but only starts on an
 original Xbox whose BIOS mounts ISOs, never on a 360 or in xemu. `extract-xiso -x -d <folder> <game>.iso` makes the folder.
 On a 360 the game also has to be one its compatibility files cover.

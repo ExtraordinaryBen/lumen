@@ -82,6 +82,7 @@ int lgs_manifest_add(lgs_manifest *m, const char *path, size_t path_len, uint64_
     f->path_len = (uint16_t)path_len;
     f->size = size;
     f->offset = 0;
+    f->sector = 0;
     memcpy(m->names + m->names_len, path, path_len);
     m->names[m->names_len + path_len] = '\0';
     m->names_len += path_len + 1u;

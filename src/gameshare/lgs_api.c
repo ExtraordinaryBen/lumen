@@ -73,7 +73,14 @@ void lgs_api_peers(lgs_json *j, const lgs_peer_table *peers, uint64_t now_ms)
             lgs_json_null(j);
         }
         lgs_json_key(j, "games");
-        lgs_json_u64(j, p->game_count);
+        {
+            /* A package and the files in it are one game. */
+            size_t k, games = 0;
+            for (k = 0; k < p->game_count; k++) {
+                games += (p->games[k].flags & LGS_GAME_BOXED) == 0u;
+            }
+            lgs_json_u64(j, games);
+        }
         lgs_json_key(j, "seeder");
         lgs_json_bool(j, (p->caps & LGS_CAP_SEEDER) != 0u);
         lgs_json_key(j, "last_seen_ms");
@@ -141,7 +148,7 @@ void lgs_api_catalog(lgs_json *j, const lgs_peer_table *peers, uint16_t system,
         }
         for (k = 0; k < p->game_count; k++) {
             lgs_catalog_row *row = lgs_catalog_find(rows, n, p->games[k].id);
-            if (row == NULL && !lgs_game_for(&p->games[k], system)) {
+            if (row == NULL && !lgs_game_listed(&p->games[k], system)) {
                 continue;
             }
             if (row == NULL) {

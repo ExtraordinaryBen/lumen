@@ -16,6 +16,8 @@ typedef struct {
     uint16_t path_len;
     uint64_t size;
     uint64_t offset;
+    /* For a file in a package's disc (lgs_disc.h), the sector it starts at. */
+    uint32_t sector;
 } lgs_file;
 
 typedef struct {

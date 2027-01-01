@@ -1285,6 +1285,16 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 	rungs start pick:"Game Share" real:300 pick:"My shared games" until:"Small Game" screen
 	check "My shared games lists what this console shares" bash -c "grep -qE 'Small Game +2.9 MB · 2 files' '$WORK/out'"
 
+	# An original Xbox game's package is shared as the files in it too: one game, in the list and in the scan's count.
+	mkdir -p "$GS/share/4D530019/00005000" "$GS/disc"
+	python3 "$(dirname "$0")/xbe/make_xbe.py" "$GS/disc/default.xbe" "Boxed Game" 4D530019 none >/dev/null
+	python3 "$(dirname "$0")/make_svod.py" "$GS/share/4D530019/00005000/4D530019" 4D530019 "Boxed Game" "$GS/disc"
+	rungs start pick:"Game Share" real:3000 pick:"My shared games" until:"Boxed Game" real:300 screen b pick:"Scan my shared games" until:"Sharing" real:300
+	check "a package shared with original Xboxes too is listed once, saying so" bash -c "grep -qF 'sharing Boxed Game with original Xboxes too' '$WORK/out' && [ \$(grep -cE '^\|.*Boxed Game ' '$WORK/out') = 1 ] && grep -qE 'Boxed Game .* · 2 files · original Xbox too' '$WORK/out' && grep -qE 'Small Game +2.9 MB · 2 files *\|?\$' '$WORK/out'"
+	# Beside Big Game and Small Game, downloaded above.
+	check "and counted once" bash -c "[ -d '$GS/share/Big Game' ] && grep -qF 'notify: Sharing 3 games' '$WORK/out'"
+	rm -rf "$GS/share/4D530019"
+
 	# Every game folder is shared as the library finds it: the packages' folder too, each package by its header's name.
 	gs_ini "$G" on >"$GS/lumen.ini"
 	rungs start pick:"Game Share" real:300 pick:"My shared games" until:"Alpha Demand" screen

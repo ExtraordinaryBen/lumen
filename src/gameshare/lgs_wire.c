@@ -218,6 +218,11 @@ int lgs_game_for(const lgs_game *game, uint16_t system)
     return system != LGS_SYSTEM_XBOX || (game->flags & (LGS_GAME_XBE | LGS_GAME_CONTENT)) == LGS_GAME_XBE;
 }
 
+int lgs_game_listed(const lgs_game *game, uint16_t system)
+{
+    return lgs_game_for(game, system) && (system == LGS_SYSTEM_XBOX || (game->flags & LGS_GAME_BOXED) == 0u);
+}
+
 static void lgs_game_write(uint8_t *p, const lgs_game *g)
 {
     memcpy(p, g->id, LGS_GAME_ID_LEN);

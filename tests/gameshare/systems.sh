@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # What each system is offered: a node shares an Xbox 360 folder game, a Games on Demand package, and original Xbox games
 # as folders (one with its file as "Default.xbe"). An original Xbox is offered the original Xbox games alone, and is
-# refused the others, asked for by id; an Xbox 360 is offered them all. Each says what it runs on.
+# refused the others, asked for by id; an Xbox 360 is offered them all. Each says what it runs on. An original Xbox game's
+# package is offered to the 360 as it is, and to the original Xbox as the files on the disc in it.
 set -euo pipefail
 
 LGSD=${1:?lgsd}
@@ -34,6 +35,16 @@ python3 "$HERE/../xbe/make_xbe.py" "$SEED/blinx/default.xbe" "Original Game" 4D5
 head -c 700001 /dev/urandom >"$SEED/blinx/media/data.bin"
 python3 "$HERE/../xbe/make_xbe.py" "$SEED/Upper/Default.xbe" "Upper Case" 4D530018 none
 python3 "$HERE/../make_stfs.py" "$SEED/4D5307E6/00007000/ABCDEF01" 4D5307E6 "Demand Game"
+# A disc of more blocks than one table of hashes covers, with folders in folders, an empty file, and many in one folder.
+DISC="$TMP/disc"
+mkdir -p "$DISC/Media/deep/er" "$DISC/many"
+python3 "$HERE/../xbe/make_xbe.py" "$DISC/default.xbe" "On A Disc" 4D530019 none
+head -c 2000003 /dev/urandom >"$DISC/Media/big.bin"
+head -c 4096 /dev/urandom >"$DISC/Media/deep/er/file.dat"
+: >"$DISC/Media/empty"
+for i in $(seq 150); do echo "$i" >"$DISC/many/a file with a longer name $i.txt"; done
+mkdir -p "$SEED/4D530019/00005000"
+python3 "$HERE/../make_svod.py" "$SEED/4D530019/00005000/4D530019" 4D530019 "On A Disc" "$DISC"
 
 get() { python3 -c 'import sys, urllib.request as u
 try: print(u.urlopen(sys.argv[1], timeout=5).read().decode())
@@ -59,21 +70,27 @@ for _ in $(seq 1 100); do
     get http://127.0.0.1:28782/api/games >"$TMP/og.json" 2>/dev/null || true
     get http://127.0.0.1:28792/api/games >"$TMP/360.json" 2>/dev/null || true
     get http://127.0.0.1:28772/api/peers >"$TMP/peers.json" 2>/dev/null || true
-    [ "$(rows "$TMP/360.json" kind 2>/dev/null | wc -l)" = 4 ] && [ "$(rows "$TMP/og.json" kind 2>/dev/null | wc -l)" = 2 ] &&
+    [ "$(rows "$TMP/360.json" kind 2>/dev/null | wc -l)" = 5 ] && [ "$(rows "$TMP/og.json" kind 2>/dev/null | wc -l)" = 3 ] &&
         [ "$(rows "$TMP/peers.json" system 2>/dev/null | wc -l)" = 2 ] && break
     sleep 0.1
 done
-[ "$(rows "$TMP/og.json" kind)" = $'Original Game=xbe\nUpper Case=xbe' ] ||
+[ "$(rows "$TMP/og.json" kind)" = $'On A Disc=xbe\nOriginal Game=xbe\nUpper Case=xbe' ] ||
     fail "an original Xbox isn't offered the original Xbox games alone"
-[ "$(rows "$TMP/360.json" kind)" = $'Demand Game=god\nFolder Game=folder\nOriginal Game=xbe\nUpper Case=xbe' ] ||
+[ "$(rows "$TMP/360.json" kind)" = $'Demand Game=god\nFolder Game=folder\nOn A Disc=xbox\nOriginal Game=xbe\nUpper Case=xbe' ] ||
     fail "an Xbox 360 isn't offered every game"
-[ "$(rows "$TMP/og.json" title_id)" = $'Original Game=4D530017\nUpper Case=4D530018' ] || fail "the title IDs are wrong"
+[ "$(rows "$TMP/og.json" title_id)" = $'On A Disc=4D530019\nOriginal Game=4D530017\nUpper Case=4D530018' ] || fail "the title IDs are wrong"
 [ "$(rows "$TMP/peers.json" system)" = $'og=xbox\nx360=xbox360' ] || fail "the consoles' systems aren't known"
 
 id() { python3 -c 'import json, sys
 print(next(g["id"] for g in json.load(open(sys.argv[1]))["games"] if g["title"] == sys.argv[2]))' "$TMP/360.json" "$1"; }
 XEX=$(id "Folder Game")
 OG=$(id "Original Game")
+BOXED=$(python3 -c 'import json, sys
+print(next(g["id"] for g in json.load(open(sys.argv[1]))["games"] if g["title"] == "On A Disc"))' "$TMP/og.json")
+PACKAGE=$(id "On A Disc")
+[ "$BOXED" != "$PACKAGE" ] || fail "the original Xbox is offered the package itself"
+get "http://127.0.0.1:28782/api/download/start?id=$PACKAGE" | grep -q "^409 .*this console can't run that game" ||
+    fail "an original Xbox could start downloading a package"
 get "http://127.0.0.1:28782/api/download/start?id=$XEX" | grep -q "^409 .*this console can't run that game" ||
     fail "an original Xbox could start downloading an Xbox 360 game"
 
@@ -84,8 +101,9 @@ PIDS+=($!)
 for n in 28782 28792; do
     get "http://127.0.0.1:$n/api/download/start?id=$OG" >/dev/null
 done
+get "http://127.0.0.1:28782/api/download/start?id=$BOXED" >/dev/null
 for _ in $(seq 1 200); do
-    grep -q '^download complete' "$TMP/og.log" && grep -q '^download complete' "$TMP/360.log" &&
+    [ "$(grep -c '^download complete' "$TMP/og.log")" = 2 ] && grep -q '^download complete' "$TMP/360.log" &&
         grep -q 'Folder Game failed' "$TMP/old.log" && break
     sleep 0.1
 done
@@ -94,7 +112,15 @@ grep -q 'Folder Game failed' "$TMP/old.log" || fail "an Xbox 360 game asked for 
 for to in og 360; do
     diff -r "$SEED/blinx" "$TMP/$to/Original Game" >/dev/null || fail "the game didn't arrive whole on $to"
 done
+diff -r "$DISC" "$TMP/og/On A Disc" >/dev/null || fail "the files in the package didn't arrive whole"
 # Shared on from where it went, still as an original Xbox game.
 get http://127.0.0.1:28782/api/games >"$TMP/og.json"
-[ "$(rows "$TMP/og.json" local)" = $'Original Game=True\nUpper Case=False' ] || fail "the downloaded game isn't shared on"
+[ "$(rows "$TMP/og.json" local)" = $'On A Disc=True\nOriginal Game=True\nUpper Case=False' ] || fail "the downloaded game isn't shared on"
+# A package's header changed in place, its size and date as they were, as a tool that unlocks it does: another id.
+HEADER="$SEED/4D530019/00005000/4D530019"
+touch -r "$HEADER" "$TMP/date"
+printf 'unlocked' | dd of="$HEADER" bs=1 seek=556 conv=notrunc status=none
+touch -r "$TMP/date" "$HEADER"
+get http://127.0.0.1:28772/api/rescan >"$TMP/rescan.json"
+grep -q "$PACKAGE" "$TMP/rescan.json" && fail "a package whose header changed kept its id"
 echo "systems test passed"

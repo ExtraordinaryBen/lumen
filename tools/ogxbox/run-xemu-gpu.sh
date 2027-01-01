@@ -40,7 +40,8 @@ export SDL_VIDEODRIVER=x11 # XWayland, so scrot can capture the window
 export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/radeon_icd.json VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json
 timeout -s KILL $((SECS + 15)) "$E/xemu.AppImage" -config_path "$U/xemu.toml" $([ -n "$NODVD" ] || echo "-dvd_path $ISO") > "$W/run_$TAG.log" 2>&1 &
 pid=$!
-sleep "$SECS"
+# Until then, or until the console turns itself off.
+for ((t = 0; t < SECS; t++)); do kill -0 $pid 2>/dev/null || break; sleep 1; done
 # Screenshots usually fail on Wayland (GNOME denies them; xemu's monitor has no screendump).
 gdbus call --session --dest org.gnome.Shell.Screenshot --object-path /org/gnome/Shell/Screenshot \
     --method org.gnome.Shell.Screenshot.Screenshot false false "$W/shot_$TAG.png" >/dev/null 2>&1 \

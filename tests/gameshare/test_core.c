@@ -583,6 +583,10 @@ static void test_json_api(void)
     lgs_json_free(&j);
     CHECK(lgs_game_for(&remote[0], LGS_SYSTEM_XBOX360) && !lgs_game_for(&remote[0], LGS_SYSTEM_XBOX));
     CHECK(lgs_game_for(&remote[1], LGS_SYSTEM_XBOX360) && lgs_game_for(&remote[1], LGS_SYSTEM_PC));
+    remote[1].flags |= LGS_GAME_BOXED;
+    CHECK(lgs_game_listed(&remote[1], LGS_SYSTEM_XBOX) && lgs_game_for(&remote[1], LGS_SYSTEM_PC));
+    CHECK(!lgs_game_listed(&remote[1], LGS_SYSTEM_PC) && !lgs_game_listed(&remote[1], LGS_SYSTEM_XBOX360));
+    remote[1].flags &= ~LGS_GAME_BOXED;
     remote[1].flags |= LGS_GAME_CONTENT;
     CHECK(!lgs_game_for(&remote[1], LGS_SYSTEM_XBOX));
 

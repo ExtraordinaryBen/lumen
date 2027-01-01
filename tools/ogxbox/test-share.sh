@@ -7,12 +7,15 @@
 #   SECS=<n> how long to wait for the download (300); AFTER=<n> how long the game runs before xemu stops (15).
 #   SENDERS=2 shares the games from two nodes here, so that the console downloads from both at once.
 #   XEMU_ARGS=<args> more arguments for xemu, such as "-gdb tcp:127.0.0.1:1234" to look inside the console.
+#   FROM=<address> has that console, which shares the same game, send it alone; the folder here,
+#          holding that game alone, is only compared with.
 #   PEER=<address> another console to announce to, such as a 360 on the LAN.
 # Needs the PC build, build/ogxbox-net and a patched BIOS; run-xemu-gpu.sh has the risks. No other lgsd may be running.
 set -e
 HERE=$(dirname "$(readlink -f "$0")"); ROOT=$(readlink -f "$HERE/../.."); E=${EMU_DIR:-$HOME/.local/share/aether-emu/xbox}
 GAMES=$(readlink -f "${1:?a folder of games}"); TAG=${2:-share}; W=$ROOT/build/xemu/$TAG
 DIST=${DIST:-$ROOT/build/ogxbox-net/dist/Lumen}; LGSD=${LGSD:-$ROOT/build/host/gameshare/lgsd}
+PEER=${PEER:-$FROM}
 BIOS=${BIOS:-$ROOT/build/Complex_4627.bin}
 for f in "$DIST/default.xbe" "$LGSD" "$BIOS"; do [ -f "$f" ] || { echo "missing $f: docs/BUILDING.md"; exit 1; }; done
 read -r ID SIZE TITLE < <("$LGSD" --scan --system xbox --share "$GAMES" | grep -E '^[0-9a-f]{32} ')
@@ -32,6 +35,7 @@ if [ -z "$PLAY" ] || [ ! -f "$W/hdd.qcow2" ]; then
     python3 -I "$HERE/make-hdd.py" "$W/hdd.qcow2" "$DIST/default.xbe" "$DIST/ui:ui" "$DIST/lib:lib" "$W/plugins:plugins" \
         "$DIST/cacert.pem" "$W/lumen.ini" "${EXTRA[@]}" >/dev/null
 fi
+SHARED=$GAMES; [ -z "$FROM" ] || { SHARED=$W/nothing; mkdir -p "$SHARED"; }
 cat > "$W/xemu.toml" <<EOT
 [general]
 show_welcome = false
@@ -57,7 +61,7 @@ flashrom_path = '$BIOS'
 eeprom_path = '$W/eeprom.bin'
 hdd_path = '$W/hdd.qcow2'
 EOT
-"$LGSD" --name "$(hostname)" --share "$GAMES" --http-port 49702 > "$W/lgsd.log" 2>&1 &
+"$LGSD" --name "$(hostname)" --share "$SHARED" --http-port 49702 > "$W/lgsd.log" 2>&1 &
 NODE=$!
 if [ "${SENDERS:-1}" = 2 ]; then
     "$LGSD" --name "$(hostname)-2" --share "$GAMES" --udp-port 49720 --tcp-port 49721 --http-port 0 --netdisc-port 0 \
@@ -86,6 +90,10 @@ python3 -I "$HERE/hdd-get.py" "$W/hdd.qcow2" "$W/out" lumen.log >/dev/null || tr
 echo "---- lumen.log ----"
 grep -iE "gameshare|sharetest|launch|FATAL|network:" "$W/out/lumen.log" | tail -25
 echo "connections dropped while downloading: $(grep -c 'dropped; its chunks' "$W/out/lumen.log" || true)"
-GAME=$(curl -s "http://127.0.0.1:49702/api/local" | python3 -Ic 'import json, sys
+if [ -n "$FROM" ]; then
+    for d in "$GAMES"/*/default.xbe; do GAME=$(dirname "$d"); break; done
+else
+    GAME=$(curl -s "http://127.0.0.1:49702/api/local" | python3 -Ic 'import json, sys
 print(next(g["path"] for g in json.load(sys.stdin)["games"] if g["id"] == sys.argv[1]))' "$ID")
+fi
 python3 -I "$HERE/share.py" "$W" check "$GAME"

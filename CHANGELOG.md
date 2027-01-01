@@ -20,6 +20,10 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
 - docs/HIG.md: guidelines for Lumen's interface, for its own pages and plugins'.
 - Game Share: each console says what it runs on, and an original Xbox is offered original Xbox games alone, never Xbox 360
   ones. Consoles on the network says what each is.
+- Game Share: an Xbox 360's original Xbox games kept as packages can be downloaded to an original Xbox, as the files on the disc
+  inside. Nothing is converted or copied on the 360 first. "My shared games" lists each once, saying it's for original Xboxes too.
+- Original Xbox: Lumen no longer stops for good when new covers are made during a download.
+- Game Share: a package changed in place by another tool no longer fails to verify at the end of a download.
 - Game Share: several consoles can download from one at the same time. Before, the first kept it busy, and it disappeared
   from the others' lists until that download ended.
 - Game Share answers, and stays on the other consoles' lists, while it makes and checks a download's files, which for a game of

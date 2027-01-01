@@ -1,3 +1,4 @@
+#include "lgs_disc.h"
 #include "lgs_node.h"
 #include "lgs_isvr.h"
 #include "lgs_api.h"
@@ -31,6 +32,9 @@
 #define LGS_COVER_CONN_MS 20000u
 /* During long work on a download's files, how often the node announces itself and answers (breathe). */
 #define LGS_BREATHE_MS 100u
+#define LGS_MAX_BOXED 64
+/* After giving way to another console, how long until a package's id is tried again. */
+#define LGS_BOXED_AGAIN_MS 3000u
 /* A console being served that takes nothing for this long is gone. */
 #define LGS_SEND_STALL_MS 15000u
 #define LGS_MAX_COVER_MISSES 512u
@@ -99,7 +103,23 @@ typedef struct {
     /* The folder in dir its files are under, "" for all of dir; and its files' stamp (lgs_known_game). */
     char start[LGS_MAX_PATH + 1u];
     uint8_t stamp[LGS_GAME_ID_LEN];
+    /* The package's disc its files are in; NULL for files of their own. */
+    lgs_disc *disc;
 } lgs_local;
+
+/* An original Xbox game's package, whose files are shared as a folder game too, for original Xboxes. Opening one and
+ * working out its id read much of it, so a scan only notes it and share_boxed does that once the node is up. */
+typedef struct {
+    char package[LGS_PATH_CAP];
+    /* Whether the scan now running has found it, and whether it has stayed as it is since the scan before. */
+    int seen;
+    int settled;
+    int failed;
+    /* Its files once listed (until then only dir, start, stamp and rec's title are set), and whether it has its id. */
+    int listed;
+    int shared;
+    lgs_local *g;
+} lgs_boxed;
 
 struct lgs_node {
     uint64_t id;
@@ -186,6 +206,10 @@ struct lgs_node {
     lgs_conn *conns[LGS_MAX_CONNS];
     lgs_http_conn *http[LGS_MAX_HTTP];
     uint32_t next_announce;
+    lgs_boxed *boxed[LGS_MAX_BOXED];
+    size_t boxed_count;
+    uint32_t next_boxed;
+    int rescanning;
     uint32_t next_breath;
     int breathing;
     uint32_t next_search;
@@ -196,6 +220,8 @@ typedef struct {
     const char *dir;
     const lgs_manifest *m;
     lgs_node *app; /* breathes between reads; NULL not to */
+    lgs_disc *disc; /* the files are in it; NULL for files in dir */
+    int gives_way; /* fails when another console wants the node, or a stop is asked */
 } dir_ctx;
 
 static void dl_fail(lgs_node *app);
@@ -251,6 +277,35 @@ static int span_io(const char *dir, const lgs_manifest *m, uint64_t offset,
     return 0;
 }
 
+/* span_io's reading, for any game shared. */
+static int local_read(lgs_local *g, uint64_t offset, uint8_t *buf, size_t len)
+{
+    int rc = 0;
+
+    if (g->disc == NULL) {
+        return span_io(g->dir, &g->manifest, offset, buf, len, 0);
+    }
+    while (rc == 0 && len > 0u) {
+        size_t index;
+        uint64_t foff;
+        size_t n;
+
+        if (lgs_manifest_locate(&g->manifest, offset, &index, &foff) != 0) {
+            rc = -1;
+            break;
+        }
+        n = g->manifest.files[index].size - foff < len ? (size_t)(g->manifest.files[index].size - foff) : len;
+        rc = lgs_disc_read(g->disc, g->manifest.files[index].sector, foff, buf, n);
+        offset += n;
+        buf += n;
+        len -= n;
+    }
+    lgs_disc_rest(g->disc);
+    return rc;
+}
+
+static int wanted_elsewhere(lgs_node *app);
+
 static int dir_read(void *ctx, size_t index, uint64_t offset, void *buf, size_t len)
 {
     const dir_ctx *d = (const dir_ctx *)ctx;
@@ -260,6 +315,12 @@ static int dir_read(void *ctx, size_t index, uint64_t offset, void *buf, size_t 
 
     if (d->app != NULL) {
         breathe(d->app);
+        if (d->gives_way && wanted_elsewhere(d->app)) {
+            return -1;
+        }
+    }
+    if (d->disc != NULL) {
+        return lgs_disc_read(d->disc, d->m->files[index].sector, offset, buf, len);
     }
     if (lgs_path_join(path, sizeof(path), d->dir, lgs_manifest_path(d->m, index)) != 0) {
         return -1;
@@ -361,7 +422,8 @@ static int known_id(lgs_local *g)
     size_t i;
 
     for (i = 0; i < known_count; i++) {
-        if (strcmp(known_games[i]->dir, g->dir) == 0 && manifest_equal(&known_games[i]->manifest, &g->manifest)) {
+        if (strcmp(known_games[i]->dir, g->dir) == 0 &&
+            memcmp(known_games[i]->stamp, g->stamp, LGS_GAME_ID_LEN) == 0 && manifest_equal(&known_games[i]->manifest, &g->manifest)) {
             lgs_id_copy(g->rec.id, known_games[i]->rec.id);
             return 1;
         }
@@ -387,6 +449,33 @@ static int kept_id(const lgs_node *app, lgs_local *g)
 
 /* A game: the files under dir/start (all of dir when start is empty), their manifest paths relative to dir. Its id
  * from the last scan or an earlier run when its files are as they were, else worked out (reading every file's ends). */
+/* A package's header goes into its stamp as it is: tools change a package's licence or name in place, and neither its
+ * size nor, always, its date shows it. */
+static void stamp_headers(lgs_local *g, size_t start_len)
+{
+    uint8_t *head = (uint8_t *)lgs_malloc(4096u);
+    size_t i, k;
+
+    for (i = 0; head != NULL && i < g->manifest.count; i++) {
+        const char *rel = lgs_manifest_path(&g->manifest, i);
+        const size_t n = g->manifest.files[i].size < 4096u ? (size_t)g->manifest.files[i].size : 4096u;
+        uint8_t digest[LGS_SHA256_LEN];
+        lgs_sha256 sha;
+
+        if (strchr(rel + start_len + 1u, '/') != NULL || n == 0u ||
+            span_io(g->dir, &g->manifest, g->manifest.files[i].offset, head, n, 0) != 0) {
+            continue;
+        }
+        lgs_sha256_init(&sha);
+        lgs_sha256_update(&sha, head, n);
+        lgs_sha256_final(&sha, digest);
+        for (k = 0; k < LGS_GAME_ID_LEN; k++) {
+            g->stamp[k] ^= digest[k];
+        }
+    }
+    lgs_free(head);
+}
+
 static lgs_local *scan_tree(lgs_node *app, const char *dir, const char *start, const char *title, uint32_t flags,
                             uint32_t title_id, uint32_t content_type)
 {
@@ -394,7 +483,7 @@ static lgs_local *scan_tree(lgs_node *app, const char *dir, const char *start, c
     char rel[LGS_MAX_PATH + 1u];
     size_t start_len = strlen(start);
     size_t i;
-    dir_ctx ctx;
+    dir_ctx ctx = { 0 };
 
     if (g == NULL) {
         return NULL;
@@ -409,7 +498,6 @@ static lgs_local *scan_tree(lgs_node *app, const char *dir, const char *start, c
     memcpy(rel, start, start_len + 1u);
     ctx.dir = g->dir;
     ctx.m = &g->manifest;
-    ctx.app = NULL;
     if (walk_dir(&g->manifest, g->stamp, g->dir, rel, start_len) != 0 ||
         lgs_manifest_finish(&g->manifest) != 0 || g->manifest.total == 0u) {
         lgs_logf("skipping %s%s%s: unreadable, empty, or has paths that cannot be shared",
@@ -417,6 +505,9 @@ static lgs_local *scan_tree(lgs_node *app, const char *dir, const char *start, c
         lgs_manifest_free(&g->manifest);
         lgs_free(g);
         return NULL;
+    }
+    if (flags & LGS_GAME_CONTENT) {
+        stamp_headers(g, start_len);
     }
     if (app->dl_state == LGS_DL_VERIFYING && manifest_equal(&g->manifest, &app->dl_manifest)) {
         /* The download that has just been checked. */
@@ -454,11 +545,19 @@ static lgs_local *scan_game(lgs_node *app, const char *dir, const char *title, u
 
 static void free_local(lgs_local *g)
 {
+    if (g == NULL) {
+        return;
+    }
+    if (g->disc != NULL) {
+        lgs_disc_rest(g->disc);
+        lgs_free(g->disc);
+    }
     lgs_manifest_free(&g->manifest);
     lgs_free(g);
 }
 
-static lgs_local *find_local(lgs_node *app, const uint8_t *id)
+/* A game shared from files of its own. */
+static lgs_local *find_unboxed(const lgs_node *app, const uint8_t *id)
 {
     size_t i;
 
@@ -470,9 +569,23 @@ static lgs_local *find_local(lgs_node *app, const uint8_t *id)
     return NULL;
 }
 
+/* Any game shared, those in packages too. */
+static lgs_local *find_local(lgs_node *app, const uint8_t *id)
+{
+    lgs_local *g = find_unboxed(app, id);
+    size_t i;
+
+    for (i = 0; g == NULL && i < app->boxed_count; i++) {
+        if (app->boxed[i]->shared && lgs_id_equal(app->boxed[i]->g->rec.id, id)) {
+            g = app->boxed[i]->g;
+        }
+    }
+    return g;
+}
+
 static void add_local(lgs_node *app, lgs_local *g)
 {
-    if (find_local(app, g->rec.id) != NULL || app->local_count >= LGS_MAX_LOCAL) {
+    if (find_unboxed(app, g->rec.id) != NULL || app->local_count >= LGS_MAX_LOCAL) {
         free_local(g);
         return;
     }
@@ -483,23 +596,30 @@ static void add_local(lgs_node *app, lgs_local *g)
 static void report_games(lgs_node *app)
 {
     lgs_known_game *games;
+    const size_t cap = app->local_count + app->boxed_count;
+    size_t count = 0;
     size_t i;
 
     if (app->scanned_fn == NULL) {
         return;
     }
-    games = app->local_count ? (lgs_known_game *)lgs_calloc(app->local_count, sizeof(*games)) : NULL;
-    if (app->local_count && games == NULL) {
+    games = cap ? (lgs_known_game *)lgs_calloc(cap, sizeof(*games)) : NULL;
+    if (cap && games == NULL) {
         return;
     }
-    for (i = 0; i < app->local_count; i++) {
-        const lgs_local *g = app->local[i];
-        lgs_snprintf(games[i].dir, sizeof(games[i].dir), "%s", g->dir);
-        lgs_snprintf(games[i].start, sizeof(games[i].start), "%s", g->start);
-        memcpy(games[i].stamp, g->stamp, LGS_GAME_ID_LEN);
-        lgs_id_copy(games[i].id, g->rec.id);
+    for (i = 0; i < cap; i++) {
+        lgs_local *g = i < app->local_count ? app->local[i] : app->boxed[i - app->local_count]->g;
+        /* A package not opened yet keeps the id it had in an earlier run. */
+        if (i >= app->local_count && !app->boxed[i - app->local_count]->shared && !kept_id(app, g)) {
+            continue;
+        }
+        lgs_snprintf(games[count].dir, sizeof(games[count].dir), "%s", g->dir);
+        lgs_snprintf(games[count].start, sizeof(games[count].start), "%s", g->start);
+        memcpy(games[count].stamp, g->stamp, LGS_GAME_ID_LEN);
+        lgs_id_copy(games[count].id, g->rec.id);
+        count++;
     }
-    app->scanned_fn(app->scanned_ctx, games, app->local_count);
+    app->scanned_fn(app->scanned_ctx, games, count);
     lgs_free(games);
 }
 
@@ -548,6 +668,83 @@ static int stop_asked(const lgs_node *app)
     return app->stop_fn != NULL && app->stop_fn(app->stop_ctx);
 }
 
+/* Notes the packages in parent/rel, a title's original Xbox packages; whole is that folder as scanned. */
+static void note_boxed(lgs_node *app, const char *parent, const char *rel, const lgs_local *whole)
+{
+    size_t i, k;
+
+    for (i = 0; i < whole->manifest.count; i++) {
+        const char *path = lgs_manifest_path(&whole->manifest, i);
+        lgs_boxed *b = NULL;
+        char package[LGS_PATH_CAP];
+
+        /* The packages are right in the folder; what's in the .data folders beside them is theirs. */
+        if (strchr(path + strlen(rel) + 1u, '/') != NULL || lgs_path_join(package, sizeof(package), parent, path) != 0) {
+            continue;
+        }
+        for (k = 0; k < app->boxed_count && b == NULL; k++) {
+            if (strcmp(app->boxed[k]->package, package) == 0) {
+                b = app->boxed[k];
+            }
+        }
+        if (b != NULL && memcmp(b->g->stamp, whole->stamp, LGS_GAME_ID_LEN) == 0) {
+            b->seen = 1;
+            b->settled = 1;
+            continue;
+        }
+        if (b != NULL || app->boxed_count == LGS_MAX_BOXED) {
+            continue; /* changed: dropped after this scan, and found anew by the next */
+        }
+        b = (lgs_boxed *)lgs_calloc(1, sizeof(*b));
+        if (b == NULL || (b->g = (lgs_local *)lgs_calloc(1, sizeof(*b->g))) == NULL) {
+            lgs_free(b);
+            return;
+        }
+        lgs_snprintf(b->package, sizeof(b->package), "%s", package);
+        lgs_snprintf(b->g->dir, sizeof(b->g->dir), "%s", parent);
+        lgs_snprintf(b->g->start, sizeof(b->g->start), "%s", path);
+        memcpy(b->g->stamp, whole->stamp, LGS_GAME_ID_LEN);
+        b->g->rec = whole->rec;
+        memset(b->g->rec.id, 0, LGS_GAME_ID_LEN);
+        b->g->rec.flags = LGS_GAME_SHARED | LGS_GAME_XBE | LGS_GAME_BOXED;
+        b->g->rec.content_type = 0u;
+        lgs_manifest_init(&b->g->manifest);
+        b->seen = 1;
+        b->settled = !app->rescanning;
+        app->boxed[app->boxed_count++] = b;
+    }
+}
+
+static void free_boxed(lgs_boxed *b)
+{
+    free_local(b->g);
+    lgs_free(b);
+}
+
+/* Around a scan: the packages it doesn't find are no longer shared. */
+static void boxed_unsee(lgs_node *app)
+{
+    size_t i;
+
+    for (i = 0; i < app->boxed_count; i++) {
+        app->boxed[i]->seen = 0;
+    }
+}
+
+static void boxed_sweep(lgs_node *app)
+{
+    size_t i, kept = 0;
+
+    for (i = 0; i < app->boxed_count; i++) {
+        if (app->boxed[i]->seen) {
+            app->boxed[kept++] = app->boxed[i];
+        } else {
+            free_boxed(app->boxed[i]);
+        }
+    }
+    app->boxed_count = kept;
+}
+
 static void scan_title(lgs_node *app, const char *parent, const char *title_id)
 {
     size_t t;
@@ -577,6 +774,9 @@ static void scan_title(lgs_node *app, const char *parent, const char *title_id)
         g = scan_tree(app, parent, rel, title, LGS_GAME_CONTENT, (uint32_t)strtoul(title_id, NULL, 16),
                       (uint32_t)strtoul(PACKAGE_TYPES[t], NULL, 16));
         if (g != NULL) {
+            if (g->rec.content_type == 0x00005000u) {
+                note_boxed(app, parent, rel, g);
+            }
             add_local(app, g);
         }
     }
@@ -690,6 +890,7 @@ static void scan_share(lgs_node *app)
 
     app->ids_worked = 0;
     app->ids_kept = 0;
+    boxed_unsee(app);
     for (i = 0; i < app->folder_count && !stop_asked(app); i++) {
         scan_folder(app, app->folders[i]);
     }
@@ -697,6 +898,7 @@ static void scan_share(lgs_node *app)
         lgs_logf("scan stopped, as the node is stopping");
         return;
     }
+    boxed_sweep(app);
     lgs_logf("sharing %zu game(s) from %zu folder(s); %zu id(s) worked out, %zu kept from before (of %zu known)",
              app->local_count, app->folder_count, app->ids_worked, app->ids_kept, app->kept_count);
     report_games(app);
@@ -997,9 +1199,10 @@ static void udp_send(lgs_node *app, uint32_t ip, uint16_t port, const uint8_t *b
 static void send_inventory(lgs_node *app, uint32_t ip, uint16_t port)
 {
     /* From the heap: 256 records are 24 KB, a lot for a thread's stack on the console. */
-    lgs_game *recs = (lgs_game *)lgs_calloc(app->local_count ? app->local_count : 1u, sizeof(*recs));
+    lgs_game *recs = (lgs_game *)lgs_calloc(app->local_count + app->boxed_count + 1u, sizeof(*recs));
+    size_t total = app->local_count;
     size_t start = 0;
-    uint8_t pages = (uint8_t)((app->local_count + LGS_INV_MAX - 1u) / LGS_INV_MAX);
+    uint8_t pages;
     uint8_t page;
     size_t i;
 
@@ -1009,12 +1212,18 @@ static void send_inventory(lgs_node *app, uint32_t ip, uint16_t port)
     for (i = 0; i < app->local_count; i++) {
         recs[i] = app->local[i]->rec;
     }
+    for (i = 0; i < app->boxed_count && total < LGS_MAX_GAMES; i++) {
+        if (app->boxed[i]->shared && find_unboxed(app, app->boxed[i]->g->rec.id) == NULL) {
+            recs[total++] = app->boxed[i]->g->rec;
+        }
+    }
+    pages = (uint8_t)((total + LGS_INV_MAX - 1u) / LGS_INV_MAX);
     if (pages == 0u) {
         pages = 1u;
     }
     for (page = 0; page < pages; page++) {
         uint8_t buf[LGS_HEADER_LEN + LGS_INV_PAGE_LEN + LGS_INV_MAX * LGS_GAME_REC_LEN];
-        size_t count = app->local_count - start;
+        size_t count = total - start;
         size_t len;
 
         if (count > LGS_INV_MAX) {
@@ -1393,7 +1602,7 @@ static int serve_chunk_req(lgs_node *app, lgs_conn *c, const uint8_t *buf, size_
         lgs_free(out);
         return -1;
     }
-    if (span_io(g->dir, &g->manifest, offset, data, want, 0) != 0) {
+    if (local_read(g, offset, data, want) != 0) {
         lgs_logf("read failed in %s", g->dir);
         reply_cancel(app, c, id, LGS_CANCEL_IO);
         lgs_free(data);
@@ -1863,7 +2072,7 @@ static void finish_download(lgs_node *app)
     uint8_t id[LGS_GAME_ID_LEN];
     char final_dir[LGS_PATH_CAP];
     char prefix[18] = "";
-    dir_ctx ctx;
+    dir_ctx ctx = { 0 };
     lgs_local *g;
 
     close_clients(app);
@@ -2523,10 +2732,15 @@ static void api_local(lgs_node *app, lgs_json *j)
     lgs_json_obj_begin(j);
     lgs_json_key(j, "games");
     lgs_json_arr_begin(j);
-    for (i = 0; i < app->local_count; i++) {
-        const lgs_local *g = app->local[i];
+    for (i = 0; i < app->local_count + app->boxed_count; i++) {
+        const lgs_boxed *b = i < app->local_count ? NULL : app->boxed[i - app->local_count];
+        const lgs_local *g = b != NULL ? b->g : app->local[i];
         char hex[LGS_GAME_ID_LEN * 2u + 1u];
         char path[LGS_PATH_CAP];
+
+        if (b != NULL && !b->shared) {
+            continue;
+        }
 
         lgs_id_hex(hex, g->rec.id);
         lgs_json_obj_begin(j);
@@ -2539,8 +2753,10 @@ static void api_local(lgs_node *app, lgs_json *j)
         lgs_json_key(j, "files");
         lgs_json_u64(j, g->manifest.count);
         lgs_json_key(j, "path");
-        display_path(app, g->dir, path, sizeof(path));
+        display_path(app, b != NULL ? b->package : g->dir, path, sizeof(path));
         lgs_json_str(j, path);
+        lgs_json_key(j, "boxed");
+        lgs_json_bool(j, b != NULL);
         lgs_json_obj_end(j);
     }
     lgs_json_arr_end(j);
@@ -2610,9 +2826,13 @@ static void periodic_rescan(lgs_node *app)
     known_count = old_count;
     app->local_count = 0;
     /* Folder by folder, quietly: the log says what changed, not the whole share each time. */
+    app->rescanning = 1;
+    boxed_unsee(app);
     for (i = 0; i < app->folder_count; i++) {
         scan_folder(app, app->folders[i]);
     }
+    boxed_sweep(app);
+    app->rescanning = 0;
     known_games = NULL;
     known_count = 0;
     found_count = app->local_count;
@@ -2659,7 +2879,7 @@ static int route(lgs_node *app, const lgs_http_req *req, lgs_json *j)
         return 405;
     }
     if (app->breathing && (strcmp(path, "/api/download/cancel") == 0 || strcmp(path, "/api/rescan") == 0)) {
-        lgs_api_error(j, "busy with the download's files; try again in a moment");
+        lgs_api_error(j, "busy with a game's files; try again in a moment");
         return 503;
     }
     if (strcmp(path, "/api/status") == 0) {
@@ -2908,6 +3128,88 @@ static void breathe(lgs_node *app)
     app->breathing = 0;
 }
 
+/* Whether something else wants the node's time: a console connecting, a download to do, or a stop. */
+static int wanted_elsewhere(lgs_node *app)
+{
+    lgs_pollent pe = { 0 };
+
+    pe.sock = app->listener;
+    pe.want_read = 1;
+    return stop_asked(app) || dl_busy(app) || (lgs_poll(&pe, 1, 0) > 0 && pe.readable);
+}
+
+/* One step towards sharing the files in the next package that isn't yet: its disc opened and its files listed; then its
+ * id, from an earlier run or worked out while nothing else wants the node. */
+static void share_boxed(lgs_node *app, uint32_t now)
+{
+    lgs_boxed *b = NULL;
+    dir_ctx ctx = { 0 };
+    char why[64] = "";
+    size_t i;
+
+    for (i = 0; i < app->boxed_count && b == NULL; i++) {
+        if (app->boxed[i]->settled && !app->boxed[i]->failed && !app->boxed[i]->shared) {
+            b = app->boxed[i];
+        }
+    }
+    if (b == NULL || (int32_t)(now - app->next_boxed) < 0) {
+        return;
+    }
+    if (!b->listed) {
+        lgs_local *g = b->g;
+
+        g->disc = (lgs_disc *)lgs_calloc(1, sizeof(*g->disc));
+        if (g->disc == NULL || lgs_disc_open(g->disc, b->package, why, sizeof(why)) != 0) {
+            b->failed = 1;
+        } else if (lgs_disc_list(g->disc, &g->manifest) != 0 || lgs_manifest_finish(&g->manifest) != 0 ||
+                   g->manifest.total == 0u) {
+            b->failed = 1;
+            lgs_snprintf(why, sizeof(why), "its files can't be listed or have names that can't be shared");
+        }
+        if (b->failed) {
+            lgs_logf("%s is shared as a package only: %s", g->rec.title, why[0] != '\0' ? why : "out of memory");
+            lgs_free(g->disc);
+            g->disc = NULL;
+            lgs_manifest_free(&g->manifest);
+            return;
+        }
+        g->rec.size = g->manifest.total;
+        g->rec.chunk_size = lgs_chunk_size_for(g->manifest.total);
+        b->listed = 1;
+        b->shared = kept_id(app, g);
+    }
+    if (!b->shared) {
+        const uint32_t from = now;
+
+        for (i = 0; i < LGS_MAX_CONNS; i++) {
+            if (app->conns[i] != NULL) {
+                return;
+            }
+        }
+        if (dl_busy(app)) {
+            return;
+        }
+        ctx.m = &b->g->manifest;
+        ctx.app = app;
+        ctx.disc = b->g->disc;
+        ctx.gives_way = 1;
+        b->shared = lgs_manifest_compute_id(&b->g->manifest, dir_read, &ctx, b->g->rec.id) == 0;
+        lgs_disc_rest(b->g->disc);
+        if (!b->shared) {
+            if (wanted_elsewhere(app)) {
+                app->next_boxed = lgs_plat_now_ms() + LGS_BOXED_AGAIN_MS;
+            } else {
+                b->failed = 1;
+                lgs_logf("%s is shared as a package only: it can't be read whole", b->g->rec.title);
+            }
+            return;
+        }
+        lgs_logf("read %s's package in %u ms", b->g->rec.title, (unsigned)(lgs_plat_now_ms() - from));
+        report_games(app);
+    }
+    lgs_logf("sharing %s with original Xboxes too, %zu files from its package", b->g->rec.title, b->g->manifest.count);
+}
+
 static int open_http(lgs_node *app)
 {
     if (app->http_port == 0u) {
@@ -3133,7 +3435,7 @@ size_t lgs_node_network(const lgs_node *app, lgs_net_game *out, size_t cap)
             const lgs_game *game = &peer->games[k];
             size_t j;
 
-            if (!lgs_game_for(game, app->system)) {
+            if (!lgs_game_listed(game, app->system)) {
                 continue;
             }
             for (j = 0; j < n && !lgs_id_equal(out[j].game.id, game->id); j++) {
@@ -3211,6 +3513,7 @@ void lgs_node_step(lgs_node *app, unsigned max_wait_ms)
         periodic_rescan(app);
         app->next_rescan = lgs_plat_now_ms() + app->rescan_ms;
     }
+    share_boxed(app, now);
     if ((int32_t)(now - app->next_cover) >= 0) {
         /* Soon again while no console is known yet, so the first covers don't wait a whole round. */
         app->next_cover = now + (app->peers.count ? LGS_COVER_EVERY_MS : 1000u);
@@ -3347,6 +3650,9 @@ void lgs_node_destroy(lgs_node *app)
     }
     for (i = 0; i < app->pending_count; i++) {
         free_local(app->pending[i]);
+    }
+    for (i = 0; i < app->boxed_count; i++) {
+        free_boxed(app->boxed[i]);
     }
     lgs_transfer_free(&app->xfer);
     lgs_manifest_free(&app->dl_manifest);
