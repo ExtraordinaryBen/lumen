@@ -52,11 +52,11 @@ void lm_netgames_keep_downloads(lm_app *app, const lm_download *downloads, size_
 }
 
 /* What a game on the network is, as the games say it. */
-static const char *net_kind(uint32_t content_type)
+static const char *net_kind(const lm_netgame *game)
 {
-	return content_type == 0x00007000 ? "Games on Demand" :
-		content_type == 0x000D0000    ? "Arcade" :
-		content_type == 0x00005000    ? "Xbox" :
+	return game->content_type == 0x00007000 ? "Games on Demand" :
+		game->content_type == 0x000D0000    ? "Arcade" :
+		game->content_type == 0x00005000 || game->xbe ? "Xbox" :
 										"Folder game";
 }
 
@@ -81,7 +81,7 @@ static void net_detail(const lm_app *app, const lm_app_netgame *net, char *out, 
 	else if (net->gone_ms)
 		snprintf(out, out_bytes, "%s \xC2\xB7 its console has gone", size);
 	else
-		snprintf(out, out_bytes, "%s \xC2\xB7 %s \xC2\xB7 %u console%s", size, net_kind(net->game.content_type),
+		snprintf(out, out_bytes, "%s \xC2\xB7 %s \xC2\xB7 %u console%s", size, net_kind(&net->game),
 			(unsigned)net->game.seeders, net->game.seeders == 1 ? "" : "s");
 }
 
@@ -174,7 +174,7 @@ static void fill_netgame(lm_app *app, lm_page *page)
 	}
 	lm_size_text(net->game.size, text, sizeof text);
 	lm_page_add(page, "Size", text, LM_ACT_NONE, 0);
-	lm_page_add(page, "Kind", net_kind(net->game.content_type), LM_ACT_NONE, 0);
+	lm_page_add(page, "Kind", net_kind(&net->game), LM_ACT_NONE, 0);
 	if (net->game.title_id) {
 		snprintf(text, sizeof text, "%08X", (unsigned)net->game.title_id);
 		lm_page_add(page, "Title ID", text, LM_ACT_NONE, 0);

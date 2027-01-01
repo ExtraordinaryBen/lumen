@@ -31,11 +31,11 @@ A game is a folder. Its files, sorted into canonical order, are concatenated int
 byte stream; chunks are fixed-size slices of that stream and may span file boundaries.
 
 A node shares the games in each of its shared folders, found as Lumen's library finds them: a folder holding a
-`default.xex` is a folder game, its paths relative to it; and each `<title ID>/<type>` folder of content packages
+`default.xex`, or an original Xbox game's `default.xbe` (in any case), is a folder game, its paths relative to it; and each `<title ID>/<type>` folder of content packages
 (`00007000` Games on Demand, `000D0000` arcade, `00005000` original Xbox), in a shared folder or in a folder in one, is
 a content package game, its paths `<title ID>/<type>/...` (the packages and their `.data` folders; the title's DLC,
 title updates and saves aren't in it). Game record flags: bit 0 `SHARED`, set on every game; bit 1 `CONTENT`, a content
-package game. A downloaded folder game goes into a folder of the receiver's named after its title; a content package
+package game; bit 2 `XBE`, a folder game holding a `default.xbe`. A downloaded folder game goes into a folder of the receiver's named after its title; a content package
 game into the receiver's content folder (the console's `Content\0000000000000000`) at its paths, as the console keeps
 packages. A receiver rejects a `CONTENT` game whose paths aren't all in one `<title ID>/<type>` folder of a type above,
 and doesn't overwrite a `<title ID>/<type>` folder it has.
@@ -58,11 +58,27 @@ and doesn't overwrite a `<title ID>/<type>` folder it has.
 
 | Type | Name | Payload |
 | --- | --- | --- |
-| `0x01` | HELLO | `u16 tcp_port`, `u16 caps`, `u32 reserved`, `char name[32]` |
+| `0x01` | HELLO | `u16 tcp_port`, `u16 caps`, `u16 system`, `u16 reserved`, `char name[32]` |
 | `0x02` | INVENTORY | `u8 page`, `u8 pages`, `u16 count`, `u32 reserved`, then `count` game records |
 | `0x03` | BYE | empty |
 
-`caps` bit 0 = seeder (has games), bit 1 = leecher (wants games).
+`caps` bit 0 = seeder (has games), bit 1 = leecher (wants games). `system` is what the node runs on: 1 an Xbox 360, 2 an
+original Xbox, 3 a PC, 0 not said.
+
+### Which games a node is offered
+
+Inventories are broadcast, so every node hears of every game, and each leaves out what it can't use:
+
+| Node | Offered |
+| --- | --- |
+| Xbox 360 | every game: it starts original Xbox games too, those its compatibility files cover |
+| Original Xbox | folder games with `XBE` set, and nothing else: not Xbox 360 games, nor content packages, original Xbox games' among them, as those are in the 360's own format |
+| PC | every game, to keep and share |
+
+A game left out isn't listed, its cover isn't asked for, and a download of it, asked for by id or left from an earlier
+run, fails. `system` and `XBE` were added within v5, in bytes older nodes send as 0 and ignore: an older node's `system` is
+unknown, and the original Xbox games an older original Xbox shares come without `XBE`, so another original Xbox isn't
+offered them until that one is updated.
 
 Game record (104 bytes): `u8 id[16]`, `char title[64]`, `u64 size`, `u32 flags`, `u32 chunk_size`, `u32 title_id`,
 `u32 content_type`. `title_id` is 0 when it isn't known (a folder game whose `.xex` wasn't read); `content_type` is the
@@ -152,6 +168,7 @@ The control API (`API.md`) listens on `127.0.0.1:49702`; give each instance its 
   transfers, the HTTP parser and the API's bodies.
 - `tests/gameshare/discovery.sh`: two seeders and two downloaders. It kills one seeder and
   freezes another mid-transfer, then checks both downloads byte for byte.
+- `tests/gameshare/systems.sh`: what an original Xbox and an Xbox 360 are each offered (`lgsd --system`), and refused.
 - `tests/gameshare/api.sh`: a download, a cancel and a rescan through the control API.
 - `tests/run_host.sh`: Lumen's own node and the gameshare plugin, with `lgsd` as the
   other console.

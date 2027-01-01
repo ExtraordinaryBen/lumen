@@ -6,6 +6,7 @@
 
 /* The game library. Under each scan root, a game is:
  * - a folder holding a default.xex: its title ID and version from the .xex's headers (lm_xex.h);
+ * - a folder holding a default.xbe, an original Xbox game: its title ID and name from the .xbe's certificate (lm_xbe.h);
  * - a Games on Demand, arcade or original Xbox package, as <title ID>\<type>\<file> in the root or in a folder in it
  *   (lm_stfs.h): its title ID, type and name from the package's header.
  * A game's name is the titles database's for its title when that has one, else the one its file gives, else its
@@ -29,8 +30,8 @@ typedef enum lm_game_kind {
 	/* The game in the disc drive (lm_disc.c), or a music CD (path LM_MUSIC_CD_PATH): first in the list, and never kept
 	 * in the cache. */
 	LM_GAME_DISC,
-	/* An original Xbox game on the original Xbox build (LUMEN_OGXBOX): a folder holding a default.xbe. After the others,
-	 * so the numbers lumen.db keeps for them stay as they were. */
+	/* An original Xbox game as a folder holding a default.xbe, where LM_GAME_XBOX is a package. After the others, so
+	 * the numbers lumen.db keeps for them stay as they were. */
 	LM_GAME_XBE,
 } lm_game_kind;
 

@@ -7,7 +7,7 @@
 /* What the core needs from the machine it runs on, beyond C and POSIX files: src/xbox/platform.c on the console,
  * src/host/platform.c on a PC. */
 
-/* "xbox360" or "host". */
+/* "xbox360", "xbox" (the original) or "host". */
 extern const char lm_platform_name[];
 /* The path separator: '\\' on the console, '/' on a PC. */
 extern const char lm_sep;

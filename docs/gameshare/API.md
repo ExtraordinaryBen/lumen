@@ -14,7 +14,8 @@ Game Share's node serves a small HTTP/1.1 JSON API, which the gameshare plugin
 - Parameters come from the query string and/or a form-encoded body
   (`application/x-www-form-urlencoded`, up to 1 KiB). JSON bodies are not parsed.
 - Responses are JSON objects with a trailing newline. Errors are `{"error": "..."}`
-  with status 400, 404, 405, 409 or 500.
+  with status 400, 404, 405, 409, 500 or 503 (cancelling or rescanning while a download's files are being made or
+  checked: try again in a moment).
 - Game ids are 32 lowercase hex characters (see PROTOCOL.md). Sizes and byte counts are
   integers below 2^53, so they are exact as Lua numbers.
 - Strings are ASCII: bytes outside printable ASCII are escaped as `\u00XX`.
@@ -38,13 +39,16 @@ downloads wait their turn behind it.
 ## `GET /api/peers`
 
 ```json
-{"peers":[{"name":"console-b","ip":"192.168.1.20","games":5,"seeder":true,
-           "last_seen_ms":1200}]}
+{"peers":[{"name":"console-b","ip":"192.168.1.20","system":"xbox360","games":5,
+           "seeder":true,"last_seen_ms":1200}]}
 ```
+
+`system` is what it runs on, `"xbox360"`, `"xbox"` (the original) or `"pc"`, or `null` from a node that doesn't say.
 
 ## `GET /api/games`
 
-Every game on this console and on every peer, one row per id.
+Every game on this console, and every peer's that this console is offered (an original Xbox isn't offered Xbox 360
+games: PROTOCOL.md), one row per id.
 
 ```json
 {"games":[{"id":"0102...","title":"Some Game","size":7838695424,"title_id":"4D5307E6",
@@ -52,7 +56,8 @@ Every game on this console and on every peer, one row per id.
 ```
 
 - `title_id`: eight hex digits, or `null` when it isn't known.
-- `kind`: `"god"`, `"arcade"` or `"xbox"` for a content package, `"folder"` for a folder game.
+- `kind`: `"god"`, `"arcade"` or `"xbox"` for a content package, `"xbe"` for an original Xbox game in a folder, `"folder"`
+  for another folder game.
 - `seeders`: how many other consoles offer it.
 - `local`: this console already has it, so it cannot be downloaded again.
 - `downloading`: it is the current download.
@@ -112,6 +117,7 @@ Or:
 | 409 | that game is queued already |
 | 409 | the queue is full (32 wait at most) |
 | 409 | that game is already in the share |
+| 409 | this console can't run that game |
 
 Only one download runs at a time. A finished or failed download is replaced by the new
 one. When one ends (done, failed or cancelled) the first waiting starts at the node's next

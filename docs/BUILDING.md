@@ -186,6 +186,12 @@ the console again, has the Clock plugin ask an NTP server on the host, turns the
 xemu was left with. `test-net.sh luasocket` and `test-net.sh http` run a plugin that talks to the host
 (`socktest/`, `httptest/`), and the host side (`luasocket_test.py`, `http_test.py`).
 
+**Sharing a game to xemu:** `tools/ogxbox/test-share.sh <folder of games>` shares original Xbox games from the PC with `lgsd`,
+has the console in xemu download the first to `E:\Games` and start it, and compares every file with the PC's.
+`PLAY=1 tools/ogxbox/test-share.sh <folder of games>` leaves the choosing to you, on **On the network**, until xemu is
+closed. lgsd runs on Game Share's own ports, so an Xbox 360 on the LAN is offered the same games at the same time; `PEER=<its
+address>` has the console in xemu announce to it as well, as xemu's NAT passes no broadcasts.
+
 **Trying it in xemu** (`tools/ogxbox/`): `test-xemu.sh` builds a hard-disk image with Lumen as the dashboard and generated
 games on E:, boots it in xemu, and reads `lumen.log` and the screenshots back out. It needs a patched BIOS
 (`BIOS=.../Complex_4627.bin`; retail BIOS refuses unsigned XBEs), your own MCPX boot ROM and a blank HDD image

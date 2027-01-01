@@ -18,7 +18,7 @@
 
 typedef struct lgs_node lgs_node;
 
-/* Whether a game's file at path (a folder game's default.xex, or a content package's first package) is a game to
+/* Whether a game's file at path (a folder game's default.xex or default.xbe, or a content package's first package) is a game to
  * share, with its title written into title (cap bytes), or left empty for its folder's name or its title ID, and its
  * title ID into *title_id when it's known: 1 when it is, 0 to leave it out (a save, or not a package). Called on the
  * node's thread. */
@@ -59,8 +59,11 @@ typedef void (*lgs_queue_fn)(void *ctx, const lgs_queued *running, const lgs_que
 
 typedef struct {
     char name[LGS_NAME_LEN];
+    /* What this node runs on (LGS_SYSTEM_...), announced to the others, and what decides which of their games it's
+     * offered (lgs_game_for): a PC unless set. */
+    uint16_t system;
     /* Native path of the share folder, where downloaded folder games go. It and the other folders are shared alike:
-     * a folder in one holding a default.xex is a game, and so is each <title ID>\<type> folder of content packages
+     * a folder in one holding a default.xex or default.xbe is a game, and so is each <title ID>\<type> folder of content packages
      * (Games on Demand 00007000, arcade 000D0000, original Xbox 00005000), there or in a folder in it. */
     char share[LGS_PATH_CAP];
     /* Where downloaded content packages go, as <title ID>\<type>, shared too: the console's
@@ -149,7 +152,8 @@ typedef struct {
     int local;
 } lgs_net_game;
 
-/* The network's games into out, at most cap of them, in the order they were first seen: how many. */
+/* The network's games this node is offered (lgs_game_for) into out, at most cap of them, in the order they were first
+ * seen: how many. */
 size_t lgs_node_network(const lgs_node *node, lgs_net_game *out, size_t cap);
 /* Goes up with each cover another console has sent, written to the covers folder. */
 uint32_t lgs_node_covers_received(const lgs_node *node);

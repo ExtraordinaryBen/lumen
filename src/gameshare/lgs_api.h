@@ -23,10 +23,11 @@ typedef struct {
 
 void lgs_api_error(lgs_json *j, const char *message);
 void lgs_api_peers(lgs_json *j, const lgs_peer_table *peers, uint64_t now_ms);
-void lgs_api_catalog(lgs_json *j, const lgs_peer_table *peers,
+/* The local games, and the peers' that a node on system is offered (lgs_game_for). */
+void lgs_api_catalog(lgs_json *j, const lgs_peer_table *peers, uint16_t system,
                      const lgs_game *local, size_t local_count, const uint8_t *downloading);
 void lgs_api_download(lgs_json *j, const lgs_dl_status *s);
-/* "god", "arcade", "xbox", or "folder" for a folder game, as Lumen's lumen.games() names kinds. */
-const char *lgs_api_kind(uint32_t content_type);
+/* "god", "arcade", "xbox", "xbe" for a folder game with a default.xbe, or "folder" for another. */
+const char *lgs_api_kind(const lgs_game *game);
 
 #endif

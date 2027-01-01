@@ -53,7 +53,7 @@ Every game folder (Menu > Games > Game folders) is shared, the games in it found
 it names them: "Halo 3", not a title ID or a folder's name. A game added since the last scan is named by its package's
 header, or by its folder.
 
-- **Folder games**, a folder holding a `default.xex`: the whole folder. A download goes into the download folder,
+- **Folder games**, a folder holding a `default.xex`, or an original Xbox game's `default.xbe`: the whole folder. A download goes into the download folder,
   `gameshare_folder`, or the first game folder that's there, in a folder named after the game.
 - **Games on Demand, arcade and original Xbox games**, content packages kept as `<title ID>\<type>\<file>` with
   their `.data` folders (in `Content\0000000000000000` on the console): the game's `<title ID>\00007000`,
@@ -61,6 +61,17 @@ header, or by its folder.
   title's DLC, title updates and saves stay where they are. A download goes into the console's
   `hdd:\Content\0000000000000000\<title ID>\<type>`, where the console keeps packages, beside anything of the title's
   that's there already; a console that has that folder already isn't sent another.
+
+Each console says what it runs on, and is offered only what it can start. An Xbox 360 is offered every game, original Xbox
+games included. An original Xbox is offered original Xbox games in folders alone: not Xbox 360 games, nor original Xbox
+games as packages, which are in the 360's own format. A PC running lgsd is offered everything. **Consoles on the network**
+says what each is. A console with an older Lumen doesn't say, and the original Xbox games it shares aren't
+offered to an original Xbox until it's updated.
+
+An original Xbox game has to be extracted to be shared to both: a folder with the game's own `default.xbe` and its files.
+A folder with an `.iso` and a small `default.xbe` that mounts it (Cerbios's attach) is shared too, but only starts on an
+original Xbox whose BIOS mounts ISOs, never on a 360 or in xemu. `extract-xiso -x -d <folder> <game>.iso` makes the folder.
+On a 360 the game also has to be one its compatibility files cover.
 
 Up to 256 games a console. A change to the game folders starts Game Share again to share them, unless a download is
 running.
@@ -92,7 +103,7 @@ lgsd shares and fills `--covers <folder>`: a PC that has fetched covers with `to
 | Line | |
 | --- | --- |
 | `gameshare = on` | Game Share on; Menu > Game Share sets it |
-| `gameshare_name = <name>` | how the other consoles see this one: "Xbox 360 (<the last number of its address>)" unless set; Menu > Game Share > Name sets it |
+| `gameshare_name = <name>` | how the other consoles see this one: "Xbox 360 (<the last number of its address>)" unless set ("Xbox (...)" on the original); Menu > Game Share > Name sets it |
 | `gameshare_folder = <folder>` | where downloaded folder games go, shared too: the first game folder that's there unless set (made if none is); Menu > Game Share > Downloads to sets it. A download running carries on into the new folder from the beginning, its partial folder left in the old one |
 | `gameshare_port = <port>` | discovery on UDP `<port>`, transfers on TCP `<port>` + 1, the control API on `<port>` + 2, loopback only; 49700 unless set |
 | `gameshare_peer = <address>[:<port>]` | a console announced to directly as well as by broadcast, for a LAN that drops broadcasts; up to 8 |
@@ -111,7 +122,7 @@ the drive: cOz's NetISO.xex or NetDisc360 today, Lumen's own drive later (docs/r
 network"). A console serves only while it's in Lumen, never while it plays: starting a game ends Lumen, and Net Disc
 with it. A server that's always there is `lgsd` on a PC or NAS, which serves its `--share` folder's ISOs on 4323 too
 (`--netdisc-port 0` turns that off). `--folder` shares more folders, and `--content` is where content packages are
-downloaded to (the share unless given). lgsd names packages by their headers, and folder games by their folders. It
+downloaded to (the share unless given). lgsd names packages and original Xbox games by their headers, and other folder games by their folders. It
 scans its folders again every minute (`--rescan <seconds>`, 0 never), so games copied in while it runs are shared without
 restarting it: a game a rescan finds is shared once the next finds it unchanged, so one still being copied isn't offered
 half-copied, and a game whose files are as they were keeps its id without its files being read again. A PC's
@@ -151,7 +162,7 @@ whether the node is running yet: on the console it waits for the network first.
 
 ## On the original Xbox
 
-The original Xbox build runs the same node. Each game folder holding a `default.xbe` is shared as a folder game, named by its
-certificate, and the folders to share and the peers are set as on the 360 (`gameshare_folder = E:\Games`). It can't yet
-fetch covers (no HTTP). docs/BUILDING.md has how it's tested in xemu against a second node.
+The original Xbox build runs the same node, and is offered original Xbox games alone (above). The folders to share and the
+peers are set as on the 360 (`gameshare_folder = E:\Games`). docs/BUILDING.md has how it's tested in xemu against a second
+node, and how to share games from a PC to it there.
 

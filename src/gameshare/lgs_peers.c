@@ -44,12 +44,13 @@ lgs_peer *lgs_peers_upsert(lgs_peer_table *table, uint64_t id, uint32_t ipv4)
 }
 
 void lgs_peers_hello(lgs_peer_table *table, uint64_t id, uint32_t ipv4, uint16_t port,
-                     uint16_t caps, const char *name, uint32_t seq, uint64_t now_ms)
+                     uint16_t caps, uint16_t system, const char *name, uint32_t seq, uint64_t now_ms)
 {
     lgs_peer *peer = lgs_peers_upsert(table, id, ipv4);
 
     peer->port = port;
     peer->caps = caps;
+    peer->system = system;
     peer->ipv4 = ipv4;
     peer->seq = seq;
     peer->last_seen = now_ms;

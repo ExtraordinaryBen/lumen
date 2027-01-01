@@ -84,7 +84,7 @@ static void gameshare_name(lm_app *app, char *out, size_t out_bytes)
 			return;
 		}
 	}
-	snprintf(out, out_bytes, "Xbox 360 (its address)");
+	snprintf(out, out_bytes, "%s (its address)", lm_gameshare_console());
 }
 
 /* Where downloaded folder games go: lumen.ini's gameshare_folder, or the first game folder that's there. */
@@ -138,7 +138,8 @@ static void name_typed(lm_app *app, const char *text, int arg, const char *path)
 	snprintf(app->gameshare_config.name, sizeof app->gameshare_config.name, "%s", name);
 	gameshare_save(app, "gameshare_name", name, NAME_COMMENT);
 	char note[LM_LABEL_BYTES];
-	snprintf(note, sizeof note, "Game Share's name: %s", name[0] ? name : "Xbox 360 (its address)");
+	snprintf(note, sizeof note, "Game Share's name: %s%s", name[0] ? name : lm_gameshare_console(),
+		name[0] ? "" : " (its address)");
 	lm_app_notify(app, note);
 }
 

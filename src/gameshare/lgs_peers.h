@@ -12,6 +12,7 @@ typedef struct {
     uint32_t ipv4;
     uint16_t port;
     uint16_t caps;
+    uint16_t system;
     char name[LGS_NAME_LEN];
     uint64_t last_seen;
     uint32_t seq;
@@ -36,7 +37,7 @@ void lgs_peers_init(lgs_peer_table *table);
 lgs_peer *lgs_peers_find(lgs_peer_table *table, uint64_t id);
 lgs_peer *lgs_peers_upsert(lgs_peer_table *table, uint64_t id, uint32_t ipv4);
 void lgs_peers_hello(lgs_peer_table *table, uint64_t id, uint32_t ipv4, uint16_t port,
-                     uint16_t caps, const char *name, uint32_t seq, uint64_t now_ms);
+                     uint16_t caps, uint16_t system, const char *name, uint32_t seq, uint64_t now_ms);
 void lgs_peers_games(lgs_peer_table *table, uint64_t id, uint8_t page, uint8_t pages,
                      const lgs_game *games, size_t count, uint64_t now_ms);
 size_t lgs_peers_prune(lgs_peer_table *table, uint64_t now_ms, uint64_t timeout_ms);

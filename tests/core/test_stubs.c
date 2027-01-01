@@ -23,6 +23,7 @@ void lm_app_ask_text(lm_app *app, const char *title, const char *initial, size_t
 	(void)app; (void)title; (void)initial; (void)max_bytes; (void)on_done; (void)arg; (void)path; }
 lm_page *lm_app_push_page(lm_app *app, const char *title, int lua) { (void)app; (void)title; (void)lua; return NULL; }
 void lm_app_close_page(lm_app *app, int id) { (void)app; (void)id; }
+const char *lm_gameshare_console(void) { return "Xbox 360"; }
 void lm_gameshare_destination(lm_gameshare *share, int package, char *path, size_t path_bytes) { (void)share; (void)package; if (path_bytes) path[0] = 0; }
 void lm_gameshare_status_get(lm_gameshare *share, lm_gameshare_status *status) { (void)share; memset(status, 0, sizeof *status); }
 lm_item *lm_page_add(lm_page *page, const char *label, const char *detail, lm_action action, int arg) { (void)page; (void)label; (void)detail; (void)action; (void)arg; return NULL; }

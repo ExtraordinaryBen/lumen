@@ -238,7 +238,7 @@ static int c_games(lua_State *L)
 static int c_network(lua_State *L)
 {
 	const lm_app *app = lua_of(L)->app;
-	static const char *const KINDS[] = { "folder", "god", "arcade", "xbox" };
+	static const char *const KINDS[] = { "folder", "god", "arcade", "xbox", "xbe" };
 	lua_createtable(L, (int)app->net_count, 0);
 	for (size_t i = 0; i < app->net_count; i++) {
 		const lm_netgame *game = &app->net[i].game;
@@ -246,7 +246,7 @@ static int c_network(lua_State *L)
 		lua_pushstring(L, game->title);
 		lua_setfield(L, -2, "name");
 		lua_pushstring(L, KINDS[game->content_type == 0x00007000 ? 1 : game->content_type == 0x000D0000 ? 2 :
-			game->content_type == 0x00005000 ? 3 : 0]);
+			game->content_type == 0x00005000 ? 3 : game->xbe ? 4 : 0]);
 		lua_setfield(L, -2, "kind");
 		lua_pushinteger(L, (lua_Integer)game->size);
 		lua_setfield(L, -2, "size");

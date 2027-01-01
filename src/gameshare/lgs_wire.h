@@ -14,6 +14,12 @@
 #define LGS_CAP_SEEDER 0x01u
 #define LGS_CAP_LEECHER 0x02u
 
+/* What a node runs on, as its HELLO says: 0 from a node older than the field. */
+#define LGS_SYSTEM_UNKNOWN 0u
+#define LGS_SYSTEM_XBOX360 1u
+#define LGS_SYSTEM_XBOX 2u
+#define LGS_SYSTEM_PC 3u
+
 /* Header flags. A HELLO with LGS_HDR_REPLY set is an answer and must not be answered. */
 #define LGS_HDR_REPLY 0x0001u
 
@@ -22,9 +28,11 @@
 
 /* Game record flags. SHARED is set on every game a node shares. CONTENT marks a content package (Games on Demand,
  * arcade, original Xbox): its manifest's paths are "<title ID>/<type>/...", and a download goes into the console's
- * content folder as they are, rather than into a folder of its own named after the game. */
+ * content folder as they are, rather than into a folder of its own named after the game. XBE marks a folder game
+ * holding a default.xbe, an original Xbox game: the only kind an original Xbox starts. */
 #define LGS_GAME_SHARED 0x01u
 #define LGS_GAME_CONTENT 0x02u
+#define LGS_GAME_XBE 0x04u
 
 #define LGS_GAME_ID_LEN 16u
 #define LGS_TITLE_LEN 64u
@@ -107,9 +115,14 @@ void lgs_packet_set_flags(uint8_t *buf, uint16_t flags);
 int lgs_header_read(const uint8_t *buf, size_t len, lgs_header *out);
 
 size_t lgs_build_hello(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq,
-                       uint16_t port, uint16_t caps, const char *name);
+                       uint16_t port, uint16_t caps, uint16_t system, const char *name);
 int lgs_parse_hello(const uint8_t *buf, size_t len, lgs_header *h,
-                    uint16_t *port, uint16_t *caps, char name[LGS_NAME_LEN]);
+                    uint16_t *port, uint16_t *caps, uint16_t *system, char name[LGS_NAME_LEN]);
+
+/* Whether a node on system is offered the game: an original Xbox only folders with a default.xbe, as it can't start
+ * Xbox 360 games or content packages (an original Xbox game's package is in the 360's own format); the others every
+ * game, as a 360 starts original Xbox games too and a PC only keeps them. */
+int lgs_game_for(const lgs_game *game, uint16_t system);
 
 size_t lgs_build_inventory(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq,
                            uint8_t page, uint8_t pages,

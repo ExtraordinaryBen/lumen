@@ -25,7 +25,10 @@ apply() {
 apply lib/pdclib pdclib-fread.patch
 apply lib/pdclib pdclib-fwrite.patch
 apply lib/pdclib pdclib-memcpy.patch
+apply lib/pdclib pdclib-errno-threads.patch
 apply . nxdk-audio.patch
+apply . nxdk-net-rx-buffers.patch
+apply . nxdk-net-single-netif.patch
 apply lib/libcxx libcxx-steady-clock.patch
 cd "$HERE"
 

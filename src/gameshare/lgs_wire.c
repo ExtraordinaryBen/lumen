@@ -164,7 +164,7 @@ int lgs_header_read(const uint8_t *buf, size_t len, lgs_header *out)
 }
 
 size_t lgs_build_hello(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq,
-                       uint16_t port, uint16_t caps, const char *name)
+                       uint16_t port, uint16_t caps, uint16_t system, const char *name)
 {
     uint8_t *p = lgs_packet_init(buf, cap, LGS_MSG_HELLO, sender, seq);
     size_t len = LGS_HEADER_LEN + LGS_HELLO_PAYLOAD_LEN;
@@ -175,6 +175,7 @@ size_t lgs_build_hello(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq,
     memset(p, 0, LGS_HELLO_PAYLOAD_LEN);
     lgs_put16(p, port);
     lgs_put16(p + 2, caps);
+    lgs_put16(p + 4, system);
     if (name != NULL) {
         size_t n = strlen(name);
         if (n >= LGS_NAME_LEN) {
@@ -187,7 +188,7 @@ size_t lgs_build_hello(uint8_t *buf, size_t cap, uint64_t sender, uint32_t seq,
 }
 
 int lgs_parse_hello(const uint8_t *buf, size_t len, lgs_header *h,
-                    uint16_t *port, uint16_t *caps, char name[LGS_NAME_LEN])
+                    uint16_t *port, uint16_t *caps, uint16_t *system, char name[LGS_NAME_LEN])
 {
     const uint8_t *p;
 
@@ -202,11 +203,19 @@ int lgs_parse_hello(const uint8_t *buf, size_t len, lgs_header *h,
     if (caps != NULL) {
         *caps = lgs_get16(p + 2);
     }
+    if (system != NULL) {
+        *system = lgs_get16(p + 4);
+    }
     if (name != NULL) {
         memcpy(name, p + 8, LGS_NAME_LEN - 1u);
         name[LGS_NAME_LEN - 1u] = '\0';
     }
     return 0;
+}
+
+int lgs_game_for(const lgs_game *game, uint16_t system)
+{
+    return system != LGS_SYSTEM_XBOX || (game->flags & (LGS_GAME_XBE | LGS_GAME_CONTENT)) == LGS_GAME_XBE;
 }
 
 static void lgs_game_write(uint8_t *p, const lgs_game *g)

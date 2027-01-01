@@ -191,6 +191,7 @@ const char *lgs_http_reason(int status)
     case 405: return "Method Not Allowed";
     case 409: return "Conflict";
     case 500: return "Internal Server Error";
+    case 503: return "Service Unavailable";
     default: return "Error";
     }
 }

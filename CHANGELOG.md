@@ -18,6 +18,18 @@ What changed in each version, newest first. docs/ROADMAP.md has what's planned; 
 - Wording is the same throughout: "in use", what couldn't be saved and why, and pages that say why they're empty.
 - Plugins: `page:set_empty(text)`.
 - docs/HIG.md: guidelines for Lumen's interface, for its own pages and plugins'.
+- Game Share: each console says what it runs on, and an original Xbox is offered original Xbox games alone, never Xbox 360
+  ones. Consoles on the network says what each is.
+- Game Share: several consoles can download from one at the same time. Before, the first kept it busy, and it disappeared
+  from the others' lists until that download ended.
+- Game Share answers, and stays on the other consoles' lists, while it makes and checks a download's files, which for a game of
+  thousands took it away for up to half a minute. Finishing takes half as long.
+- The original Xbox: downloading a game from two consoles at once no longer stops its network.
+- The original Xbox: Consoles on the network works (a plugin couldn't reach Lumen's own Game Share there), and a connection
+  failing in one part of Lumen no longer makes another drop its own.
+- Original Xbox games in folders (with a `default.xbe`) are listed on the Xbox 360 as well, and shared between both consoles
+  and a PC, named by their own titles.
+- The original Xbox no longer lists Xbox 360 games and packages, which it can't start.
 
 ## 0.5.4: the games as cases in 3D
 - Showcase shows the games as cases in 3D, with rounded edges, a sheen and the title on the spine, turning as you

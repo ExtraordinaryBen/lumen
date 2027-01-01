@@ -19,7 +19,7 @@ enum {
 
 /* lumen.ini's gameshare_* lines. The on/off setting is the "gameshare" one (lm_settings.h). */
 typedef struct lm_gameshare_config {
-	/* How the other consoles see this one; empty for "Xbox 360 (<the address's last number>)". */
+	/* How the other consoles see this one; empty for "Xbox 360 (<the address's last number>)", or "Xbox (...)". */
 	char name[32];
 	/* Where downloaded folder games go; empty for the first game folder that's there. Every game folder is shared,
 	 * and downloaded content packages go to the console's Content\0000000000000000. */
@@ -120,6 +120,9 @@ uint32_t lm_gameshare_queue_version(lm_gameshare *share);
 /* The downloads waiting, in turn, malloc'd into *waiting (free it), *count of them; 0 and NULL with none. */
 void lm_gameshare_queue_get(lm_gameshare *share, lm_download **waiting, size_t *count);
 
+/* What the console is called in Game Share's name for it: "Xbox 360", or "Xbox" on the original. */
+const char *lm_gameshare_console(void);
+
 /* A game on the network, as the node had it at its last look (once a second). */
 typedef struct lm_netgame {
 	uint8_t id[16];
@@ -128,6 +131,8 @@ typedef struct lm_netgame {
 	/* 0 when it isn't known; and the package's content type, 0 for a folder game. */
 	uint32_t title_id;
 	uint32_t content_type;
+	/* A folder game holding a default.xbe: an original Xbox game. */
+	int xbe;
 	/* How many consoles share it, and whether this console has it too. */
 	uint32_t seeders;
 	int local;

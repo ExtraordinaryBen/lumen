@@ -423,8 +423,8 @@ if(NOT XSDK AND NOT NXDK)
 	set_target_properties(native_old PROPERTIES PREFIX "" OUTPUT_NAME old LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/native)
 	# Game Share on a PC: lgsd, a node from the command line, the other console in the tests; and the node's own
 	# tests (wire format, manifests, transfers, the control API's bodies).
-	# lgsd names content packages by their headers through Lumen's reader.
-	add_executable(lgsd tests/gameshare/lgsd.c src/core/lm_stfs.c)
+	# lgsd names content packages and original Xbox games by their headers through Lumen's readers.
+	add_executable(lgsd tests/gameshare/lgsd.c src/core/lm_stfs.c src/core/lm_xbe.c)
 	target_include_directories(lgsd PRIVATE src/core)
 	add_executable(gameshare_core tests/gameshare/test_core.c)
 	foreach(target lgsd gameshare_core)
@@ -469,8 +469,10 @@ if(NOT XSDK AND NOT NXDK)
 	set_tests_properties(gameshare_api PROPERTIES SKIP_RETURN_CODE 77)
 	add_test(NAME gameshare_netdisc COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/netdisc.sh $<TARGET_FILE:lgsd>)
 	add_test(NAME gameshare_packages COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/packages.sh $<TARGET_FILE:lgsd>)
+	add_test(NAME gameshare_systems COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/systems.sh $<TARGET_FILE:lgsd>)
 	add_test(NAME gameshare_covers COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/covers.sh $<TARGET_FILE:lgsd>)
 	add_test(NAME gameshare_slow COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/slow.sh $<TARGET_FILE:lgsd>)
+	add_test(NAME gameshare_turns COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/turns.sh $<TARGET_FILE:lgsd>)
 	add_test(NAME gameshare_rescan COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/rescan.sh $<TARGET_FILE:lgsd>)
 	add_test(NAME gameshare_queue COMMAND bash ${CMAKE_SOURCE_DIR}/tests/gameshare/queue.sh $<TARGET_FILE:lgsd>)
 	set_tests_properties(gameshare_queue PROPERTIES SKIP_RETURN_CODE 77)

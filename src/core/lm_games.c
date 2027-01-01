@@ -33,18 +33,24 @@ const char *lm_games_category_name(int category)
 											  lm_game_kind_label((lm_game_kind)category);
 }
 
+/* Whether a game is one of a kind's category: Xbox has the original Xbox games in packages and in folders. */
+static int in_category(const lm_game *game, lm_game_kind kind)
+{
+	return game->kind == kind || (kind == LM_GAME_XBOX && game->kind == LM_GAME_XBE);
+}
+
 /* The categories there are, for LB and RB: the favorites, every game (-1), then each kind of game the library has,
  * then the games on the network while Game Share runs, with games on it or not. */
 enum { MAX_CATEGORIES = 8 };
 static size_t categories(const lm_app *app, int out[MAX_CATEGORIES])
 {
-	static const lm_game_kind order[] = { LM_GAME_GOD, LM_GAME_ARCADE, LM_GAME_XBOX, LM_GAME_XEX, LM_GAME_XBE };
+	static const lm_game_kind order[] = { LM_GAME_GOD, LM_GAME_ARCADE, LM_GAME_XBOX, LM_GAME_XEX };
 	size_t count = 0;
 	out[count++] = LM_CATEGORY_FAVORITES;
 	out[count++] = -1;
 	for (size_t k = 0; k < sizeof order / sizeof order[0]; k++) {
 		for (size_t i = 0; i < app->library.count; i++) {
-			if (app->library.games[i].kind == order[k]) {
+			if (in_category(&app->library.games[i], order[k])) {
 				out[count++] = (int)order[k];
 				break;
 			}
@@ -62,7 +68,7 @@ static int shown(const lm_app *app, const lm_game *game)
 		return 1;
 	if (app->category == LM_CATEGORY_FAVORITES)
 		return game->favorite;
-	return app->category < 0 || (int)game->kind == app->category;
+	return app->category < 0 || in_category(game, (lm_game_kind)app->category);
 }
 
 /* The main screen: the games of the category chosen; the game selected stays so when it can. */

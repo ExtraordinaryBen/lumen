@@ -113,8 +113,9 @@ doesn't start without. A native plugin is the place for that, once xsdk loads th
      folders, and a full-screen viewer (also from A on a picture in Files) turns each upright by its EXIF orientation,
      with a caption; a slideshow (Y) with a crossfade; `lumen.exif` for plugins. Planned next: the gallery of thumbnails, then zoom.
    - Later: categories of folders, such as emulators, each with folders of its own, as `[<category>]` sections of
-     `lumen.ini`; original Xbox games as folders with a `default.xbe`
-     on the 360 (the original Xbox build has them).
+     `lumen.ini`.
+   - Done, and tried on the 360 on 2026-12-31: original Xbox games as folders with a `default.xbe` on the 360 too, in the Xbox
+     category with the packages, shared by Game Share between both consoles.
 4. **Plugin system, part 2.** Native plugins: `.xex` DLLs loaded with `XexLoadImage`, exporting one versioned table of
    C functions, for what Lua can't do fast. More Lua API: games' actions (Y on a game), settings pages,
    images, permissions per plugin.

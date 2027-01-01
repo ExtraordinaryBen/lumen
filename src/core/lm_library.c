@@ -283,6 +283,8 @@ static void scan_root(scan *sc, const char *root)
 		return;
 	}
 	sc->found = 0;
+	/* The original Xbox starts neither Xbox 360 games nor content packages. */
+	const int runs_360 = strcmp(lm_platform_name, "xbox") != 0;
 	struct dirent *entry;
 	while ((entry = readdir(dir)) != NULL && !sc->full) {
 		char game_dir[LM_PATH_BYTES], path[LM_PATH_BYTES];
@@ -290,21 +292,21 @@ static void scan_root(scan *sc, const char *root)
 			!is_dir(game_dir) || lm_path_join(path, sizeof path, game_dir, "default.xex") != 0)
 			continue;
 		struct stat info;
-		if (stat(path, &info) == 0 && S_ISREG(info.st_mode)) {
+		if (runs_360 && stat(path, &info) == 0 && S_ISREG(info.st_mode)) {
 			add_game(sc, game_dir, entry->d_name, path, 0);
 			continue;
 		}
-		if (find_app(game_dir, path, sizeof path) == 0) {
+		if (runs_360 && find_app(game_dir, path, sizeof path) == 0) {
 			add_game(sc, game_dir, entry->d_name, path, 0);
 			continue;
 		}
-#ifdef LUMEN_OGXBOX
-		/* On the original Xbox a game is a folder with a default.xbe. */
+		/* An original Xbox game: a folder with a default.xbe. */
 		if (lm_path_join(path, sizeof path, game_dir, "default.xbe") == 0 && stat(path, &info) == 0 && S_ISREG(info.st_mode)) {
 			add_game(sc, game_dir, entry->d_name, path, 2);
 			continue;
 		}
-#endif
+		if (!runs_360)
+			continue;
 		/* Packages: <title ID>\<type>\<file> here, or in this folder. */
 		if (is_title_id(entry->d_name)) {
 			scan_title(sc, game_dir, game_dir, entry->d_name);
@@ -380,8 +382,8 @@ const char *lm_game_kind_name(lm_game_kind kind)
 
 const char *lm_game_kind_label(lm_game_kind kind)
 {
-	return kind == LM_GAME_GOD ? "Games on Demand" : kind == LM_GAME_ARCADE ? "Arcade" : kind == LM_GAME_XBOX ? "Xbox"
-		: kind == LM_GAME_XBE ? "Xbox games" : kind == LM_GAME_DISC ? "Disc" : "";
+	return kind == LM_GAME_GOD ? "Games on Demand" : kind == LM_GAME_ARCADE ? "Arcade"
+		: kind == LM_GAME_XBOX || kind == LM_GAME_XBE ? "Xbox" : kind == LM_GAME_DISC ? "Disc" : "";
 }
 
 lm_game_kind lm_game_kind_from_name(const char *name)

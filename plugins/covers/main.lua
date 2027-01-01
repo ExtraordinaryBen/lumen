@@ -224,7 +224,7 @@ local function run(auto)
 			names[id] = game.name
 			want_cover[id] = not has_cover(id)
 			want_name[id] = lumen.title(id) == nil
-			original[id] = game.kind == "xbox" or lumen.platform == "xbox"
+			original[id] = game.kind == "xbox" or game.kind == "xbe" or lumen.platform == "xbox"
 			local recent_miss = misses[id] and now - misses[id] < MISS_DAYS * 86400
 			if want_cover[id] and not (auto and recent_miss) or auto and want_name[id] and not recent_miss then
 				titles[#titles + 1] = id
@@ -237,7 +237,7 @@ local function run(auto)
 		if id and not names[id] then
 			names[id] = game.name
 			want_cover[id] = not has_cover(id)
-			original[id] = game.kind == "xbox" or lumen.platform == "xbox"
+			original[id] = game.kind == "xbox" or game.kind == "xbe" or lumen.platform == "xbox"
 			local recent_miss = misses[id] and now - misses[id] < MISS_DAYS * 86400
 			if want_cover[id] and not (auto and recent_miss) then
 				titles[#titles + 1] = id

@@ -1,0 +1,14 @@
+diff --git a/lib/net/nforceif/include/lwipopts.h b/lib/net/nforceif/include/lwipopts.h
+index 1fc8410..28f3fb8 100644
+--- a/lib/net/nforceif/include/lwipopts.h
++++ b/lib/net/nforceif/include/lwipopts.h
+@@ -371,7 +371,9 @@
+  * LWIP_SINGLE_NETIF==1: use a single netif only. This is the common case for
+  * small real-life targets. Some code like routing etc. can be left out.
+  */
++#ifndef LWIP_SINGLE_NETIF
+ #define LWIP_SINGLE_NETIF               1
++#endif
+ 
+ /**
+  * LWIP_NETIF_API==1: Support netif api (in netifapi.c)

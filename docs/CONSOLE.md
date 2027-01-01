@@ -12,7 +12,7 @@ An RGH or JTAG Xbox 360 with DashLaunch, and a way to copy files to it (FTP or a
 3. Optionally choose your game folders: on screen in Menu > Games > Game folders, or by copying `lumen.ini.example` to
    `lumen.ini` and listing them. Without either, Lumen looks in
    `hdd:\Games`, `hdd:\Apps`, `hdd:\Content\0000000000000000`, `usb0:\Games` and `usb1:\Games`. In those, a folder
-   holding a `default.xex` is a game, and so is a Games on Demand, arcade or original Xbox package laid out as
+   holding a `default.xex`, or an original Xbox game's `default.xbe`, is a game, and so is a Games on Demand, arcade or original Xbox package laid out as
    `<title ID>\<type>\<file>` (with its `.data` folder beside it), there or in a folder in them.
 4. Launch `lumen.xex` from your current dashboard to try it.
 5. To boot into it, set DashLaunch's default to it in `launch.ini`, **only once it works when launched by hand**:
@@ -132,6 +132,7 @@ Each step below gives what the log or the screen should show. Run 1 to 10 on the
    the dashboard starts one, through XAM's export 0x257 with the package's kernel path and `default.xex` (or
    `default.xbe` for an original Xbox game) inside it; the log has `launch: package <path>, its <file>`. Handed to
    the loader as a file, as before, one went to the stock dashboard (`exit: status 0, launching launch:\4D530004`).
+   An original Xbox game in a folder is handed to the loader as its `default.xbe`; Blinx, downloaded from a PC by Game Share, played so on 2026-12-31 (it needs the console's Xbox compatibility files).
    If one doesn't start, send the `launch:` lines and say what the screen did; a `refused` line has XAM's code.
 7. **Plugins.** `plugin cdinfo: loaded`, `plugin clock: loaded`, `plugin covers: loaded`, `plugin gameshare: loaded` and
    `plugin netcheck: loaded`. (hello is an example now, in `examples/plugins/`: a `plugins\hello` left on the drive by

@@ -62,6 +62,7 @@ static void test_wire(void)
     uint32_t index = 0;
     uint16_t port = 0;
     uint16_t caps = 0;
+    uint16_t system = 0;
     uint8_t page = 0;
     uint8_t pages = 0;
     uint8_t page2 = 0;
@@ -83,8 +84,8 @@ static void test_wire(void)
         CHECK(flags == 0xdeadbeefu);
 
         memset(buf, 0xaa, LGS_HEADER_LEN + LGS_HELLO_PAYLOAD_LEN);
-        len = lgs_build_hello(buf, sizeof(buf), 1u, 1u, 1u, 0u, "ab");
-        CHECK(lgs_parse_hello(buf, len, &h, NULL, NULL, nm) == 0 && strcmp(nm, "ab") == 0);
+        len = lgs_build_hello(buf, sizeof(buf), 1u, 1u, 1u, 0u, 0u, "ab");
+        CHECK(lgs_parse_hello(buf, len, &h, NULL, NULL, NULL, nm) == 0 && strcmp(nm, "ab") == 0);
         CHECK(lgs_get32(buf + LGS_HEADER_LEN + 4u) == 0u);
     }
     CHECK(lgs_id_hex(hex, id) == 32u);
@@ -94,14 +95,14 @@ static void test_wire(void)
     CHECK(lgs_id_from_hex(id2, "zz") != 0);
 
     len = lgs_build_hello(buf, sizeof(buf), 0x1122334455667788ULL, 7u, 49701u,
-                          LGS_CAP_SEEDER, "console-a");
+                          LGS_CAP_SEEDER, LGS_SYSTEM_XBOX, "console-a");
     CHECK(len == LGS_HEADER_LEN + LGS_HELLO_PAYLOAD_LEN);
-    CHECK(lgs_parse_hello(buf, len, &h, &port, &caps, name) == 0);
+    CHECK(lgs_parse_hello(buf, len, &h, &port, &caps, &system, name) == 0);
     CHECK(h.sender == 0x1122334455667788ULL && h.seq == 7u);
-    CHECK(h.type == LGS_MSG_HELLO && port == 49701u && caps == LGS_CAP_SEEDER);
+    CHECK(h.type == LGS_MSG_HELLO && port == 49701u && caps == LGS_CAP_SEEDER && system == LGS_SYSTEM_XBOX);
     CHECK(strcmp(name, "console-a") == 0);
     buf[4] = 9;
-    CHECK(lgs_parse_hello(buf, len, &h, &port, &caps, name) != 0);
+    CHECK(lgs_parse_hello(buf, len, &h, &port, &caps, &system, name) != 0);
 
     memset(games, 0, sizeof(games));
     memcpy(games[0].id, id, LGS_GAME_ID_LEN);
@@ -204,8 +205,8 @@ static void test_peers(void)
     size_t seed_count = 0;
 
     lgs_peers_init(&table);
-    lgs_peers_hello(&table, 1u, 0x7f000001u, 49701u, LGS_CAP_SEEDER, "a", 1u, 1000u);
-    lgs_peers_hello(&table, 2u, 0x7f000002u, 49701u, LGS_CAP_LEECHER, "b", 2u, 1000u);
+    lgs_peers_hello(&table, 1u, 0x7f000001u, 49701u, LGS_CAP_SEEDER, LGS_SYSTEM_XBOX360, "a", 1u, 1000u);
+    lgs_peers_hello(&table, 2u, 0x7f000002u, 49701u, LGS_CAP_LEECHER, 0u, "b", 2u, 1000u);
     CHECK(table.count == 2u);
     peer = lgs_peers_find(&table, 1u);
     CHECK(peer != NULL && peer->port == 49701u && strcmp(peer->name, "a") == 0);
@@ -558,12 +559,12 @@ static void test_json_api(void)
     strcpy(remote[1].title, "Theirs");
     remote[1].size = 20u;
     lgs_peers_init(&table);
-    lgs_peers_hello(&table, 7u, 0xc0a8010au, 1u, LGS_CAP_SEEDER, "box", 1u, 1000u);
+    lgs_peers_hello(&table, 7u, 0xc0a8010au, 1u, LGS_CAP_SEEDER, LGS_SYSTEM_XBOX360, "box", 1u, 1000u);
     lgs_peers_games(&table, 7u, 0u, 1u, remote, 2u, 1000u);
 
     lgs_json_init(&j);
     make_id(id, 2);
-    lgs_api_catalog(&j, &table, local, 1u, id);
+    lgs_api_catalog(&j, &table, LGS_SYSTEM_XBOX360, local, 1u, id);
     CHECK(strcmp(j.buf, "{\"games\":["
         "{\"id\":\"0102030405060708090a0b0c0d0e0f10\",\"title\":\"Mine\",\"size\":10,"
         "\"title_id\":\"4D5307E6\",\"kind\":\"god\",\"seeders\":1,\"local\":true,\"downloading\":false},"
@@ -571,9 +572,23 @@ static void test_json_api(void)
         "\"title_id\":null,\"kind\":\"folder\",\"seeders\":1,\"local\":false,\"downloading\":true}]}") == 0);
     lgs_json_free(&j);
 
+    /* An original Xbox is offered folders with a default.xbe alone, and its own games whatever they are. */
+    remote[1].flags = LGS_GAME_SHARED | LGS_GAME_XBE;
+    lgs_peers_games(&table, 7u, 0u, 1u, remote, 2u, 1000u);
+    lgs_json_init(&j);
+    lgs_api_catalog(&j, &table, LGS_SYSTEM_XBOX, NULL, 0u, NULL);
+    CHECK(strcmp(j.buf, "{\"games\":["
+        "{\"id\":\"02030405060708090a0b0c0d0e0f1011\",\"title\":\"Theirs\",\"size\":20,"
+        "\"title_id\":null,\"kind\":\"xbe\",\"seeders\":1,\"local\":false,\"downloading\":false}]}") == 0);
+    lgs_json_free(&j);
+    CHECK(lgs_game_for(&remote[0], LGS_SYSTEM_XBOX360) && !lgs_game_for(&remote[0], LGS_SYSTEM_XBOX));
+    CHECK(lgs_game_for(&remote[1], LGS_SYSTEM_XBOX360) && lgs_game_for(&remote[1], LGS_SYSTEM_PC));
+    remote[1].flags |= LGS_GAME_CONTENT;
+    CHECK(!lgs_game_for(&remote[1], LGS_SYSTEM_XBOX));
+
     lgs_json_init(&j);
     lgs_api_peers(&j, &table, 1500u);
-    CHECK(strcmp(j.buf, "{\"peers\":[{\"name\":\"box\",\"ip\":\"192.168.1.10\",\"games\":2,"
+    CHECK(strcmp(j.buf, "{\"peers\":[{\"name\":\"box\",\"ip\":\"192.168.1.10\",\"system\":\"xbox360\",\"games\":2,"
                         "\"seeder\":true,\"last_seen_ms\":500}]}") == 0);
     lgs_json_free(&j);
 
@@ -654,9 +669,9 @@ static void test_udp_discovery(void)
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = htons(49710u);
+    addr.sin_port = htons(49880u);
     CHECK(bind(a, (struct sockaddr *)&addr, sizeof(addr)) == 0);
-    addr.sin_port = htons(49711u);
+    addr.sin_port = htons(49881u);
     CHECK(bind(b, (struct sockaddr *)&addr, sizeof(addr)) == 0);
     tv.tv_sec = 1;
     tv.tv_usec = 0;
@@ -666,30 +681,30 @@ static void test_udp_discovery(void)
     lgs_peers_init(&table);
 
     n = (ssize_t)lgs_build_hello(buf, sizeof(buf), 111u, 1u, 40001u,
-                                 LGS_CAP_SEEDER, "peer-a");
-    addr.sin_port = htons(49711u);
+                                 LGS_CAP_SEEDER, LGS_SYSTEM_PC, "peer-a");
+    addr.sin_port = htons(49881u);
     CHECK(sendto(a, buf, (size_t)n, 0, (struct sockaddr *)&addr, sizeof(addr)) == n);
     n = recv(b, buf, sizeof(buf), 0);
     CHECK(n > 0);
     if (n > 0) {
         uint16_t port = 0;
-        CHECK(lgs_parse_hello(buf, (size_t)n, &h, &port, NULL, NULL) == 0);
+        CHECK(lgs_parse_hello(buf, (size_t)n, &h, &port, NULL, NULL, NULL) == 0);
         CHECK(h.sender == 111u && port == 40001u);
     }
 
     n = (ssize_t)lgs_build_hello(buf, sizeof(buf), 222u, 2u, 40002u,
-                                 LGS_CAP_SEEDER, "peer-b");
-    addr.sin_port = htons(49710u);
+                                 LGS_CAP_SEEDER, LGS_SYSTEM_PC, "peer-b");
+    addr.sin_port = htons(49880u);
     CHECK(sendto(b, buf, (size_t)n, 0, (struct sockaddr *)&addr, sizeof(addr)) == n);
     n = recv(a, buf, sizeof(buf), 0);
     CHECK(n > 0);
     if (n > 0) {
         uint16_t port = 0;
         char name[LGS_NAME_LEN];
-        CHECK(lgs_parse_hello(buf, (size_t)n, &h, &port, NULL, name) == 0);
+        CHECK(lgs_parse_hello(buf, (size_t)n, &h, &port, NULL, NULL, name) == 0);
         CHECK(h.sender == 222u && port == 40002u);
         CHECK(strcmp(name, "peer-b") == 0);
-        lgs_peers_hello(&table, 222u, 0x7f000001u, port, LGS_CAP_SEEDER, name,
+        lgs_peers_hello(&table, 222u, 0x7f000001u, port, LGS_CAP_SEEDER, LGS_SYSTEM_PC, name,
                         h.seq, 1000u);
     }
 

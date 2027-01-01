@@ -411,6 +411,17 @@ check "found through lumen.db" has "ui: 58410001: lumen:icon/58410001.png"
 runpkg --lua "$KINDS_LUA" screen
 check "packages come back from lumen.db on the next start" has "library: 6 games from lumen.db"
 check "with their kinds" bash -c "grep -q 'game xbox Original Box' '$WORK/out' && grep -qE 'Café Arcade +Arcade · 584111F0' '$WORK/out'"
+# An original Xbox game as a folder with a default.xbe: named by its certificate, in the Xbox category with the packages,
+# and started as the file it is.
+mkdir -p "$G/ogfolder"
+python3 "$(dirname "$0")/xbe/make_xbe.py" "$G/ogfolder/default.xbe" "Folder Original" 4D530017 dxt1
+rm -f "$PKG/lumen.db"
+runpkg --lua "$KINDS_LUA" rb rb rb screen pick:"Folder Original"
+check "a folder with a default.xbe is an original Xbox game" has "game xbe Folder Original ogfolder 4D530017"
+check "in the Xbox category, with the packages" bash -c "awk '/^\|Xbox/,/^\+\$/' '$WORK/out' | grep -q 'Folder Original' && awk '/^\|Xbox/,/^\+\$/' '$WORK/out' | grep -q 'Original Box'"
+check "and starts by its default.xbe" has "launched: $G/ogfolder/default.xbe"
+rm -r "$G/ogfolder" "$PKG/lumen.db"
+runpkg screen
 # Categories: LB and RB go through every kind, then each kind there is (Games on Demand, Arcade, Xbox, folder games).
 runpkg rb screen rb screen lb lb screen lb screen
 check "RB shows one kind of game" bash -c "grep -qx '|Games on Demand \[covers\]' '$WORK/out' && grep -qE '^\|.*Two Discs' '$WORK/out'"
@@ -1182,7 +1193,7 @@ check "and says all of it, not cut short" has "a firewall may be blocking it (do
 
 	rungs start pick:"Game Share" until:"beside" screen pick:"Consoles on the network" until:"2 games" screen b pick:"Games on the network" until:"Big Game" screen
 	check "Game Share's page has the plugin's pages and this console's name" bash -c "grep -qE '^\\|  Games on the network' '$WORK/out' && grep -qE '^\\|  My shared games' '$WORK/out' && grep -qE '^\\|  Name +beside' '$WORK/out'"
-	check "Consoles on the network lists the other console" bash -c "grep -qE '^\\|> seed +127.0.0.1 · 2 games' '$WORK/out'"
+	check "Consoles on the network lists the other console" bash -c "grep -qE '^\\|> seed +PC · 127.0.0.1 · 2 games' '$WORK/out'"
 	check "the network's games, by title, with their sizes and consoles" bash -c "grep -qE 'Big Game +22.9 MB · 1 console' '$WORK/out' && grep -qE 'Small Game +2.9 MB · 1 console' '$WORK/out'"
 	check "the other console sees this one, and sees it go" bash -c "grep -qF 'peer beside' '$GS/seed.log' && grep -qF 'peer beside left' '$GS/seed.log'"
 

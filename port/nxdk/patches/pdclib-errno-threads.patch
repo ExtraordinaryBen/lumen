@@ -1,0 +1,23 @@
+diff --git a/functions/_PDCLIB/errno.c b/functions/_PDCLIB/errno.c
+index 61fd89d..cffe891 100644
+--- a/functions/_PDCLIB/errno.c
++++ b/functions/_PDCLIB/errno.c
+@@ -8,11 +8,16 @@
+ 
+ #include "pdclib/_PDCLIB_int.h"
+ 
+-static int _PDCLIB_errno = 0;
++#include <xboxkrnl/xboxkrnl.h>
++
++/* One for each thread, as C11 has it: with one for all, a call that fails on one thread changes why another's failed. */
++static _Thread_local int _PDCLIB_errno = 0;
++/* For a thread that wasn't started with CreateThread, and so may have no thread-local storage. */
++static int _PDCLIB_errno_shared = 0;
+ 
+ int * _PDCLIB_errno_func()
+ {
+-    return &_PDCLIB_errno;
++    return KeGetCurrentThread()->TlsData ? &_PDCLIB_errno : &_PDCLIB_errno_shared;
+ }
+ 
+ #endif

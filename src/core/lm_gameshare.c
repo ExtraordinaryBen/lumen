@@ -25,7 +25,7 @@ enum {
 	ASKS = 16,
 };
 
-/* A game's name in the library, by its file: a folder game's default.xex, or a package. */
+/* A game's name in the library, by its file: a folder game's default.xex or default.xbe, or a package. */
 typedef struct game_name {
 	char *path;
 	char *name;
@@ -325,6 +325,7 @@ static void copy_network(lm_gameshare *share, lgs_node *node, lgs_net_game *scra
 		games[i].size = scratch[i].game.size;
 		games[i].title_id = scratch[i].game.title_id;
 		games[i].content_type = scratch[i].game.content_type;
+		games[i].xbe = (scratch[i].game.flags & LGS_GAME_XBE) != 0;
 		games[i].seeders = scratch[i].seeders;
 		games[i].local = scratch[i].local;
 	}
@@ -367,9 +368,9 @@ static void *run(void *arg)
 	if (share->config.name[0] == '\0') {
 		const char *last = strrchr(address, '.');
 		if (last)
-			snprintf(share->config.name, sizeof share->config.name, "Xbox 360 (%s)", last + 1);
+			snprintf(share->config.name, sizeof share->config.name, "%s (%s)", lm_gameshare_console(), last + 1);
 		else
-			snprintf(share->config.name, sizeof share->config.name, "Xbox 360");
+			snprintf(share->config.name, sizeof share->config.name, "%s", lm_gameshare_console());
 	}
 	pthread_mutex_unlock(&share->lock);
 	lm_log("gameshare: sharing %u game folder(s) as %s; downloads to %s%s%s", (unsigned)share->config.folder_count,
@@ -465,6 +466,11 @@ static void free_names(game_name *names, size_t count)
 	free(names);
 }
 
+const char *lm_gameshare_console(void)
+{
+	return strcmp(lm_platform_name, "xbox") == 0 ? "Xbox" : "Xbox 360";
+}
+
 /* The library's names copied, sorted by path; *count 0 and NULL when there are none or there's no memory. */
 static game_name *copy_names(const lm_library *library, size_t *count)
 {
@@ -521,12 +527,9 @@ static int game_title(void *ctx, const char *path, char *title, size_t cap, uint
 	}
 	pthread_mutex_unlock(&share->lock);
 	const size_t length = strlen(path);
-	if (known || (length >= 11 && strcasecmp(path + length - 11, "default.xex") == 0))
+	if (known || (length >= 11 && (strcasecmp(path + length - 11, "default.xex") == 0 ||
+			strcasecmp(path + length - 11, "default.xbe") == 0)))
 		return 1;
-#ifdef LUMEN_OGXBOX
-	if (length >= 11 && strcasecmp(path + length - 11, "default.xbe") == 0)
-		return 1;
-#endif
 	lm_stfs_info info;
 	char error[128];
 	const int game = lm_stfs_read(path, &info, error, sizeof error) == 0 && lm_stfs_is_game(info.content_type);
@@ -586,6 +589,8 @@ lm_gameshare *lm_gameshare_start(const lm_gameshare_config *config, const lm_lib
 	for (size_t i = 0; i < count && node->folder_count < LGS_NODE_MAX_FOLDERS; i++)
 		if (is_folder(folders[i]))
 			snprintf(node->folders[node->folder_count++], sizeof node->folders[0], "%s", folders[i]);
+	node->system = strcmp(lm_platform_name, "xbox360") == 0 ? LGS_SYSTEM_XBOX360 :
+		strcmp(lm_platform_name, "xbox") == 0 ? LGS_SYSTEM_XBOX : LGS_SYSTEM_PC;
 	if (strcmp(lm_platform_name, "xbox360") == 0)
 		snprintf(node->content, sizeof node->content, "%s", "hdd:\\Content\\0000000000000000");
 	node->title_fn = game_title;

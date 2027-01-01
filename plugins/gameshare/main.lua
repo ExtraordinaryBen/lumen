@@ -246,6 +246,8 @@ local function network_page()
 	end)
 end
 
+local SYSTEMS = { xbox360 = "Xbox 360", xbox = "Original Xbox", pc = "PC" }
+
 local function consoles_page()
 	local page = lumen.page({ title = "Consoles on the network", empty = "Asking Game Share..." })
 	live(page, 3000, function()
@@ -255,7 +257,10 @@ local function consoles_page()
 		end
 		local items = {}
 		for _, peer in ipairs(data.peers) do
-			items[#items + 1] = { label = peer.name, detail = peer.ip .. " · " .. count(peer.games, "game") }
+			-- What it runs on, which an older Lumen doesn't say.
+			local system = SYSTEMS[peer.system]
+			items[#items + 1] = { label = peer.name,
+				detail = (system and system .. " · " or "") .. peer.ip .. " · " .. count(peer.games, "game") }
 		end
 		if #items == 0 then
 			return "No other console can be seen. Is Game Share on there?"

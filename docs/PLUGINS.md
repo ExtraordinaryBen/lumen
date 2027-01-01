@@ -471,7 +471,7 @@ Each `set` waits for the disk: save when something changes, not every frame.
 
 | Call | |
 | --- | --- |
-| `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs, favorite }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package, or `"disc"` for the game in the disc drive, which comes and goes; `path` is the file `lumen.launch` takes, the `default.xex` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
+| `lumen.games()` | the library: `{ { name, kind, folder, dir, path, xex, title_id, version, disc, discs, favorite }, ... }`. `kind` is `"xex"` (a folder with a `default.xex`), `"xbe"` (an original Xbox game, a folder with a `default.xbe`), `"god"`, `"arcade"` or `"xbox"` (an original Xbox game) for a package, or `"disc"` for the game in the disc drive, which comes and goes; `path` is the file `lumen.launch` takes, the `default.xex`, the `default.xbe` or the package; `xex` is the same, for `"xex"` games only. `title_id` is eight hex digits, and it and the rest are missing when the file couldn't be read |
 | `lumen.exif(path)` | a JPEG's EXIF: `{ orientation, taken, make, model, width, height }`, `orientation` 1 to 8 as EXIF has it, `taken` as `"2026-12-10 21:35:07"`, each there when the file says it; nil when it has none |
 | `lumen.tags(path)` | a music file's tags (MP3's ID3, FLAC's and Ogg's Vorbis comments): `{ title, artist, album, album_artist, track, disc, picture }`, each there when the file says it, `picture` true when it holds one; nil when it has none |
 | `lumen.launch(path)` | starts a `.xex` or a game's package, ending Lumen; returns nil and why if it can't. While the Guide is open it waits for it to close, as ending under it hangs the console |
@@ -492,7 +492,7 @@ Each `set` waits for the disk: save when something changes, not every frame.
 | Call | |
 | --- | --- |
 | `lumen.gameshare()` | Game Share's node (docs/GAMESHARE.md): `{ running, state, name, folder, api }`, or nil and why when it's off. `api` is its control API's address (docs/gameshare/API.md); until `running`, `state` says what it's waiting for |
-| `lumen.network()` | the games on the network that Game Share sees: `{ { name, kind, size, consoles, title_id, gone, here }, ... }`. `kind` is `"folder"`, `"god"`, `"arcade"` or `"xbox"`; `consoles` how many share it; `gone` true for a minute after its console stops sharing it; `here` when this console has it too. `title_id` is missing when it isn't known. Empty while Game Share is off |
+| `lumen.network()` | the games on the network that Game Share sees: `{ { name, kind, size, consoles, title_id, gone, here }, ... }`. only those this console can start. `kind` is `"folder"`, `"xbe"` (an original Xbox game in a folder), `"god"`, `"arcade"` or `"xbox"`; `consoles` how many share it; `gone` true for a minute after its console stops sharing it; `here` when this console has it too. `title_id` is missing when it isn't known. Empty while Game Share is off |
 
 ### Files and settings
 

@@ -1,0 +1,58 @@
+diff --git a/lib/net/nvnetdrv/nvnetdrv_lwip.c b/lib/net/nvnetdrv/nvnetdrv_lwip.c
+index 74b3895..10d094b 100644
+--- a/lib/net/nvnetdrv/nvnetdrv_lwip.c
++++ b/lib/net/nvnetdrv/nvnetdrv_lwip.c
+@@ -19,6 +19,8 @@
+ #include "netif/ppp/pppoe.h"
+ #include "nvnetdrv.h"
+ #include <assert.h>
++#include <stdatomic.h>
++#include <string.h>
+ #include <xboxkrnl/xboxkrnl.h>
+ 
+ /* Define those to better describe your network interface. */
+@@ -60,17 +62,42 @@ typedef struct
+ } rx_pbuf_t;
+ 
+ LWIP_MEMPOOL_DECLARE(RX_POOL, RX_BUFF_CNT, sizeof(rx_pbuf_t), "Zero-copy RX PBUF pool");
++
++/**
++ * How many RX buffers the stack holds. It may hold them for long: data a program hasn't read, and segments that wait for a
++ * missing one. Several connections' windows are more than all the buffers, and once the stack has every buffer nothing is
++ * received, the missing segments included, so none is ever given back. Beyond half of them, packets are copied instead.
++ * */
++#define RX_BUFF_HELD_MAX (RX_BUFF_CNT / 2)
++static atomic_size_t g_rxHeld;
++
+ void rx_pbuf_free_callback (struct pbuf *p)
+ {
+     rx_pbuf_t *rx_pbuf = (rx_pbuf_t *)p;
+     nvnetdrv_rx_release(rx_pbuf->buff);
+     LWIP_MEMPOOL_FREE(RX_POOL, rx_pbuf);
++    g_rxHeld--;
+ }
+ 
+ void rx_callback (void *buffer, uint16_t length)
+ {
+-    rx_pbuf_t *rx_pbuf = (rx_pbuf_t *)LWIP_MEMPOOL_ALLOC(RX_POOL);
+-    LWIP_ASSERT("RX_POOL full\n", rx_pbuf != NULL);
++    rx_pbuf_t *rx_pbuf = NULL;
++    if (g_rxHeld < RX_BUFF_HELD_MAX) {
++        rx_pbuf = (rx_pbuf_t *)LWIP_MEMPOOL_ALLOC(RX_POOL);
++    }
++    if (rx_pbuf == NULL) {
++        // A copy, and the buffer goes straight back to the NIC. Without memory for one the packet is dropped.
++        struct pbuf *copy = pbuf_alloc(PBUF_RAW, length + ETH_PAD_SIZE, PBUF_RAM);
++        if (copy != NULL) {
++            memcpy((uint8_t *)copy->payload + ETH_PAD_SIZE, buffer, length);
++        }
++        nvnetdrv_rx_release(buffer);
++        if (copy != NULL && g_pnetif->input(copy, g_pnetif) != ERR_OK) {
++            pbuf_free(copy);
++        }
++        return;
++    }
++    g_rxHeld++;
+     rx_pbuf->p.custom_free_function = rx_pbuf_free_callback;
+     rx_pbuf->buff = buffer;
+     struct pbuf *p = pbuf_alloced_custom(PBUF_RAW,

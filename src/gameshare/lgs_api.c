@@ -66,6 +66,12 @@ void lgs_api_peers(lgs_json *j, const lgs_peer_table *peers, uint64_t now_ms)
         lgs_json_strn(j, p->name, lgs_strnlen(p->name, LGS_NAME_LEN));
         lgs_json_key(j, "ip");
         lgs_json_strn(j, ip, n);
+        lgs_json_key(j, "system");
+        if (p->system == LGS_SYSTEM_XBOX360 || p->system == LGS_SYSTEM_XBOX || p->system == LGS_SYSTEM_PC) {
+            lgs_json_str(j, p->system == LGS_SYSTEM_XBOX360 ? "xbox360" : p->system == LGS_SYSTEM_XBOX ? "xbox" : "pc");
+        } else {
+            lgs_json_null(j);
+        }
         lgs_json_key(j, "games");
         lgs_json_u64(j, p->game_count);
         lgs_json_key(j, "seeder");
@@ -96,18 +102,18 @@ static lgs_catalog_row *lgs_catalog_find(lgs_catalog_row *rows, size_t n, const 
     return NULL;
 }
 
-const char *lgs_api_kind(uint32_t content_type)
+const char *lgs_api_kind(const lgs_game *game)
 {
-    switch (content_type) {
+    switch (game->content_type) {
     case 0x00007000u: return "god";
     case 0x000D0000u: return "arcade";
     case 0x00005000u: return "xbox";
-    default: return "folder";
+    default: return (game->flags & LGS_GAME_XBE) ? "xbe" : "folder";
     }
 }
 
 /* One row per game id across this node and every seeder, in first-seen order. */
-void lgs_api_catalog(lgs_json *j, const lgs_peer_table *peers,
+void lgs_api_catalog(lgs_json *j, const lgs_peer_table *peers, uint16_t system,
                      const lgs_game *local, size_t local_count, const uint8_t *downloading)
 {
     size_t max = local_count + (size_t)LGS_MAX_PEERS * LGS_MAX_GAMES;
@@ -135,6 +141,9 @@ void lgs_api_catalog(lgs_json *j, const lgs_peer_table *peers,
         }
         for (k = 0; k < p->game_count; k++) {
             lgs_catalog_row *row = lgs_catalog_find(rows, n, p->games[k].id);
+            if (row == NULL && !lgs_game_for(&p->games[k], system)) {
+                continue;
+            }
             if (row == NULL) {
                 row = &rows[n++];
                 row->game = &p->games[k];
@@ -163,7 +172,7 @@ void lgs_api_catalog(lgs_json *j, const lgs_peer_table *peers,
             lgs_json_null(j);
         }
         lgs_json_key(j, "kind");
-        lgs_json_str(j, lgs_api_kind(rows[i].game->content_type));
+        lgs_json_str(j, lgs_api_kind(rows[i].game));
         lgs_json_key(j, "seeders");
         lgs_json_u64(j, rows[i].seeders);
         lgs_json_key(j, "local");
