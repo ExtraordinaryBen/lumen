@@ -2,7 +2,7 @@
 
 What changed in each version, newest first. docs/ROADMAP.md has what's planned; the commit messages have the rest.
 
-## Unreleased
+## 0.5.5: original Xbox games between consoles, and a file manager
 - Files is a fuller file manager: icons, each drive's free space, a menu for what's selected (Y) and one for the folder
   (Start), sorting by name, size or date, Mark all, and Details, which adds up a folder's size. A opens a text file at once.
 - Files: when a name is taken where something is pasted, Lumen asks whether to keep both, replace or skip. Replacing merges
